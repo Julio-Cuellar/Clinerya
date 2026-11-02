@@ -47,18 +47,18 @@ El reporte de cobertura de cada módulo queda en `<módulo>/target/site/jacoco/i
 | `clinerya-users` | Registro, verificación de correo, código de verificación, reenvío, restablecer contraseña, perfil, bloqueo por intentos fallidos | **Cubierto** (dominio) |
 | `clinerya-auth` | Login, logout, refresco y validación de token, lista negra, límite de intentos | Parcial |
 | `clinerya-staff` | Alta e incorporación, operaciones de personal, compensación | Parcial (dominio ~83 %) |
-| `clinerya-clinics` | Alta, onboarding, consultorios, especialidades | Parcial (dominio ~15 %) |
+| `clinerya-clinics` | Alta, onboarding, consultorios, especialidades | Parcial: `OnboardClinicService` cubierto; `ManageClinicService` y `ClinicRoomService` con poca cobertura |
 | `clinerya-patients` | Alta y edición de pacientes, validación de datos | Pendiente |
 | `clinerya-records` | Notas clínicas, recetas, historia médica, consentimientos, bitácora de accesos, expediente compartido, CIE-10, cifrado AES | Parcial |
 | `clinerya-attachments` | Subida y reglas de adjuntos | Parcial |
 | `clinerya-inventory` | Materiales, movimientos de stock, compras, reservas | Parcial |
 | `clinerya-treatments` | Catálogo, cotizaciones, visitas | Parcial |
 | `clinerya-agenda` | Citas, bloqueos de sala, lista de espera, horarios, reservas de material | Parcial |
-| `clinerya-integrations` | Sincronización de calendarios externos, refresco de credenciales, vinculación de eventos | Pendiente |
+| `clinerya-integrations` | Conexión OAuth con Google, preferencias, revisión de eventos externos; sincronización, refresco de credenciales y vinculación de eventos | Parcial: dominio cubierto, `infra` pendiente |
 | `clinerya-cash` | Sesiones de caja, gastos, tickets (cobros, descuentos, cotizaciones, anulación), cobros pendientes | Parcial, `TicketService` cubierto |
 | `clinerya-accounting` | Asientos, estado de resultados, saldos iniciales | Parcial (dominio ~73 %) |
 | `clinerya-notifications` | Creación y lectura de notificaciones | Cubierto (dominio) |
-| `clinerya-collaboration` | Acceso externo y permisos temporales | Pendiente |
+| `clinerya-collaboration` | Invitar, aceptar, rechazar y revocar acceso externo; verificación de acceso | **Cubierto** (dominio) |
 | `clinerya-messaging` | Publicación y entrega de eventos | Pendiente |
 | `clinerya-app` | Pruebas de arquitectura (ArchUnit) | Parcial |
 | `clinerya-frontend` | Lógica pura por módulo y componentes críticos (Auth, Caja, Agenda) | Pendiente |
@@ -86,8 +86,20 @@ Línea base medida con `mvn test` sobre `main` (solo aparecen los módulos que y
 
 Tests de la línea base: 231 casos, todos en verde.
 
-Mejoras ya aplicadas sobre esa base: `TicketService` pasó de 9 % a 100 % de líneas, y
-`users-domain` de sin tests a 98,5 % de líneas.
+Mejoras ya aplicadas sobre esa base (suite actual: 420 tests, todos en verde):
+
+| Módulo | Antes | Ahora (líneas) |
+|---|---|---|
+| `cash-domain` (`TicketService`: 9 % → 100 %) | 54,9 % | 91,4 % |
+| `users-domain` | sin tests | 98,5 % |
+| `collaboration-domain` | sin tests | 99,0 % |
+| `integrations-domain` | sin tests | 97,0 % |
+| `agenda-domain` | 40,9 % | 58,7 % |
+| `clinics-domain` | 14,8 % | 33,4 % |
+
+> Limitación de la medición: JaCoCo reporta por módulo solo las clases del módulo donde corren
+> los tests. Los tests de `records` viven en `clinerya-records-infra`, así que su cobertura de
+> `records-domain` no aparece todavía (se resuelve con `report-aggregate`, Fase 0 pendiente).
 
 **Meta:** 80 % de líneas en cada `*-domain` y 60 % en cada `*-infra`. Aún no hay umbral que
 falle el build; se añadirá de forma progresiva (empezando por lo medido y subiendo) al final del plan.
