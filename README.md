@@ -86,7 +86,8 @@ Línea base medida con `mvn test` sobre `main` (solo aparecen los módulos que y
 
 Tests de la línea base: 231 casos, todos en verde.
 
-Mejoras ya aplicadas sobre esa base (suite actual: 420 tests, todos en verde):
+Mejoras ya aplicadas sobre esa base (suite actual: 559 tests, 0 fallos y 1 omitido a propósito:
+`ClinicRoomServiceTest` tiene un test deshabilitado que documenta un bug conocido de `updateRoom`):
 
 | Módulo | Antes | Ahora (líneas) |
 |---|---|---|
@@ -94,8 +95,9 @@ Mejoras ya aplicadas sobre esa base (suite actual: 420 tests, todos en verde):
 | `users-domain` | sin tests | 98,5 % |
 | `collaboration-domain` | sin tests | 99,0 % |
 | `integrations-domain` | sin tests | 97,0 % |
-| `agenda-domain` | 40,9 % | 58,7 % |
-| `clinics-domain` | 14,8 % | 33,4 % |
+| `agenda-domain` (`AppointmentService`: 40 % → 99 %) | 40,9 % | 89,8 % |
+| `clinics-domain` (`ManageClinicService`: 13 % → 100 %, `ClinicRoomService`: 29 % → 99 %) | 14,8 % | 96,7 % |
+| `inventory-domain` (`InventoryMovementService`: 28 % → 99 %) | 41,4 % | 64,5 % |
 
 > Limitación de la medición: JaCoCo reporta por módulo solo las clases del módulo donde corren
 > los tests. Los tests de `records` viven en `clinerya-records-infra`, así que su cobertura de
@@ -109,8 +111,12 @@ falle el build; se añadirá de forma progresiva (empezando por lo medido y subi
 Plan de ampliación por fases (cada una en su propio PR):
 
 1. Base de medición (hecha).
-2. Servicios de dominio sin test o con poca cobertura (en curso).
-3. Profundizar servicios con ramas sin probar.
+2. Servicios de dominio sin test o con poca cobertura (hecha, salvo `PatientService`, que espera a
+   `feat/automatizacion-agentica`, y los servicios de `integrations-infra`).
+3. Profundizar servicios con ramas sin probar: `ManageClinicService`, `ClinicRoomService`,
+   `InventoryMovementService` y `AppointmentService` hechos; quedan `OpeningBalanceService`,
+   `StaffOperationsService`, `JournalEntryService`, `PurchasingService`, `TemporaryRecordShareService`,
+   `QuotationService` y `MaterialService`.
 4. Modelo de dominio y `clinerya-core`.
 5. Capa infra, solo unitaria: mappers, controladores con `@WebMvcTest`, adaptadores entre módulos.
 6. Frontend con Vitest.
