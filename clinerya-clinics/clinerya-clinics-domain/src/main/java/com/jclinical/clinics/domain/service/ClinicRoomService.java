@@ -75,14 +75,13 @@ public class ClinicRoomService implements ManageClinicRoomsUseCase {
         ClinicRoom room = roomRepository.findByIdAndClinicId(roomId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El consultorio especificado no existe."));
 
-        if (name != null && !name.trim().isEmpty()) {
-            if (roomRepository.existsByNameAndClinicId(name.trim(), clinicId, roomId)) {
-                throw new IllegalArgumentException("Ya existe otro consultorio o sillón con ese nombre.");
-            }
+        boolean hasNewName = name != null && !name.trim().isEmpty();
+        if (hasNewName && roomRepository.existsByNameAndClinicId(name.trim(), clinicId, roomId)) {
+            throw new IllegalArgumentException("Ya existe otro consultorio o sillón con ese nombre.");
         }
 
         room.update(
-                name != null ? name.trim() : room.getName(),
+                hasNewName ? name.trim() : room.getName(),
                 code != null ? code.trim() : room.getCode(),
                 colorHex != null ? colorHex.trim() : room.getColorHex(),
                 description != null ? description.trim() : room.getDescription()

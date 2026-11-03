@@ -11,7 +11,6 @@ import com.jclinical.staff.domain.model.ClinicStaff;
 import com.jclinical.staff.domain.model.StaffRole;
 import com.jclinical.staff.domain.ports.out.ClinicStaffRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -168,8 +167,6 @@ class ClinicRoomServiceTest {
     }
 
     @Test
-    @Disabled("BUG conocido: ClinicRoomService.updateRoom aplica name.trim() sin verificar que no este vacio, "
-            + "asi que un nombre en blanco deja el consultorio sin nombre. Quitar @Disabled al corregirlo.")
     void updateRoomWithBlankNameKeepsCurrentNameWithoutCheckingDuplicates() {
         allow(StaffPermission.EDIT_ROOMS);
         ClinicRoom existing = room(true);

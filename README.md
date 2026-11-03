@@ -86,8 +86,7 @@ Línea base medida con `mvn test` sobre `main` (solo aparecen los módulos que y
 
 Tests de la línea base: 231 casos, todos en verde.
 
-Mejoras ya aplicadas sobre esa base (suite actual: 559 tests, 0 fallos y 1 omitido a propósito:
-`ClinicRoomServiceTest` tiene un test deshabilitado que documenta un bug conocido de `updateRoom`):
+Mejoras ya aplicadas sobre esa base (suite actual: 559 tests, 0 fallos y 0 omitidos):
 
 | Módulo | Antes | Ahora (líneas) |
 |---|---|---|
