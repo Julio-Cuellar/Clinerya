@@ -111,6 +111,92 @@ def parse_aggregate_report(
     )
 
 
+def parse_lcov_report(report_path: Path) -> ModuleCoverage:
+    """Parse an LCOV report and validate its per-file LF/LH totals."""
+    try:
+        lines = report_path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise CoverageReportError(f"No se pudo leer LCOV: {exc}") from exc
+
+    source: str | None = None
+    line_hits: dict[tuple[str, int], int] = {}
+    record_lines: dict[int, int] = {}
+    record_lf: int | None = None
+    record_lh: int | None = None
+
+    def finish_record() -> None:
+        nonlocal source, record_lines, record_lf, record_lh
+        if source is None:
+            if record_lines or record_lf is not None or record_lh is not None:
+                raise CoverageReportError("Registro LCOV sin ruta SF")
+            return
+        if record_lf is not None and record_lf != len(record_lines):
+            raise CoverageReportError(f"LF/LH no coincide con DA para {source}")
+        covered = sum(hits > 0 for hits in record_lines.values())
+        if record_lh is not None and record_lh != covered:
+            raise CoverageReportError(f"LF/LH no coincide con DA para {source}")
+        for number, hits in record_lines.items():
+            key = (source, number)
+            line_hits[key] = max(line_hits.get(key, 0), hits)
+        source = None
+        record_lines = {}
+        record_lf = None
+        record_lh = None
+
+    for raw_line in lines:
+        if raw_line.startswith("SF:"):
+            if source is not None:
+                finish_record()
+            source = raw_line[3:]
+            if not source:
+                raise CoverageReportError("Ruta SF vacía en LCOV")
+        elif raw_line.startswith("DA:"):
+            try:
+                number, hits, *_ = raw_line[3:].split(",")
+                line_number = int(number)
+                hit_count = int(hits)
+            except (ValueError, TypeError) as exc:
+                raise CoverageReportError("Entrada DA inválida en LCOV") from exc
+            if source is None or line_number < 1 or hit_count < 0:
+                raise CoverageReportError("Entrada DA inválida en LCOV")
+            if line_number in record_lines:
+                raise CoverageReportError(f"Línea DA duplicada para {source}:{line_number}")
+            record_lines[line_number] = hit_count
+        elif raw_line.startswith("LF:"):
+            try:
+                record_lf = int(raw_line[3:])
+            except ValueError as exc:
+                raise CoverageReportError("Contador LF inválido en LCOV") from exc
+        elif raw_line.startswith("LH:"):
+            try:
+                record_lh = int(raw_line[3:])
+            except ValueError as exc:
+                raise CoverageReportError("Contador LH inválido en LCOV") from exc
+        elif raw_line == "end_of_record":
+            finish_record()
+
+    if source is not None or record_lines or record_lf is not None or record_lh is not None:
+        finish_record()
+    if not line_hits:
+        raise CoverageReportError("LCOV no contiene líneas ejecutables")
+
+    covered = sum(hits > 0 for hits in line_hits.values())
+    return ModuleCoverage(missed_lines=len(line_hits) - covered, covered_lines=covered)
+
+
+def combine_coverage(
+    backend: AggregateCoverage, frontend: ModuleCoverage
+) -> AggregateCoverage:
+    """Combine Java and frontend line totals using executable-line weighting."""
+    modules = dict(backend.modules)
+    modules["frontend"] = frontend
+    return AggregateCoverage(
+        missed_lines=backend.missed_lines + frontend.missed_lines,
+        covered_lines=backend.covered_lines + frontend.covered_lines,
+        modules=dict(sorted(modules.items())),
+    )
+
+
 def discover_production_modules(root_pom: Path) -> set[str]:
     """Find Maven JAR modules that contain Java production sources."""
     expected: set[str] = set()
@@ -147,11 +233,16 @@ def main() -> int:
     parser.add_argument("--report", type=Path, required=True, help="JaCoCo aggregate XML")
     parser.add_argument("--root-pom", type=Path, default=Path("pom.xml"))
     parser.add_argument("--threshold", type=float, help="Falla si la cobertura global es menor")
+    parser.add_argument("--backend-threshold", type=float, help="Mínimo de cobertura Java")
+    parser.add_argument("--frontend-threshold", type=float, help="Mínimo de cobertura TypeScript")
+    parser.add_argument("--frontend-lcov", type=Path, help="LCOV del frontend para el total combinado")
     args = parser.parse_args()
 
     try:
         modules = discover_production_modules(args.root_pom)
-        result = parse_aggregate_report(args.report, modules)
+        backend = parse_aggregate_report(args.report, modules)
+        frontend = parse_lcov_report(args.frontend_lcov) if args.frontend_lcov else None
+        result = combine_coverage(backend, frontend) if frontend else backend
     except CoverageReportError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
@@ -172,6 +263,9 @@ def main() -> int:
             for name, module in result.modules.items()
         },
     }
+    if frontend:
+        payload["backendCoveragePercent"] = round(backend.coverage_percent, 2)
+        payload["frontendCoveragePercent"] = round(frontend.coverage_percent, 2)
     print(json.dumps(payload, indent=2, ensure_ascii=False))
     if args.threshold is not None and result.coverage_percent < args.threshold:
         print(
@@ -179,6 +273,22 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    if args.backend_threshold is not None and backend.coverage_percent < args.backend_threshold:
+        print(
+            f"ERROR: cobertura Java {backend.coverage_percent:.2f}% < {args.backend_threshold:.2f}%",
+            file=sys.stderr,
+        )
+        return 1
+    if args.frontend_threshold is not None:
+        if frontend is None:
+            print("ERROR: se requiere --frontend-lcov para validar su umbral", file=sys.stderr)
+            return 2
+        if frontend.coverage_percent < args.frontend_threshold:
+            print(
+                f"ERROR: cobertura frontend {frontend.coverage_percent:.2f}% < {args.frontend_threshold:.2f}%",
+                file=sys.stderr,
+            )
+            return 1
     return 0
 
 
