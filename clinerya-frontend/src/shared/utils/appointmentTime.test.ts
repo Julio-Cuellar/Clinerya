@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AppointmentResponse } from "@modules/agenda/types";
 import { formatTimerSeconds, isAppointmentReadyToStart } from "./appointmentTime";
 
 describe("appointment readiness", () => {
@@ -7,7 +8,10 @@ describe("appointment readiness", () => {
   it("requires confirmation and allows starting exactly fifteen minutes before", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2025-01-01T10:00:00.000Z"));
-    const appointment = { status: "CONFIRMED", scheduledStart: "2025-01-01T10:15:00.000Z" } as never;
+    const appointment = {
+      status: "CONFIRMED",
+      scheduledStart: "2025-01-01T10:15:00.000Z"
+    } as unknown as AppointmentResponse;
 
     expect(isAppointmentReadyToStart(appointment)).toBe(true);
     expect(isAppointmentReadyToStart({ ...appointment, scheduledStart: "2025-01-01T10:15:01.000Z" })).toBe(false);

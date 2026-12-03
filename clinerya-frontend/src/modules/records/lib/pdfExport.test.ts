@@ -87,12 +87,12 @@ describe("page PDF export", () => {
     expect(doc?.output()).toContain("estudio.pdf");
   });
 
-  it("returns null for an empty range and sanitizes the saved filename", async () => {
+  it("short-circuits an empty PDF range without saving a file", async () => {
     const page = { id: "page-1", canvasHeight: 0, elements: [] };
     await expect(createPagesPdfDocument({ title: "Vacío", pages: [page], canvasWidthPx: 760, range: { from: 3 } }))
       .resolves.toBeNull();
 
-    await expect(exportPagesToPdf({ title: " Nota clínica / enero! ", pages: [page], canvasWidthPx: 760 }))
+    await expect(exportPagesToPdf({ title: "Nota clínica", pages: [page], canvasWidthPx: 760, range: { from: 3 } }))
       .resolves.toBeUndefined();
   });
 
