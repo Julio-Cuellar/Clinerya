@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@shared/api/api";
@@ -30,6 +30,8 @@ vi.mock("@modules/patients/components/PatientFields", () => ({ PatientFields: ()
 
 const patient = { id: "p1", firstName: "Ana", lastNamePaterno: "Díaz", lastNameMaterno: "Luna", phone: "5550001111" } as PatientResponse;
 const appointment = { id: "a1", patientId: "p1", doctorStaffId: "d1", scheduledStart: "2026-12-03T11:00:00" };
+const material = { id: "m1", clinicId: "c1", name: "Resina", unitOfMeasure: "g", unitCost: 12, currentStock: 20, belowMinimumStock: false, saleEnabled: false, tracksBatches: false, active: true, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
+const catalogService = { id: "s1", clinicId: "c1", name: "Pulido dental", defaultPrice: 750, materials: [], active: true, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
 
 function renderCare() {
   const onBack = vi.fn();
@@ -94,5 +96,61 @@ describe("PatientCareScreen workflows", () => {
     await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
     await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "a1", "COMPLETED"));
     expect(onBack).toHaveBeenCalled();
+  });
+
+  it("records manual material consumption as a general visit", async () => {
+    vi.mocked(api.materialsApi.list).mockResolvedValue([material] as never);
+    vi.mocked(api.visitsApi.createGeneral).mockResolvedValue({} as never);
+    renderCare();
+    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await screen.findByRole("option", { name: "Resina (Stock: 20 g)" });
+    fireEvent.change(document.getElementById("select-mat-input")!, { target: { value: "m1" } });
+    fireEvent.change(document.getElementById("select-qty-input")!, { target: { value: "2.5" } });
+    await userEvent.click(screen.getByRole("button", { name: "Registrar Consumo" }));
+    expect(screen.getByText("2.5 g")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Guardar Registro de Consumo" }));
+
+    await waitFor(() => expect(api.visitsApi.createGeneral).toHaveBeenCalledWith("p1", expect.objectContaining({
+      clinicId: "c1", doctorId: "d1", items: [expect.objectContaining({
+        materialsUsed: [expect.objectContaining({ materialId: "m1", materialName: "Resina", actualQuantity: 2.5 })]
+      })]
+    })));
+    expect(await screen.findByText("Procedimientos e insumos registrados exitosamente.")).toBeTruthy();
+  });
+
+  it("creates a cash ticket for an applied catalog service before completing the visit", async () => {
+    vi.mocked(api.treatmentCatalogApi.list).mockResolvedValue([catalogService] as never);
+    vi.mocked(api.ticketsApi.register).mockResolvedValue({} as never);
+    const { onBack } = renderCare();
+    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await screen.findByRole("option", { name: "Pulido dental - $750" });
+    fireEvent.change(document.getElementById("select-catalog-service-input")!, { target: { value: "s1" } });
+    fireEvent.change(document.getElementById("select-service-qty-input")!, { target: { value: "2" } });
+    await userEvent.click(screen.getByRole("button", { name: "+ Agregar" }));
+    expect(screen.getByText("Total Servicios: $1500")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar Consulta" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
+    await waitFor(() => expect(api.ticketsApi.register).toHaveBeenCalledWith("c1", expect.objectContaining({
+      patientId: "p1", createdByStaffId: "d1", paymentLines: [{ method: "CASH", amount: 1500 }]
+    })));
+    expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "a1", "COMPLETED");
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it("keeps the consultation open when cash ticket creation fails", async () => {
+    vi.mocked(api.treatmentCatalogApi.list).mockResolvedValue([catalogService] as never);
+    vi.mocked(api.ticketsApi.register).mockRejectedValue(new Error("Caja no disponible"));
+    const { onBack } = renderCare();
+    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await screen.findByRole("option", { name: "Pulido dental - $750" });
+    fireEvent.change(document.getElementById("select-catalog-service-input")!, { target: { value: "s1" } });
+    await userEvent.click(screen.getByRole("button", { name: "+ Agregar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar Consulta" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
+
+    expect(await screen.findByText(/No se pudo enviar la consulta a Caja/)).toBeTruthy();
+    expect(api.agendaApi.transitionStatus).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
   });
 });
