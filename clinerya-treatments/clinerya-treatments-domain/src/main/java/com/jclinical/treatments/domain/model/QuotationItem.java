@@ -30,6 +30,9 @@ public class QuotationItem {
     private ItemProgressStatus progressStatus = ItemProgressStatus.PENDING;
 
     public BigDecimal materialsTotal() {
+        if (materials == null || materials.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
         return materials.stream()
                 .map(QuotationItemMaterial::estimatedCost)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
