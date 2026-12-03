@@ -36,7 +36,15 @@ public class GoogleCalendarEventClient implements CalendarEventPort {
     private final WebClient webClient;
 
     public GoogleCalendarEventClient(@Value("${google.calendar.default-timezone:America/Mexico_City}") String defaultTimeZone) {
+        this(defaultTimeZone, createWebClient());
+    }
+
+    GoogleCalendarEventClient(String defaultTimeZone, WebClient webClient) {
         this.defaultTimeZone = defaultTimeZone;
+        this.webClient = webClient;
+    }
+
+    private static WebClient createWebClient() {
         ConnectionProvider connectionProvider = ConnectionProvider.builder("google-calendar")
                 .maxConnections(20)
                 .maxIdleTime(Duration.ofSeconds(20))
@@ -46,7 +54,7 @@ public class GoogleCalendarEventClient implements CalendarEventPort {
         HttpClient httpClient = HttpClient.create(connectionProvider)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 10_000)
                 .responseTimeout(Duration.ofSeconds(20));
-        this.webClient = WebClient.builder()
+        return WebClient.builder()
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 .build();
     }
