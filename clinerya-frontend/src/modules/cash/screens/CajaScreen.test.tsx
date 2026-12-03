@@ -14,7 +14,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     accountingApi: { ...actual.accountingApi, listBankAccounts: vi.fn() },
     cashSessionsApi: { ...actual.cashSessionsApi, getCurrent: vi.fn(), open: vi.fn(), close: vi.fn(), list: vi.fn() },
     cashExpensesApi: { ...actual.cashExpensesApi, listBySession: vi.fn(), register: vi.fn(), void: vi.fn() },
-    ticketsApi: { ...actual.ticketsApi, listBySession: vi.fn(), listPendingAppointmentCharges: vi.fn(), register: vi.fn(), getQuotationBalance: vi.fn() },
+    ticketsApi: { ...actual.ticketsApi, listBySession: vi.fn(), listByPatient: vi.fn(), listPendingAppointmentCharges: vi.fn(), register: vi.fn(), getQuotationBalance: vi.fn() },
     quotationsApi: { ...actual.quotationsApi, listByPatient: vi.fn() }
   };
 });
@@ -32,6 +32,7 @@ describe("CajaScreen", () => {
     vi.mocked(api.cashSessionsApi.open).mockResolvedValue(session as never);
     vi.mocked(api.cashExpensesApi.listBySession).mockResolvedValue([]);
     vi.mocked(api.ticketsApi.listBySession).mockResolvedValue([]);
+    vi.mocked(api.ticketsApi.listByPatient).mockResolvedValue([]);
     vi.mocked(api.ticketsApi.listPendingAppointmentCharges).mockResolvedValue([]);
     vi.mocked(api.quotationsApi.listByPatient).mockResolvedValue([] as never);
     vi.mocked(api.cashExpensesApi.register).mockResolvedValue({} as never);
@@ -77,6 +78,58 @@ describe("CajaScreen", () => {
       paymentLines: [{ method: "CASH", amount: 900, reference: undefined }]
     }));
     expect(api.ticketsApi.listPendingAppointmentCharges).toHaveBeenCalledTimes(2);
+  });
+
+  it("registers a quoted ticket with a bank transfer and payment reference", async () => {
+    vi.mocked(api.cashSessionsApi.getCurrent).mockResolvedValue(session as never);
+    vi.mocked(api.accountingApi.listBankAccounts).mockResolvedValue([{
+      id: "bank1", alias: "Cuenta principal", accountLast4: "4321", active: true, accountType: "DEBIT"
+    }] as never);
+    vi.mocked(api.quotationsApi.listByPatient).mockResolvedValue([{
+      id: "q1", status: "ACCEPTED", quotationDate: "2026-12-01", grandTotal: 1200
+    }] as never);
+    vi.mocked(api.ticketsApi.getQuotationBalance).mockResolvedValue({ remainingBalance: 1200 } as never);
+    render(<CajaScreen clinicId="c1" hasClinic patients={[patient]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Nuevo ticket" }));
+    await userEvent.selectOptions(screen.getByLabelText("Paciente"), "p1");
+    await userEvent.selectOptions(await screen.findByLabelText("Cotización aceptada (opcional)"), "q1");
+    expect(await screen.findByText(/Saldo pendiente/)).toBeTruthy();
+    await userEvent.selectOptions(screen.getAllByRole("combobox")[3], "TRANSFER");
+    await userEvent.selectOptions(screen.getAllByRole("combobox")[4], "bank1");
+    await userEvent.type(document.querySelector<HTMLInputElement>('input[type="number"]')!, "1200");
+    await userEvent.type(screen.getByPlaceholderText("Opcional"), "  transferencia  ");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+    await waitFor(() => expect(api.ticketsApi.register).toHaveBeenCalledWith("c1", expect.objectContaining({
+      patientId: "p1", quotationId: "q1", createdByStaffId: "s1",
+      paymentLines: [{ method: "TRANSFER", amount: 1200, reference: "transferencia", bankAccountId: "bank1" }]
+    })));
+  });
+
+  it("opens the selected patient's statement from the new ticket form", async () => {
+    vi.mocked(api.cashSessionsApi.getCurrent).mockResolvedValue(session as never);
+    render(<CajaScreen clinicId="c1" hasClinic patients={[patient]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Nuevo ticket" }));
+    await userEvent.selectOptions(screen.getByLabelText("Paciente"), "p1");
+    await userEvent.click(screen.getByRole("button", { name: "Ver estado de cuenta" }));
+    expect(await screen.findByRole("heading", { name: "Estado de cuenta — Ana Díaz" })).toBeTruthy();
+    expect(await screen.findByText("Este paciente no tiene tickets registrados todavía.")).toBeTruthy();
+    expect(api.ticketsApi.listByPatient).toHaveBeenCalledWith("c1", "p1");
+  });
+
+  it("registers an authorized discount with its reason on a ticket", async () => {
+    vi.mocked(api.cashSessionsApi.getCurrent).mockResolvedValue(session as never);
+    render(<CajaScreen clinicId="c1" hasClinic patients={[patient]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Nuevo ticket" }));
+    await userEvent.selectOptions(screen.getByLabelText("Paciente"), "p1");
+    await userEvent.type(document.querySelector<HTMLInputElement>('input[type="number"]')!, "1000");
+    await userEvent.click(screen.getByLabelText("Aplicar descuento (requiere autorización)"));
+    await userEvent.type(screen.getByLabelText("Monto del descuento"), "100");
+    await userEvent.selectOptions(screen.getByLabelText("Autorizado por"), "s1");
+    await userEvent.type(screen.getByPlaceholderText("Cortesía, pago de contado, promoción..."), "Pago de contado");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+    await waitFor(() => expect(api.ticketsApi.register).toHaveBeenCalledWith("c1", expect.objectContaining({
+      patientId: "p1", discountAmount: 100, discountAuthorizedByStaffId: "s1", discountReason: "Pago de contado"
+    })));
   });
 
   it("closes a cash session and displays the counted cash reconciliation", async () => {
