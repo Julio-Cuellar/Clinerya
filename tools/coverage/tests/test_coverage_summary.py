@@ -4,9 +4,12 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from coverage_summary import (
+    AggregateCoverage,
     CoverageReportError,
     discover_production_modules,
     parse_aggregate_report,
+    parse_lcov_report,
+    combine_coverage,
 )
 
 
@@ -101,6 +104,42 @@ class ParseAggregateReportTests(unittest.TestCase):
         }
 
         self.assertEqual(dependencies, expected)
+
+
+class FrontendCoverageReportTests(unittest.TestCase):
+    def test_parses_lcov_lines_and_weights_combined_stacks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "lcov.info"
+            report.write_text(
+                "TN:\nSF:src/a.ts\nDA:1,4\nDA:2,0\nLF:2\nLH:1\nend_of_record\n"
+                "TN:\nSF:src/b.ts\nDA:1,3\nLF:1\nLH:1\nend_of_record\n",
+                encoding="utf-8",
+            )
+            frontend = parse_lcov_report(report)
+
+        combined = combine_coverage(
+            AggregateCoverage(8, 2, {}), frontend
+        )
+        self.assertEqual((frontend.covered_lines, frontend.total_lines), (2, 3))
+        self.assertEqual((combined.covered_lines, combined.total_lines), (4, 13))
+        self.assertAlmostEqual(combined.coverage_percent, 100 * 4 / 13)
+
+    def test_rejects_lcov_with_no_executable_lines(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "lcov.info"
+            report.write_text("TN:\nSF:src/empty.ts\nend_of_record\n", encoding="utf-8")
+            with self.assertRaisesRegex(CoverageReportError, "líneas ejecutables"):
+                parse_lcov_report(report)
+
+    def test_rejects_lcov_when_hit_summary_disagrees_with_line_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "lcov.info"
+            report.write_text(
+                "TN:\nSF:src/a.ts\nDA:1,1\nLF:2\nLH:1\nend_of_record\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(CoverageReportError, "LF/LH"):
+                parse_lcov_report(report)
 
 
 if __name__ == "__main__":
