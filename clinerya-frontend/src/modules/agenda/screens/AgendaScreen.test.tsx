@@ -10,7 +10,11 @@ vi.mock("@shared/api/api", async (importOriginal) => {
   const fn = () => vi.fn();
   return {
     ...actual,
-    agendaApi: { ...actual.agendaApi, listDoctors: fn(), listByRange: fn(), listRoomBlocks: fn(), listWithoutPatient: fn(), createRoomBlock: fn() },
+    agendaApi: {
+      ...actual.agendaApi,
+      listDoctors: fn(), listByRange: fn(), listRoomBlocks: fn(), listWithoutPatient: fn(), createRoomBlock: fn(),
+      create: fn(), createSeries: fn(), assignPatient: fn(), transitionStatus: fn()
+    },
     clinicRoomsApi: { ...actual.clinicRoomsApi, getRooms: fn(), createRoom: fn() },
     clinicScheduleApi: { ...actual.clinicScheduleApi, get: fn(), update: fn() },
     waitingListApi: { ...actual.waitingListApi, getWaitingList: fn(), addToWaitingList: fn(), updateStatus: fn() }
@@ -19,6 +23,12 @@ vi.mock("@shared/api/api", async (importOriginal) => {
 
 const room = { id: "room-1", name: "Consultorio 1", code: "C1", colorHex: "#2563eb", active: true };
 const patient = { id: "p1", clinicId: "c1", firstName: "Ana", lastNamePaterno: "Díaz", lastNameMaterno: "Luna", phone: "5551234567" };
+const doctor = { staffId: "d1", fullName: "Dra. Elena Ruiz" };
+const unassignedAppointment = {
+  id: "appt-1", clinicId: "c1", doctorStaffId: "d1", scheduledStart: "2026-12-10T10:00:00",
+  scheduledEnd: "2026-12-10T10:30:00", reason: "Consulta importada", status: "SCHEDULED",
+  createdAt: "2026-12-01T00:00:00", updatedAt: "2026-12-01T00:00:00"
+};
 
 describe("AgendaScreen views and clinic configuration modals", () => {
   beforeEach(() => {
@@ -99,5 +109,63 @@ describe("AgendaScreen views and clinic configuration modals", () => {
     cleanup();
     render(<AgendaScreen hasClinic={false} patients={[]} />);
     expect(screen.getByText("Selecciona o crea una clínica para gestionar la agenda de citas.")).toBeTruthy();
+  });
+
+  it("creates an appointment with the selected patient, room and duration", async () => {
+    vi.mocked(api.agendaApi.listDoctors).mockResolvedValue([doctor]);
+    vi.mocked(api.agendaApi.create).mockResolvedValue({} as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Nueva cita" }));
+    expect(await screen.findByRole("heading", { name: "Nueva cita" })).toBeTruthy();
+    await userEvent.click(screen.getByPlaceholderText("Buscar paciente por nombre..."));
+    await userEvent.click(screen.getByText("Ana Díaz Luna"));
+    await userEvent.selectOptions(screen.getByLabelText("Consultorio / Sillón"), "room-1");
+    await userEvent.type(screen.getByLabelText("Motivo"), "Revisión de seguimiento");
+    await userEvent.type(screen.getByLabelText("Notas"), "Traer radiografía");
+    await userEvent.click(screen.getByRole("button", { name: "45 min" }));
+    await userEvent.click(screen.getByRole("button", { name: "Agendar cita" }));
+
+    await waitFor(() => expect(api.agendaApi.create).toHaveBeenCalledWith("c1", expect.objectContaining({
+      patientId: "p1", doctorStaffId: "d1", roomId: "room-1", reason: "Revisión de seguimiento", notes: "Traer radiografía",
+      scheduledStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/),
+      scheduledEnd: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/)
+    })));
+  });
+
+  it("creates a weekly appointment series with a custom session count", async () => {
+    vi.mocked(api.agendaApi.listDoctors).mockResolvedValue([doctor]);
+    vi.mocked(api.agendaApi.createSeries).mockResolvedValue([] as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[]} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Nueva cita" }));
+    await userEvent.type(screen.getByLabelText("Motivo"), "Tratamiento periodontal");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Cita recurrente/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Frecuencia"), "BIWEEKLY");
+    const count = screen.getByLabelText("Número de sesiones");
+    fireEvent.change(count, { target: { value: "3" } });
+    await userEvent.click(screen.getByRole("button", { name: /Agendar serie/ }));
+
+    await waitFor(() => expect(api.agendaApi.createSeries).toHaveBeenCalledWith("c1", expect.objectContaining({
+      doctorStaffId: "d1", frequency: "BIWEEKLY", repeatCount: 3, reason: "Tratamiento periodontal",
+      firstScheduledStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/),
+      firstScheduledEnd: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/)
+    })));
+  });
+
+  it("links an inbox appointment to a patient", async () => {
+    vi.mocked(api.agendaApi.listDoctors).mockResolvedValue([doctor]);
+    vi.mocked(api.agendaApi.listWithoutPatient).mockResolvedValue([unassignedAppointment] as never);
+    vi.mocked(api.agendaApi.assignPatient).mockResolvedValue({} as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Inbox" }));
+    expect(await screen.findByText("Consulta importada")).toBeTruthy();
+    const patientSearch = screen.getByPlaceholderText("Buscar paciente por nombre...");
+    await userEvent.click(patientSearch);
+    await userEvent.click(screen.getByText("Ana Díaz Luna"));
+    await userEvent.click(screen.getByRole("button", { name: "Vincular" }));
+
+    await waitFor(() => expect(api.agendaApi.assignPatient).toHaveBeenCalledWith("c1", "appt-1", "p1"));
   });
 });
