@@ -27,6 +27,14 @@ const openingSetup = {
   entryDate: "2025-01-01", cashOpeningAmount: 100, totalOpeningAssets: 100,
   journalEntryId: "entry-1", capitalAccountCode: "31000", capitalAccountName: "Capital inicial"
 };
+const bankAccount = {
+  id: "bank-1", clinicId: "c1", openingBalanceSetupId: null, openingJournalEntryId: null, accountCode: "11200",
+  bankName: "BBVA", alias: "Cuenta principal", accountLast4: "1234", currency: "MXN", openingBalance: 2500,
+  accountType: "DEBIT", accountKind: "BANK", openingDate: "2025-01-01", creditCutoffDate: null, creditPaymentDueDate: null,
+  creditLimit: null, creditCurrentAmount: null, creditMinimumPayment: null, creditNoInterestPayment: null, creditCurrentPaymentDue: null,
+  active: true, deactivatedAt: null, deactivationReason: null, lastModifiedAt: null, lastModificationReason: null,
+  createdAt: "2025-01-01T00:00:00", updatedAt: "2025-01-01T00:00:00"
+};
 
 describe("ContabilidadScreen reports and navigation", () => {
   beforeEach(() => {
@@ -96,5 +104,50 @@ describe("ContabilidadScreen reports and navigation", () => {
         expect.objectContaining({ accountCode: "41000", debit: 0, credit: 250 })
       ]
     }));
+  });
+
+  it("registers a credit account with optional credit controls", async () => {
+    vi.mocked(api.accountingApi.createBankAccount).mockResolvedValue({ ...bankAccount, accountType: "CREDIT", creditLimit: 30000, creditCurrentAmount: 7500 } as never);
+    vi.mocked(api.accountingApi.getOpeningBalances).mockResolvedValue({ ...openingSetup, bankAccounts: [bankAccount] } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+    await waitFor(() => expect(api.accountingApi.getIncomeStatement).toHaveBeenCalled());
+    await userEvent.click(screen.getByRole("tab", { name: "Cuentas operativas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Nueva cuenta" }));
+    await userEvent.type(screen.getByLabelText("Banco"), "  BBVA  ");
+    await userEvent.type(screen.getByLabelText("Alias"), "  Tarjeta corporativa  ");
+    await userEvent.selectOptions(screen.getByLabelText("Tipo"), "CREDIT");
+    await userEvent.type(screen.getByLabelText("Ultimos 4 (banco)"), "1234");
+    await userEvent.type(screen.getByLabelText("Límite de crédito"), "30000");
+    await userEvent.type(screen.getByLabelText("Saldo actual"), "7500");
+    await userEvent.type(screen.getByLabelText("Pago mínimo"), "500");
+    await userEvent.type(screen.getByLabelText("Pago para no generar intereses"), "1200");
+    await userEvent.type(screen.getByLabelText("Pago actual requerido"), "900");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar cuenta" }));
+
+    await waitFor(() => expect(api.accountingApi.createBankAccount).toHaveBeenCalledWith("c1", expect.objectContaining({
+      bankName: "BBVA", alias: "Tarjeta corporativa", accountLast4: "1234", currency: "MXN", accountType: "CREDIT", accountKind: "BANK",
+      openingBalance: 0, creditLimit: 30000, creditCurrentAmount: 7500, creditMinimumPayment: 500,
+      creditNoInterestPayment: 1200, creditCurrentPaymentDue: 900
+    })));
+    expect(await screen.findByText("Cuenta bancaria registrada con poliza de apertura.")).toBeTruthy();
+  });
+
+  it("registers a transfer between debit accounts from an account detail route", async () => {
+    const destination = { ...bankAccount, id: "bank-2", alias: "Caja chica", accountKind: "PETTY_CASH", accountCode: "11150" };
+    vi.mocked(api.accountingApi.listBankAccounts).mockResolvedValue([bankAccount, destination] as never);
+    window.history.replaceState({}, "", "/contabilidad/cuentas-bancarias/bank-1");
+    vi.mocked(api.accountingApi.transferFunds).mockResolvedValue({} as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+    expect(await screen.findByRole("heading", { name: "Transferir fondos" })).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText("Cuenta destino"), "bank-2");
+    await userEvent.type(screen.getByLabelText("Monto"), "350.50");
+    await userEvent.type(screen.getByLabelText("Descripcion"), "Reposición de caja chica");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar transferencia" }));
+
+    await waitFor(() => expect(api.accountingApi.transferFunds).toHaveBeenCalledWith("c1", {
+      sourceAccountId: "bank-1", destinationAccountId: "bank-2", amount: 350.5,
+      entryDate: expect.any(String), description: "Reposición de caja chica"
+    }));
+    expect(await screen.findByText("Transferencia registrada en contabilidad.")).toBeTruthy();
   });
 });
