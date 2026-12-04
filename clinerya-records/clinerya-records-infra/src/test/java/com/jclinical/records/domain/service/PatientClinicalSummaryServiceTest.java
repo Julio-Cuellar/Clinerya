@@ -220,4 +220,112 @@ class PatientClinicalSummaryServiceTest {
                 .isInstanceOf(ClinicAccessDeniedException.class);
         verify(medicationRepository, never()).save(any());
     }
+
+    @Test
+    void updatesAndRemovesOwnedAllergiesAndRejectsBlankSubstance() {
+        grant(AccessLevel.READ_WRITE);
+        UUID allergyId = UUID.randomUUID();
+        PatientAllergy existing = PatientAllergy.builder().id(allergyId).clinicId(clinicId).patientId(patientId)
+                .substance("Alergia anterior").build();
+        when(allergyRepository.findByIdAndClinicId(allergyId, clinicId)).thenReturn(Optional.of(existing));
+        when(allergyRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        PatientAllergy updated = service.updateAllergy(allergyId, patientId, clinicId, userId, "Dra. Ruiz",
+                new AllergyInput("  Latex ", "Dermatitis", AllergySeverity.MILD, AllergyCategory.ENVIRONMENTAL));
+        assertThat(updated.getSubstance()).isEqualTo("Latex");
+        assertThat(updated.getReaction()).isEqualTo("Dermatitis");
+        assertThat(updated.getSeverity()).isEqualTo(AllergySeverity.MILD);
+        assertThat(updated.getCategory()).isEqualTo(AllergyCategory.ENVIRONMENTAL);
+        assertThat(updated.getNotedByUserName()).isEqualTo("Dra. Ruiz");
+
+        service.removeAllergy(allergyId, patientId, clinicId, userId);
+        verify(allergyRepository).deleteByIdAndClinicId(allergyId, clinicId);
+        assertThatThrownBy(() -> service.addAllergy(patientId, clinicId, userId, "Dra. Ruiz",
+                new AllergyInput("  ", null, null, null))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void createsUpdatesAndRemovesPatientConditions() {
+        grant(AccessLevel.READ_WRITE);
+        when(conditionRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        PatientCondition created = service.addCondition(patientId, clinicId, userId, "Dra. Ruiz",
+                new ConditionInput("  Diabetes  ", "E11.9", null, null));
+        assertThat(created.getName()).isEqualTo("Diabetes");
+        assertThat(created.getStatus()).isEqualTo(ConditionStatus.ACTIVE);
+        assertThat(created.getSource()).isEqualTo(ClinicalDataSource.MANUAL);
+
+        UUID conditionId = created.getId();
+        when(conditionRepository.findByIdAndClinicId(conditionId, clinicId)).thenReturn(Optional.of(created));
+        PatientCondition updated = service.updateCondition(conditionId, patientId, clinicId, userId, "Dra. Ruiz",
+                new ConditionInput("Diabetes tipo 2", "E11.9", ConditionStatus.RESOLVED, null));
+        assertThat(updated.getName()).isEqualTo("Diabetes tipo 2");
+        assertThat(updated.getStatus()).isEqualTo(ConditionStatus.RESOLVED);
+        service.removeCondition(conditionId, patientId, clinicId, userId);
+        verify(conditionRepository).deleteByIdAndClinicId(conditionId, clinicId);
+        assertThatThrownBy(() -> service.addCondition(patientId, clinicId, userId, "Dra. Ruiz",
+                new ConditionInput("  ", null, null, null))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void createsUpdatesAndRemovesPatientMedication() {
+        grant(AccessLevel.READ_WRITE);
+        when(medicationRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        PatientMedication created = service.addMedication(patientId, clinicId, userId, "Dra. Ruiz",
+                new MedicationInput("  Metformina ", "850 mg", "cada 12 horas", true, null, null, null));
+        assertThat(created.getMedicationName()).isEqualTo("Metformina");
+        assertThat(created.getSource()).isEqualTo(ClinicalDataSource.MANUAL);
+        assertThat(created.isActive()).isTrue();
+
+        UUID medicationId = created.getId();
+        when(medicationRepository.findByIdAndClinicId(medicationId, clinicId)).thenReturn(Optional.of(created));
+        PatientMedication updated = service.updateMedication(medicationId, patientId, clinicId, userId, "Dra. Ruiz",
+                new MedicationInput("Metformina XR", "500 mg", "cada 24 horas", false, null, null, null));
+        assertThat(updated.getMedicationName()).isEqualTo("Metformina XR");
+        assertThat(updated.getSchedule()).isEqualTo("cada 24 horas");
+        assertThat(updated.isActive()).isFalse();
+        service.removeMedication(medicationId, patientId, clinicId, userId);
+        verify(medicationRepository).deleteByIdAndClinicId(medicationId, clinicId);
+        assertThatThrownBy(() -> service.addMedication(patientId, clinicId, userId, "Dra. Ruiz",
+                new MedicationInput(" ", null, null, true, null, null, null))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void updatesExistingReviewAndReturnsEmptySummaryForMissingOptionalData() {
+        grant(AccessLevel.READ_WRITE);
+        PatientClinicalReview review = PatientClinicalReview.builder().id(UUID.randomUUID()).clinicId(clinicId)
+                .patientId(patientId).kind(ClinicalReviewKind.ALLERGIES).noneReported(false).build();
+        when(clinicalReviewRepository.findByClinicIdAndPatientIdAndKind(clinicId, patientId, ClinicalReviewKind.ALLERGIES))
+                .thenReturn(Optional.of(review));
+        when(clinicalReviewRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        service.setClinicalReview(patientId, clinicId, userId, "Dra. Ruiz", ClinicalReviewKind.ALLERGIES, false);
+        verify(clinicalReviewRepository).save(review);
+        assertThat(review.getReviewedByUserName()).isEqualTo("Dra. Ruiz");
+        assertThat(review.isNoneReported()).isFalse();
+
+        grant(AccessLevel.READ_ONLY);
+        when(patientLookup.findPatient(patientId)).thenReturn(Optional.empty());
+        when(allergyRepository.findByClinicIdAndPatientId(clinicId, patientId)).thenReturn(List.of());
+        when(conditionRepository.findByClinicIdAndPatientId(clinicId, patientId)).thenReturn(List.of());
+        when(medicationRepository.findByClinicIdAndPatientId(clinicId, patientId)).thenReturn(List.of());
+        when(noteRepository.findByPatientIdAndClinicIdOrderByCreatedAtDesc(patientId, clinicId)).thenReturn(List.of());
+        when(clinicalReviewRepository.findByClinicIdAndPatientId(clinicId, patientId)).thenReturn(List.of());
+        ClinicalSummary empty = service.getSummary(patientId, clinicId, userId);
+        assertThat(empty.bloodType()).isNull();
+        assertThat(empty.lastNoteAt()).isNull();
+        assertThat(empty.allergies()).isEmpty();
+        assertThat(empty.conditions()).isEmpty();
+        assertThat(empty.activeMedications()).isEmpty();
+        assertThat(empty.allergiesReview().noneReported()).isFalse();
+    }
+
+    @Test
+    void rejectsOperationsWhenPatientDoesNotBelongToClinic() {
+        when(patientValidator.existsByIdAndClinicId(patientId, clinicId)).thenReturn(false);
+        assertThatThrownBy(() -> service.getSummary(patientId, clinicId, userId))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.addCondition(patientId, clinicId, userId, "Dra. Ruiz",
+                new ConditionInput("Diabetes", null, null, null))).isInstanceOf(IllegalArgumentException.class);
+        verify(accessAuthorization, never()).resolveAccess(any(), eq(clinicId), eq(patientId));
+    }
+
 }
