@@ -26,7 +26,16 @@ vi.mock("@shared/api/api", async (importOriginal) => {
 vi.mock("@modules/records/components/PrescriptionSection", () => ({ PrescriptionSection: () => <div>Prescriptions section</div> }));
 vi.mock("@modules/records/components/PatientHistoryPanel", () => ({ PatientHistoryPanel: () => <div>Patient history section</div> }));
 vi.mock("@modules/records/components/HistoryFormModal", () => ({ HistoryFormModal: () => <div>History form modal</div> }));
-vi.mock("@modules/patients/components/PatientFields", () => ({ PatientFields: () => <div>Patient fields</div> }));
+vi.mock("@modules/patients/components/PatientFields", () => ({ PatientFields: () => (
+  <>
+    <label>Nombre<input name="firstName" /></label>
+    <label>Apellido paterno<input name="lastNamePaterno" /></label>
+    <label>Fecha de nacimiento<input name="dateOfBirth" /></label>
+    <label>Género<select name="gender"><option value="FEMALE">Mujer</option></select></label>
+    <label>Teléfono<input name="phone" /></label>
+    <label>Calle<input name="addressStreet" /></label>
+  </>
+) }));
 
 const patient = { id: "p1", firstName: "Ana", lastNamePaterno: "Díaz", lastNameMaterno: "Luna", phone: "5550001111" } as PatientResponse;
 const appointment = { id: "a1", patientId: "p1", doctorStaffId: "d1", scheduledStart: "2026-12-03T11:00:00" };
@@ -152,5 +161,48 @@ describe("PatientCareScreen workflows", () => {
     expect(await screen.findByText(/No se pudo enviar la consulta a Caja/)).toBeTruthy();
     expect(api.agendaApi.transitionStatus).not.toHaveBeenCalled();
     expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("registers a first-time patient, links the appointment and opens an active history template", async () => {
+    const createdPatient = { ...patient, id: "p-new", firstName: "Lucía", lastNamePaterno: "Vega" };
+    const template = { id: "template-1", clinicId: "c1", name: "Historia general", description: "Antecedentes", active: true };
+    const onPatientCreated = vi.fn();
+    vi.mocked(api.patientsApi.register).mockResolvedValue(createdPatient as never);
+    vi.mocked(api.agendaApi.assignPatient).mockResolvedValue({} as never);
+    vi.mocked(api.historyTemplatesApi.list).mockResolvedValue([template] as never);
+    render(<PatientCareScreen clinicId="c1" patient={{ firstName: "Paciente", lastNamePaterno: "Nuevo" } as PatientResponse} appointment={appointment as never} doctorId="d1" onBack={vi.fn()} onPatientCreated={onPatientCreated} />);
+
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Lucía" } });
+    fireEvent.change(screen.getByLabelText("Apellido paterno"), { target: { value: "Vega" } });
+    fireEvent.change(screen.getByLabelText("Fecha de nacimiento"), { target: { value: "1990-05-03" } });
+    fireEvent.change(screen.getByLabelText("Teléfono"), { target: { value: "5551112222" } });
+    fireEvent.change(screen.getByLabelText("Calle"), { target: { value: "Av. Reforma" } });
+    await userEvent.click(screen.getByRole("button", { name: "Guardar Paciente y Pasar al Interrogatorio" }));
+
+    expect(await screen.findByRole("heading", { name: /Paso 2: Iniciar Historia Clínica/ })).toBeTruthy();
+    expect(api.patientsApi.register).toHaveBeenCalledWith(expect.objectContaining({
+      clinicId: "c1", firstName: "Lucía", lastNamePaterno: "Vega", phone: "5551112222",
+      address: expect.objectContaining({ street: "Av. Reforma" })
+    }));
+    expect(api.agendaApi.assignPatient).toHaveBeenCalledWith("c1", "a1", "p-new");
+    expect(onPatientCreated).toHaveBeenCalledWith(createdPatient);
+    await userEvent.click(await screen.findByRole("button", { name: "Iniciar Interrogatorio" }));
+    expect(screen.getByText("History form modal")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Pasar a Consulta SOAP" }));
+    expect(await screen.findByRole("button", { name: "Guardar Nota Clínica" })).toBeTruthy();
+  });
+
+  it("validates required first-time patient fields and reports registration errors", async () => {
+    vi.mocked(api.patientsApi.register).mockRejectedValue(new Error("Registro no disponible"));
+    render(<PatientCareScreen clinicId="c1" patient={{ firstName: "Paciente", lastNamePaterno: "Nuevo" } as PatientResponse} onBack={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Guardar Paciente y Pasar al Interrogatorio" }));
+    expect(screen.getByText("Por favor completa todos los campos requeridos (*).")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Mario" } });
+    fireEvent.change(screen.getByLabelText("Apellido paterno"), { target: { value: "López" } });
+    fireEvent.change(screen.getByLabelText("Fecha de nacimiento"), { target: { value: "1985-02-10" } });
+    fireEvent.change(screen.getByLabelText("Teléfono"), { target: { value: "5550002222" } });
+    await userEvent.click(screen.getByRole("button", { name: "Guardar Paciente y Pasar al Interrogatorio" }));
+    expect(await screen.findByText("Ocurrió un error inesperado.")).toBeTruthy();
+    expect(api.patientsApi.register).toHaveBeenCalledTimes(1);
   });
 });
