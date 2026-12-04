@@ -82,6 +82,35 @@ describe("ContabilidadScreen reports and navigation", () => {
     expect(api.accountingApi.createOpeningBalances).toHaveBeenCalledWith("c1", expect.objectContaining({ cashOpeningAmount: 500, inventoryOpeningAmount: 0 }));
   });
 
+  it("adds and removes opening accounts, validates bank details and saves normalized values", async () => {
+    vi.mocked(api.accountingApi.getOpeningBalances).mockResolvedValue(null);
+    vi.mocked(api.accountingApi.createOpeningBalances).mockResolvedValue({ ...openingSetup, bankAccounts: [] } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+    await screen.findByRole("heading", { name: "Abre la contabilidad con saldos iniciales" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Agregar banco" }));
+    expect(screen.getAllByPlaceholderText("BBVA")).toHaveLength(2);
+    await userEvent.click(screen.getAllByRole("button", { name: "Eliminar banco" })[1]);
+    expect(screen.getAllByPlaceholderText("BBVA")).toHaveLength(1);
+
+    await userEvent.type(screen.getByPlaceholderText("BBVA"), "  BBVA  ");
+    await userEvent.type(screen.getByPlaceholderText("Cuenta principal"), " Principal ");
+    fireEvent.change(screen.getAllByPlaceholderText("0.00")[2], { target: { value: "250" } });
+    await userEvent.selectOptions(screen.getAllByRole("combobox")[0], "CREDIT");
+    fireEvent.change(screen.getByPlaceholderText("1234"), { target: { value: "12x4" } });
+    expect((screen.getByRole("button", { name: "Registrar saldos iniciales" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("1234"), { target: { value: "1234" } });
+    await userEvent.click(screen.getByRole("button", { name: "Registrar saldos iniciales" }));
+
+    await waitFor(() => expect(api.accountingApi.createOpeningBalances).toHaveBeenCalledWith("c1", expect.objectContaining({
+      bankAccounts: [expect.objectContaining({
+        bankName: "BBVA", alias: "Principal", accountLast4: "1234", currency: "MXN",
+        accountType: "CREDIT", accountKind: "BANK", openingBalance: 250
+      })]
+    })));
+    expect(await screen.findByText("Saldos iniciales registrados con exito.")).toBeTruthy();
+  });
+
   it("validates and saves balanced manual journal entries", async () => {
     vi.mocked(api.accountingApi.createJournalEntry).mockResolvedValue({} as never);
     render(<ContabilidadScreen clinicId="c1" hasClinic />);
