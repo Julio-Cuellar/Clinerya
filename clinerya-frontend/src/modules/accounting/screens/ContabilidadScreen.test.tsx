@@ -150,4 +150,27 @@ describe("ContabilidadScreen reports and navigation", () => {
     }));
     expect(await screen.findByText("Transferencia registrada en contabilidad.")).toBeTruthy();
   });
+
+  it("corrects a bank balance and deactivates the account after confirmation", async () => {
+    window.history.replaceState({}, "", "/contabilidad/cuentas-bancarias/bank-1");
+    vi.mocked(api.accountingApi.listBankAccounts).mockResolvedValue([bankAccount] as never);
+    vi.mocked(api.accountingApi.correctBankAccountBalance).mockResolvedValue({} as never);
+    vi.mocked(api.accountingApi.deactivateBankAccount).mockResolvedValue({ ...bankAccount, active: false } as never);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+
+    expect(await screen.findByRole("heading", { name: "Transferir fondos" })).toBeTruthy();
+    await userEvent.type(screen.getByLabelText("Saldo correcto"), "2800");
+    await userEvent.type(screen.getByPlaceholderText("Correccion por captura inicial"), "Conciliación del estado de cuenta");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar correccion" }));
+    expect(await screen.findByText("Poliza de correccion bancaria registrada.")).toBeTruthy();
+    expect(api.accountingApi.correctBankAccountBalance).toHaveBeenCalledWith("c1", "bank-1", expect.objectContaining({ correctedBalance: 2800, reason: "Conciliación del estado de cuenta" }));
+
+    const dateInputs = screen.getAllByLabelText("Fecha");
+    fireEvent.change(dateInputs[1], { target: { value: "2026-12-03" } });
+    await userEvent.type(screen.getByPlaceholderText("Cuenta cerrada o sustituida"), "Cierre por cambio de banco");
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar con baja contable" }));
+    expect(await screen.findByText("Cuenta bancaria eliminada con baja contable.")).toBeTruthy();
+    expect(api.accountingApi.deactivateBankAccount).toHaveBeenCalledWith("c1", "bank-1", expect.objectContaining({ reason: "Cierre por cambio de banco" }));
+  });
 });
