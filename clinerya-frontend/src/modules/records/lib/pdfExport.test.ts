@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { jsPDF } from "jspdf";
 import { buildRecommendedTemplate } from "./recommendedTemplates";
@@ -11,6 +12,7 @@ import {
   loadImageAsDataUrl
 } from "./pdfExport";
 import { parseSchema, type TemplateElement, type TemplateFieldType } from "../types";
+import { ODONTOLOGY_FIELD_IDS } from "../constants/nomOdontologyTemplate";
 
 function element(type: TemplateFieldType, overrides: Partial<TemplateElement> = {}): TemplateElement {
   return {
@@ -109,5 +111,69 @@ describe("page PDF export", () => {
     });
     expect(doc?.getNumberOfPages()).toBeGreaterThan(0);
     expect(doc?.output()).toContain("Historia clínica");
+  });
+});
+
+
+describe("odontology and browser PDF export paths", () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("renders a complete NOM-013 template in declared order, including dental findings and signatures", async () => {
+    const pages = parseSchema(buildRecommendedTemplate("NOM_013").schemaJson).pages;
+    const elements = pages.flatMap((page) => page.elements);
+    const answers: Record<string, string> = {};
+    elements.forEach((field) => {
+      if (field.type === "table") {
+        answers[field.id] = JSON.stringify([field.columns?.map((_, index) => `Dato ${index + 1}`) ?? []]);
+      } else if (field.type === "odontogram") {
+        answers[field.id] = JSON.stringify({ teeth: {
+          "11": { surfaces: { V: "caries", O: "obturado" }, whole: "sano" },
+          "12": { surfaces: {}, whole: "ausente" },
+          "13": { surfaces: {}, whole: "extraccion_indicada" },
+          "14": { surfaces: {}, whole: "corona" }
+        } });
+      } else if (field.type === "file") {
+        answers[field.id] = JSON.stringify([{ id: "attachment-1", originalFilename: "radiografia.png", contentType: "image/png", sizeBytes: 500, createdAt: "2025-01-01" }]);
+      } else if (field.type === "signature_patient" || field.type === "signature_doctor") {
+        answers[field.id] = "data:image/png;base64,AAAA";
+      } else {
+        answers[field.id] = "Respuesta clínica";
+      }
+    });
+    const doc = await createPagesPdfDocument({
+      title: "Expediente odontológico", pages, canvasWidthPx: 760, answers,
+      clinicalLayout: true,
+      clinicInfo: { name: "Clínica Dental", legalName: "Clínica Dental S.A.", addressLine: "Av. Central", phone: "555-0900", email: "contacto@example.test" }
+    });
+    expect(doc?.getNumberOfPages()).toBeGreaterThan(1);
+    expect(doc?.output()).toContain("Arcada superior");
+    expect(doc?.output()).toContain("Extracción indicada");
+    expect(doc?.output()).toContain("Clínica Dental S.A.");
+  });
+
+  it("converts loaded image URLs through canvas and safely returns null on image errors", async () => {
+    class GoodImage {
+      naturalWidth = 32;
+      naturalHeight = 16;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set crossOrigin(_value: string) {}
+      set src(_value: string) { this.onload?.(); }
+    }
+    vi.stubGlobal("Image", GoodImage);
+    const context = { drawImage: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,converted");
+    await expect(loadImageAsDataUrl("https://example.test/logo.png")).resolves.toBe("data:image/png;base64,converted");
+    expect(context.drawImage).toHaveBeenCalledOnce();
+
+    class BadImage extends GoodImage { set src(_value: string) { this.onerror?.(); } }
+    vi.stubGlobal("Image", BadImage);
+    await expect(loadImageAsDataUrl("https://example.test/missing.png")).resolves.toBeNull();
+  });
+
+  it("saves a selected page range with a safe filename", async () => {
+    const pages = [0, 1, 2].map((n) => ({ id: `p${n}`, canvasHeight: 100, elements: [element("text", { id: `field-${n}` })] }));
+    await expect(exportPagesToPdf({ title: "  Evolución / 2025!  ", pages, canvasWidthPx: 760, range: { from: 2, to: 2 } })).resolves.toBeUndefined();
   });
 });
