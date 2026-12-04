@@ -14,7 +14,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     accountingApi: { ...actual.accountingApi, listBankAccounts: vi.fn() },
     cashSessionsApi: { ...actual.cashSessionsApi, getCurrent: vi.fn(), open: vi.fn(), close: vi.fn(), list: vi.fn() },
     cashExpensesApi: { ...actual.cashExpensesApi, listBySession: vi.fn(), register: vi.fn(), void: vi.fn() },
-    ticketsApi: { ...actual.ticketsApi, listBySession: vi.fn(), listByPatient: vi.fn(), listPendingAppointmentCharges: vi.fn(), register: vi.fn(), getQuotationBalance: vi.fn() },
+    ticketsApi: { ...actual.ticketsApi, listBySession: vi.fn(), listByPatient: vi.fn(), listPendingAppointmentCharges: vi.fn(), register: vi.fn(), void: vi.fn(), getQuotationBalance: vi.fn() },
     quotationsApi: { ...actual.quotationsApi, listByPatient: vi.fn() }
   };
 });
@@ -22,6 +22,8 @@ vi.mock("@shared/api/api", async (importOriginal) => {
 const patient = { id: "p1", firstName: "Ana", lastNamePaterno: "Díaz", lastNameMaterno: "Luna" } as PatientResponse;
 const doctor = { staffId: "s1", fullName: "Dr. López" };
 const session = { id: "cs1", clinicId: "c1", openedAt: "2026-12-03T10:00:00", openingAmount: 500, status: "OPEN" };
+const ticket = { id: "t1", clinicId: "c1", cashSessionId: "cs1", patientId: "p1", folio: 7, concept: "Consulta", status: "ACTIVE", totalAmount: 900, createdAt: "2026-12-03T11:00:00", paymentLines: [{ id: "pl1", method: "CASH", amount: 900 }], discountAmount: 50, discountAuthorizedByStaffId: "s1", discountReason: "Promoción" };
+const expense = { id: "e1", clinicId: "c1", cashSessionId: "cs1", concept: "Papelería", amount: 125, status: "ACTIVE", createdAt: "2026-12-03T11:30:00" };
 
 describe("CajaScreen", () => {
   beforeEach(() => {
@@ -170,5 +172,39 @@ describe("CajaScreen", () => {
     expect(api.ticketsApi.listBySession).toHaveBeenCalledWith("c1", "cs1");
     expect(api.cashExpensesApi.listBySession).toHaveBeenCalledWith("c1", "cs1");
     await userEvent.click(screen.getByRole("button", { name: "Volver al historial" }));
+  });
+
+  it("reviews a ticket and confirms voiding it with a reason", async () => {
+    vi.mocked(api.cashSessionsApi.getCurrent).mockResolvedValue(session as never);
+    vi.mocked(api.ticketsApi.listBySession).mockResolvedValue([ticket] as never);
+    vi.mocked(api.ticketsApi.void).mockResolvedValue({ ...ticket, status: "VOIDED" } as never);
+    render(<CajaScreen clinicId="c1" hasClinic patients={[patient]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ver ticket" }));
+    expect(screen.getByText("Descuento autorizado")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Anular ticket" }));
+    await userEvent.click(screen.getByRole("button", { name: "Atrás" }));
+    await userEvent.click(screen.getByRole("button", { name: "Anular ticket" }));
+    await userEvent.type(screen.getByLabelText("Razón de la anulación"), "Captura duplicada");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar anulación" }));
+    await waitFor(() => expect(api.ticketsApi.void).toHaveBeenCalledWith("c1", "t1", { staffId: "s1", reason: "Captura duplicada" }));
+    expect(screen.getByText("Anulado")).toBeTruthy();
+  });
+
+  it("voids an expense and prefills a pending appointment charge", async () => {
+    vi.mocked(api.cashSessionsApi.getCurrent).mockResolvedValue(session as never);
+    vi.mocked(api.cashExpensesApi.listBySession).mockResolvedValue([expense] as never);
+    vi.mocked(api.cashExpensesApi.void).mockResolvedValue({ ...expense, status: "VOIDED" } as never);
+    vi.mocked(api.ticketsApi.listPendingAppointmentCharges).mockResolvedValue([{
+      appointmentId: "a1", patientId: "p1", concept: "Consulta de seguimiento", amount: 800, quotationId: "q1", doctorStaffId: "s1"
+    }] as never);
+    render(<CajaScreen clinicId="c1" hasClinic patients={[patient]} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Ver egreso" }));
+    await userEvent.click(screen.getByRole("button", { name: "Anular egreso" }));
+    await userEvent.type(screen.getByLabelText("Razón de la anulación"), "Reembolso");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar anulación" }));
+    await waitFor(() => expect(api.cashExpensesApi.void).toHaveBeenCalledWith("c1", "e1", { staffId: "s1", reason: "Reembolso" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cobrar ahora" }));
+    expect(screen.getByDisplayValue("Consulta de seguimiento")).toBeTruthy();
+    expect(screen.getByDisplayValue("800")).toBeTruthy();
   });
 });
