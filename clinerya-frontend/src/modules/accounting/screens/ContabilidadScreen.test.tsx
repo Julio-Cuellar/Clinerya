@@ -173,4 +173,50 @@ describe("ContabilidadScreen reports and navigation", () => {
     expect(await screen.findByText("Cuenta bancaria eliminada con baja contable.")).toBeTruthy();
     expect(api.accountingApi.deactivateBankAccount).toHaveBeenCalledWith("c1", "bank-1", expect.objectContaining({ reason: "Cierre por cambio de banco" }));
   });
+
+  it("edits debit account details and clears credit-only values", async () => {
+    window.history.replaceState({}, "", "/contabilidad/cuentas-bancarias/bank-1");
+    vi.mocked(api.accountingApi.listBankAccounts).mockResolvedValue([bankAccount] as never);
+    vi.mocked(api.accountingApi.updateBankAccount).mockResolvedValue({ ...bankAccount, alias: "Cuenta nómina" } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+
+    await screen.findByRole("heading", { name: "Transferir fondos" });
+    await userEvent.click(screen.getByRole("button", { name: "Modificar datos" }));
+    expect(screen.getByRole("heading", { name: "Modificar cuenta bancaria" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Alias"), { target: { value: "Cuenta nómina" } });
+    await userEvent.type(screen.getByPlaceholderText("Correccion de datos capturados"), "Cambio de alias");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+    await waitFor(() => expect(api.accountingApi.updateBankAccount).toHaveBeenCalledWith("c1", "bank-1", expect.objectContaining({
+      alias: "Cuenta nómina", accountType: "DEBIT", reason: "Cambio de alias", creditLimit: null, creditCurrentAmount: null
+    })));
+    expect(await screen.findByText("Datos de la cuenta bancaria actualizados.")).toBeTruthy();
+  });
+
+  it("searches, filters, expands and paginates journal entries", async () => {
+    const journalEntry = {
+      id: "journal-1", clinicId: "c1", description: "Pago de renta", entryDate: "2025-01-15", sourceEventType: "Manual",
+      sourceEventId: "manual-1", createdAt: "2025-01-15T10:00:00", totalDebit: 250, totalCredit: 250,
+      lines: [
+        { id: "line-1", bankAccountId: null, accountCode: "11100", accountName: "Caja Operativa", debit: 250, credit: 0 },
+        { id: "line-2", bankAccountId: null, accountCode: "41000", accountName: "Ingresos por Servicios Médicos", debit: 0, credit: 250 }
+      ]
+    };
+    vi.mocked(api.accountingApi.queryJournalEntries).mockResolvedValue({
+      entries: [journalEntry], totalEntries: 21, totalDebit: 250, totalCredit: 250, page: 0, size: 20, totalPages: 2
+    } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Libro Diario" }));
+    expect(await screen.findByText("Pago de renta")).toBeTruthy();
+    await userEvent.click(screen.getByText("Pago de renta"));
+    expect(screen.getByText("Caja Operativa")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+    await waitFor(() => expect(api.accountingApi.queryJournalEntries).toHaveBeenLastCalledWith("c1", expect.objectContaining({ page: 1, size: 20 })));
+
+    await userEvent.type(screen.getByPlaceholderText("Buscar póliza por descripción, cuenta o código..."), "renta");
+    await waitFor(() => expect(api.accountingApi.queryJournalEntries).toHaveBeenLastCalledWith("c1", expect.objectContaining({ search: "renta", page: 0 })));
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar por evento"), "Manual");
+    await waitFor(() => expect(api.accountingApi.queryJournalEntries).toHaveBeenLastCalledWith("c1", expect.objectContaining({ sourceEventType: "Manual" })));
+  });
 });
