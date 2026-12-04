@@ -19,7 +19,8 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     clinicScheduleApi: { ...actual.clinicScheduleApi, get: fn(), update: fn() },
     waitingListApi: { ...actual.waitingListApi, getWaitingList: fn(), addToWaitingList: fn(), updateStatus: fn() },
     materialsApi: { ...actual.materialsApi, list: fn() },
-    visitsApi: { ...actual.visitsApi, createGeneral: fn() }
+    visitsApi: { ...actual.visitsApi, create: fn(), createGeneral: fn() },
+    quotationsApi: { ...actual.quotationsApi, get: fn() }
   };
 });
 
@@ -229,6 +230,52 @@ describe("AgendaScreen views and clinic configuration modals", () => {
         { materialId: "mat-1", materialName: "Guantes", actualQuantity: 1 },
         { materialId: undefined, materialName: "Material personalizado", actualQuantity: 2.5 }
       ] }]
+    })));
+    expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "COMPLETED");
+  });
+
+  it("confirms a scheduled appointment before starting care from its detail", async () => {
+    const appointment = appointmentForToday();
+    const onStartCare = vi.fn();
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "CONFIRMED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} onStartCare={onStartCare} />);
+
+    await userEvent.click(await screen.findByText(/Revisión de seguimiento/));
+    await userEvent.click(screen.getByRole("button", { name: "Iniciar Atención" }));
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "CONFIRMED"));
+    expect(onStartCare).toHaveBeenCalledWith(patient, expect.objectContaining({ id: "appt-today", status: "CONFIRMED" }));
+  });
+
+  it("completes quotation-linked appointments and records per-item material usage", async () => {
+    const appointment = {
+      ...appointmentForToday(), quotationId: "quote-1", quotationItemIds: ["qi-1", "qi-2"]
+    };
+    const material = { id: "mat-1", name: "Guantes", currentStock: 12 };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.quotationsApi.get).mockResolvedValue({ items: [
+      { id: "qi-1", materials: [{ materialId: "mat-1", materialName: "Guantes", estimatedQuantity: 1 }] },
+      { id: "qi-2", materials: [{ materialId: "mat-1", materialName: "Guantes", estimatedQuantity: 2 }] }
+    ] } as never);
+    vi.mocked(api.materialsApi.list).mockResolvedValue([material] as never);
+    vi.mocked(api.visitsApi.create).mockResolvedValue({} as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByText(/Revisión de seguimiento/));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+    expect(await screen.findByRole("heading", { name: "Confirmar materiales usados" })).toBeTruthy();
+    const quantities = screen.getAllByRole("spinbutton");
+    fireEvent.change(quantities[0], { target: { value: "1.5" } });
+    fireEvent.change(quantities[1], { target: { value: "2.5" } });
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y completar" }));
+
+    await waitFor(() => expect(api.visitsApi.create).toHaveBeenCalledWith("p1", "quote-1", expect.objectContaining({
+      clinicId: "c1", visitDate: appointment.scheduledStart.slice(0, 10),
+      items: [
+        { quotationItemId: "qi-1", materialsUsed: [{ materialId: "mat-1", materialName: "Guantes", actualQuantity: 1.5 }] },
+        { quotationItemId: "qi-2", materialsUsed: [{ materialId: "mat-1", materialName: "Guantes", actualQuantity: 2.5 }] }
+      ]
     })));
     expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "COMPLETED");
   });
