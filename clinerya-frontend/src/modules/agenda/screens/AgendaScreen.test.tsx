@@ -13,11 +13,13 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     agendaApi: {
       ...actual.agendaApi,
       listDoctors: fn(), listByRange: fn(), listRoomBlocks: fn(), listWithoutPatient: fn(), createRoomBlock: fn(),
-      create: fn(), createSeries: fn(), assignPatient: fn(), transitionStatus: fn()
+      create: fn(), createSeries: fn(), assignPatient: fn(), transitionStatus: fn(), deleteAppointment: fn()
     },
     clinicRoomsApi: { ...actual.clinicRoomsApi, getRooms: fn(), createRoom: fn() },
     clinicScheduleApi: { ...actual.clinicScheduleApi, get: fn(), update: fn() },
-    waitingListApi: { ...actual.waitingListApi, getWaitingList: fn(), addToWaitingList: fn(), updateStatus: fn() }
+    waitingListApi: { ...actual.waitingListApi, getWaitingList: fn(), addToWaitingList: fn(), updateStatus: fn() },
+    materialsApi: { ...actual.materialsApi, list: fn() },
+    visitsApi: { ...actual.visitsApi, createGeneral: fn() }
   };
 });
 
@@ -28,6 +30,17 @@ const unassignedAppointment = {
   id: "appt-1", clinicId: "c1", doctorStaffId: "d1", scheduledStart: "2026-12-10T10:00:00",
   scheduledEnd: "2026-12-10T10:30:00", reason: "Consulta importada", status: "SCHEDULED",
   createdAt: "2026-12-01T00:00:00", updatedAt: "2026-12-01T00:00:00"
+};
+const appointmentForToday = (status: "SCHEDULED" | "CONFIRMED" = "SCHEDULED") => {
+  const start = new Date();
+  start.setHours(10, 0, 0, 0);
+  return {
+    id: "appt-today", clinicId: "c1", patientId: "p1", doctorStaffId: "d1", roomId: "room-1",
+    scheduledStart: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}T10:00:00`,
+    scheduledEnd: `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}T10:30:00`,
+    reason: "Revisión de seguimiento", status,
+    createdAt: start.toISOString(), updatedAt: start.toISOString()
+  };
 };
 
 describe("AgendaScreen views and clinic configuration modals", () => {
@@ -151,6 +164,73 @@ describe("AgendaScreen views and clinic configuration modals", () => {
       firstScheduledStart: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/),
       firstScheduledEnd: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/)
     })));
+  });
+
+  it("confirms a scheduled appointment and records an optional cancellation reason", async () => {
+    const appointment = appointmentForToday();
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "CONFIRMED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByText(/Revisión de seguimiento/));
+    expect(screen.getByRole("heading", { name: "Detalle de la cita" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar" }));
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "CONFIRMED", undefined));
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar cita" }));
+    await userEvent.type(screen.getByPlaceholderText("Paciente solicitó cambio, inasistencia, imprevisto..."), "Cambio de horario");
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar cancelación" }));
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenLastCalledWith("c1", "appt-today", "CANCELLED", "Cambio de horario"));
+  });
+
+  it("completes an appointment without a patient immediately and supports keeping it on delete confirmation", async () => {
+    const appointment = { ...appointmentForToday(), patientId: undefined };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[]} />);
+
+    await userEvent.click(await screen.findByText("Paciente no registrado"));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "COMPLETED", undefined));
+
+    await userEvent.click(screen.getByRole("button", { name: "Eliminar cita" }));
+    expect(screen.getByText(/¿Eliminar la cita definitivamente/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "No, mantener" }));
+    expect(screen.queryByText(/¿Eliminar la cita definitivamente/)).toBeNull();
+    expect(api.agendaApi.deleteAppointment).not.toHaveBeenCalled();
+  });
+
+  it("validates and registers actual material usage before completing a general visit", async () => {
+    const appointment = { ...appointmentForToday(), reason: "Urgencia" };
+    const material = { id: "mat-1", name: "Guantes", currentStock: 12 };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.materialsApi.list).mockResolvedValue([material] as never);
+    vi.mocked(api.visitsApi.createGeneral).mockResolvedValue({} as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByText(/Urgencia/));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+    expect(await screen.findByRole("heading", { name: "Confirmar materiales usados" })).toBeTruthy();
+    await userEvent.selectOptions(screen.getAllByRole("combobox").at(-1)!, "mat-1");
+    expect(screen.getByText("Guantes")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Personalizado" }));
+    const quantities = screen.getAllByRole("spinbutton");
+    fireEvent.change(quantities[1], { target: { value: "0" } });
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y completar" }));
+    expect(await screen.findByText("La cantidad de 'Material personalizado' debe ser un número mayor a cero.")).toBeTruthy();
+    expect(api.visitsApi.createGeneral).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getAllByRole("spinbutton")[1], { target: { value: "2.5" } });
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y completar" }));
+    await waitFor(() => expect(api.visitsApi.createGeneral).toHaveBeenCalledWith("p1", expect.objectContaining({
+      clinicId: "c1", visitDate: appointment.scheduledStart.slice(0, 10),
+      items: [{ materialsUsed: [
+        { materialId: "mat-1", materialName: "Guantes", actualQuantity: 1 },
+        { materialId: undefined, materialName: "Material personalizado", actualQuantity: 2.5 }
+      ] }]
+    })));
+    expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "COMPLETED");
   });
 
   it("links an inbox appointment to a patient", async () => {
