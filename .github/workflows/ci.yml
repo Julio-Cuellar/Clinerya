@@ -55,9 +55,9 @@ jobs:
         --root-pom pom.xml
         --report clinerya-coverage/target/site/jacoco-aggregate/jacoco.xml
         --frontend-lcov clinerya-frontend/coverage/lcov.info
-        --threshold 67.13
+        --threshold 68.00
         --backend-threshold 78.37
-        --frontend-threshold 50.52
+        --frontend-threshold 52.67
 
     - name: Analyze with SonarCloud
       env:
