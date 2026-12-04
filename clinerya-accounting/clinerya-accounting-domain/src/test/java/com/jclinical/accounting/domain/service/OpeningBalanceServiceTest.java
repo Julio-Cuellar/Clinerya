@@ -213,6 +213,44 @@ class OpeningBalanceServiceTest {
         assertThrows(IllegalStateException.class, () -> service.updateBankAccount(ACTING_USER, clinicId, source.getId(), typeChangeCommand));
     }
 
+    @Test
+    void retrievesOpeningBalancesAndListsOnlyEligibleCreditAlerts() {
+        UUID clinicId = UUID.randomUUID();
+        LocalDate today = LocalDate.of(2026, 12, 3);
+        assertTrue(service.getOpeningBalances(ACTING_USER, clinicId).isEmpty());
+
+        OpeningBalanceSetup setup = service.configureOpeningBalances(ACTING_USER, clinicId,
+                new ConfigureOpeningBalancesCommand(today, money("100"), BigDecimal.ZERO, List.of(), "inicio"));
+        assertTrue(service.getOpeningBalances(ACTING_USER, clinicId).isPresent());
+        assertEquals(setup.getId(), service.getOpeningBalances(ACTING_USER, clinicId).orElseThrow().getId());
+
+        BankAccount credit = service.createBankAccount(clinicId, new CreateBankAccountCommand(
+                "Banco A", "Tarjeta", "1111", "MXN", BigDecimal.ZERO, BankAccountType.CREDIT,
+                OperationalAccountKind.BANK, today.minusDays(10), today.minusDays(1), today, money("5000"),
+                money("1000"), money("100"), money("800"), money("100"), null));
+        BankAccount distant = service.createBankAccount(clinicId, new CreateBankAccountCommand(
+                "Banco B", "Futura", "2222", "MXN", BigDecimal.ZERO, BankAccountType.CREDIT,
+                OperationalAccountKind.BANK, today, today.plusDays(15), today.plusDays(20), money("5000"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null));
+        BankAccount debit = service.createBankAccount(clinicId, debitCommand("Banco C", "Debito", "3333", BigDecimal.ZERO));
+        service.deactivateBankAccount(ACTING_USER, clinicId, distant.getId(),
+                new DeactivateBankAccountCommand(today, "cerrada"));
+
+        List<CreditAccountAlert> alerts = service.listCreditAccountAlerts(null, clinicId, today, 0);
+
+        assertEquals(2, alerts.size());
+        assertEquals(CreditAccountAlert.AlertType.CUTOFF, alerts.get(0).type());
+        assertEquals("critical", alerts.get(0).severity());
+        assertEquals(-1, alerts.get(0).daysRemaining());
+        assertTrue(alerts.get(0).detail().contains("venció hace 1 día(s)"));
+        assertEquals(CreditAccountAlert.AlertType.PAYMENT_DUE, alerts.get(1).type());
+        assertEquals(0, alerts.get(1).daysRemaining());
+        assertTrue(alerts.get(1).detail().startsWith("Hoy es"));
+        assertTrue(service.listBankAccounts(clinicId).containsAll(List.of(credit, distant, debit)));
+        assertThrows(com.jclinical.core.security.ClinicAccessDeniedException.class,
+                () -> service.getOpeningBalances(null, clinicId));
+    }
+
     private static CreateBankAccountCommand debitCommand(String bankName, String alias, String last4, BigDecimal openingBalance) {
         return debitCommand(bankName, alias, last4, openingBalance, "MXN");
     }
