@@ -138,6 +138,46 @@ class StaffOperationsServiceTest {
     }
 
     @Test
+    void listsAndDeletesPayrollLinesAndRefreshesPeriodTotals() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        UUID periodId = service.createPayrollPeriod(
+                clinicId, payrollUserId, "Nomina", LocalDate.now(), LocalDate.now().plusDays(7)).id();
+        PayrollLineSummary created = service.upsertPayrollLine(clinicId, payrollUserId, periodId, staffId,
+                new BigDecimal("1000"), new BigDecimal("200"), new BigDecimal("50"), new BigDecimal("100"), "  ajuste  ");
+
+        List<PayrollLineSummary> listed = service.listPayrollLines(clinicId, periodId);
+        assertEquals(1, listed.size());
+        assertEquals(created.id(), listed.get(0).id());
+        assertEquals("ajuste", listed.get(0).notes());
+
+        PayrollPeriodSummary afterDelete = service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId);
+        assertEquals(StaffPayrollPeriodStatus.DRAFT, afterDelete.status());
+        assertEquals(BigDecimal.ZERO, afterDelete.grossAmount());
+        assertEquals(BigDecimal.ZERO, afterDelete.netAmount());
+        assertEquals(0, service.listPayrollLines(clinicId, periodId).size());
+        assertThrows(IllegalArgumentException.class, () ->
+                service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId));
+    }
+
+    @Test
+    void payrollLineQueriesValidatePeriodAndDeleteRequiresDraftAndPermission() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        UUID periodId = service.createPayrollPeriod(
+                clinicId, payrollUserId, "Nomina", LocalDate.now(), LocalDate.now().plusDays(7)).id();
+        service.upsertPayrollLine(clinicId, payrollUserId, periodId, staffId,
+                BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null);
+
+        assertThrows(IllegalArgumentException.class, () -> service.listPayrollLines(clinicId, UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.deletePayrollLine(UUID.randomUUID(), payrollUserId, periodId, staffId));
+        assertThrows(ClinicAccessDeniedException.class, () ->
+                service.deletePayrollLine(clinicId, plainUserId, periodId, staffId));
+        service.closePayrollPeriod(clinicId, payrollUserId, periodId);
+        assertThrows(IllegalStateException.class, () ->
+                service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId));
+    }
+
+    @Test
     void previewCommissionsSumsActivityInRange() {
         UUID staffId = staffRepository.seedActive(clinicId);
         UUID periodId = service.createPayrollPeriod(
