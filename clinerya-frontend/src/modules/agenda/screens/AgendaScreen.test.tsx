@@ -248,4 +248,38 @@ describe("AgendaScreen views and clinic configuration modals", () => {
 
     await waitFor(() => expect(api.agendaApi.assignPatient).toHaveBeenCalledWith("c1", "appt-1", "p1"));
   });
+
+  it("processes all inbox appointments and reports partial failures", async () => {
+    const secondAppointment = { ...unassignedAppointment, id: "appt-2", reason: undefined, notes: "Sin motivo" };
+    vi.mocked(api.agendaApi.listWithoutPatient).mockResolvedValue([unassignedAppointment, secondAppointment] as never);
+    vi.mocked(api.agendaApi.assignPatient)
+      .mockResolvedValueOnce({} as never)
+      .mockRejectedValueOnce(new Error("No se pudo asignar"));
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Inbox" }));
+    await userEvent.click(screen.getByRole("button", { name: "Vincular seleccionados" }));
+
+    expect(await screen.findByText("1 de 2 citas no se pudieron procesar. Revisa e intenta de nuevo.")).toBeTruthy();
+    expect(api.agendaApi.assignPatient).toHaveBeenCalledTimes(2);
+    expect(api.agendaApi.assignPatient).toHaveBeenNthCalledWith(1, "c1", "appt-1", undefined);
+    expect(api.agendaApi.assignPatient).toHaveBeenNthCalledWith(2, "c1", "appt-2", undefined);
+  });
+
+  it("respects cancelling bulk link and confirms appointment discard", async () => {
+    vi.mocked(api.agendaApi.listWithoutPatient).mockResolvedValue([unassignedAppointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({} as never);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Inbox" }));
+    await userEvent.click(screen.getByRole("button", { name: "Vincular seleccionados" }));
+    expect(api.agendaApi.assignPatient).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Descartar" }));
+
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-1", "CANCELLED"));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
 });
