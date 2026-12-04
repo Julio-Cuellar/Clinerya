@@ -219,4 +219,61 @@ describe("ContabilidadScreen reports and navigation", () => {
     await userEvent.selectOptions(screen.getByLabelText("Filtrar por evento"), "Manual");
     await waitFor(() => expect(api.accountingApi.queryJournalEntries).toHaveBeenLastCalledWith("c1", expect.objectContaining({ sourceEventType: "Manual" })));
   });
+
+  it("filters T accounts, expands account movements and opens their journal entry", async () => {
+    const journalEntry = {
+      id: "journal-bank", clinicId: "c1", description: "Depósito bancario", entryDate: "2025-01-15", sourceEventType: "Manual",
+      sourceEventId: "manual-bank", createdAt: "2025-01-15T10:00:00", totalDebit: 500, totalCredit: 500,
+      lines: [
+        { id: "bank-line", bankAccountId: "bank-1", accountCode: "11200", accountName: "Bancos", debit: 500, credit: 0 },
+        { id: "income-line", bankAccountId: null, accountCode: "41000", accountName: "Ingresos por Servicios Médicos", debit: 0, credit: 500 }
+      ]
+    };
+    vi.mocked(api.accountingApi.listJournalEntries).mockResolvedValue([journalEntry] as never);
+    vi.mocked(api.accountingApi.getTrialBalance).mockResolvedValue({
+      from: "2025-01-01", to: "2025-01-31", totals: { initialDebit: 0, initialCredit: 0, debit: 500, credit: 500, finalDebit: 500, finalCredit: 500, initialBalance: 0, finalBalance: 0 },
+      accounts: [{
+        code: "11200", name: "Bancos", nature: "DEBIT", category: "ASSET", initialBalance: 0,
+        debit: 500, credit: 0, finalBalance: 500, initialDebit: 0, initialCredit: 0, balanceAmount: 500,
+        balanceNature: "DEBIT", closingSide: "CREDIT", balancedTotal: 500, activity: 500,
+        movements: [{ id: "bank-line", journalEntryId: "journal-bank", date: "2025-01-15", description: "Depósito bancario", sourceEventType: "Manual", debit: 500, credit: 0 }]
+      }]
+    } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Balanza de Comprobación" }));
+    await userEvent.click(screen.getByRole("button", { name: "Cuentas T" }));
+    await userEvent.selectOptions(screen.getByLabelText("Filtrar cuentas por tipo"), "ASSET");
+    await userEvent.type(screen.getByPlaceholderText("Buscar cuenta o código"), "bancos");
+
+    expect(await screen.findByText("Bancos")).toBeTruthy();
+    expect(screen.queryByText("Ingresos por Servicios Médicos")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Mostrar movimientos de Bancos" }));
+    await userEvent.click(screen.getByRole("button", { name: /Depósito bancario/ }));
+    expect(await screen.findByRole("tab", { name: "Libro Diario" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Libro Diario" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("renders waste details and the income statement account breakdown", async () => {
+    vi.mocked(api.accountingApi.getWasteReport).mockResolvedValue({
+      from: "2025-01-01", to: "2025-01-31", totalAmount: 125, totalEvents: 1,
+      lines: [{ journalEntryId: "waste-entry", sourceEventId: "waste-1", date: "2025-01-12", description: "Material caducado", amount: 125 }]
+    } as never);
+    vi.mocked(api.accountingApi.getIncomeStatement).mockResolvedValue({
+      ...report,
+      current: { ...report.current, income: 1000, directCosts: 200, grossProfit: 800, waste: 125, otherExpenses: 75, netProfit: 600, directCostPercentage: 20, wastePercentage: 12.5, otherExpensesPercentage: 7.5, netMarginPercentage: 60, grossMarginPercentage: 80 },
+      previous: { ...report.previous, income: 800, directCosts: 160, grossProfit: 640, waste: 50, otherExpenses: 30, netProfit: 500 },
+      change: { incomePercentage: 25, expensesPercentage: 25, netProfitPercentage: 20 },
+      accounts: [{ accountCode: "41000", accountName: "Servicios", category: "INCOME", currentAmount: 1000, percentageOfIncome: 100, previousAmount: 800, changePercentage: 25 }]
+    } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic />);
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Mermas" }));
+    expect(await screen.findByText("Material caducado")).toBeTruthy();
+    expect(screen.getByText("waste-1")).toBeTruthy();
+    await userEvent.click(screen.getByRole("tab", { name: "Estado de Resultados" }));
+    expect(await screen.findByText("(+) Ingresos operativos")).toBeTruthy();
+    expect(screen.getByText("Servicios")).toBeTruthy();
+    expect(screen.getByText("+25%")).toBeTruthy();
+  });
 });
