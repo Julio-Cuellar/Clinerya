@@ -99,6 +99,28 @@ describe("InventoryPurchasesSection", () => {
     expect(onInventoryChanged).toHaveBeenCalledOnce();
     expect(await screen.findByText("Recepción registrada. El stock y los lotes ya fueron actualizados.")).toBeTruthy();
   });
+
+  it("confirms before sending or cancelling a draft order", async () => {
+    const draft = { ...order, status: "DRAFT" as const };
+    vi.mocked(api.purchaseOrdersApi.list).mockResolvedValue([draft]);
+    vi.mocked(api.purchaseOrdersApi.markOrdered).mockResolvedValue({ ...draft, status: "ORDERED" } as never);
+    vi.mocked(api.purchaseOrdersApi.cancel).mockResolvedValue({ ...draft, status: "CANCELLED" } as never);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    render(<InventoryPurchasesSection clinicId="clinic-1" hasClinic materials={[material]} onInventoryChanged={vi.fn()} />);
+
+    await screen.findByText("OC-001");
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(api.purchaseOrdersApi.markOrdered).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("La orden quedó lista para recepción.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar orden" }));
+    expect(await screen.findByText("Orden cancelada.")).toBeTruthy();
+
+    expect(api.purchaseOrdersApi.markOrdered).toHaveBeenCalledWith("clinic-1", order.id);
+    expect(api.purchaseOrdersApi.cancel).toHaveBeenCalledWith("clinic-1", order.id);
+    expect(confirm).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("InventorySuppliersSection", () => {
@@ -132,5 +154,20 @@ describe("InventorySuppliersSection", () => {
     await waitFor(() => expect(api.inventorySuppliersApi.addMaterial).toHaveBeenCalledWith("clinic-1", supplier.id, {
       materialId: material.id, supplierUnitCost: 110
     }));
+  });
+
+  it("edits a supplier and toggles its active state", async () => {
+    vi.mocked(api.inventorySuppliersApi.update).mockResolvedValue({ ...supplier, name: "Dental Pro actualizado" });
+    render(<InventorySuppliersSection clinicId="clinic-1" hasClinic materials={[material]} />);
+
+    await screen.findByText("Dental Pro");
+    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.clear(screen.getByLabelText("Nombre comercial"));
+    await userEvent.type(screen.getByLabelText("Nombre comercial"), "Dental Pro actualizado");
+    await userEvent.click(screen.getByRole("button", { name: "Guardar proveedor" }));
+    await waitFor(() => expect(api.inventorySuppliersApi.update).toHaveBeenCalledWith("clinic-1", supplier.id, expect.objectContaining({ name: "Dental Pro actualizado", active: true })));
+
+    await userEvent.click(screen.getByRole("button", { name: "Desactivar proveedor" }));
+    await waitFor(() => expect(api.inventorySuppliersApi.update).toHaveBeenLastCalledWith("clinic-1", supplier.id, expect.objectContaining({ active: false })));
   });
 });
