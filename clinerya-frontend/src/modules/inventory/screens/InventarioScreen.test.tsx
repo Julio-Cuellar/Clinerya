@@ -119,4 +119,46 @@ describe("InventarioScreen", () => {
     expect(await screen.findByText("Alertas de inventario")).toBeTruthy();
     expect(screen.getByText("Stock mínimo")).toBeTruthy();
   });
+
+  it("updates a material and converts presentation quantities into batch entries", async () => {
+    const updated = { ...material, name: "Resina restauradora" };
+    vi.mocked(api.materialsApi.update).mockResolvedValue(updated);
+    vi.mocked(api.inventoryMovementsApi.register).mockResolvedValue({} as never);
+    vi.mocked(api.materialsApi.get).mockResolvedValue(updated);
+    render(<InventarioScreen clinicId="clinic-1" hasClinic />);
+
+    await screen.findByText("Resina");
+    await userEvent.click(screen.getAllByRole("button", { name: "Editar" })[0]);
+    const modal = screen.getByRole("heading", { name: "Editar material" }).closest(".modal-card") as HTMLElement;
+    await userEvent.clear(within(modal).getByLabelText("Nombre"));
+    await userEvent.type(within(modal).getByLabelText("Nombre"), "Resina restauradora");
+    await userEvent.click(within(modal).getByRole("button", { name: "Guardar" }));
+    expect(await screen.findByText("Material actualizado.")).toBeTruthy();
+    await waitFor(() => expect(api.materialsApi.update).toHaveBeenCalledWith("clinic-1", material.id, expect.objectContaining({ name: "Resina restauradora", active: true })));
+
+    await userEvent.click(screen.getByRole("button", { name: "Kárdex" }));
+    await userEvent.selectOptions(screen.getByLabelText("Capturar en"), "PRESENTATION");
+    await userEvent.type(screen.getByLabelText("Cantidad (Caja)"), "2");
+    await userEvent.type(screen.getByLabelText("Número de lote (opcional)"), "NUEVO-LOTE");
+    await userEvent.type(screen.getByLabelText("Fecha de caducidad (opcional)"), "2027-05-01");
+    await userEvent.type(screen.getByLabelText("Notas"), "Recepción proveedor");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar movimiento" }));
+
+    await waitFor(() => expect(api.inventoryMovementsApi.register).toHaveBeenCalledWith("clinic-1", material.id, expect.objectContaining({
+      type: "PURCHASE_ENTRY", quantity: undefined, presentationQuantity: 2, lotNumber: "NUEVO-LOTE", expirationDate: "2027-05-01", notes: "Recepción proveedor"
+    })));
+    expect(await screen.findByText("Movimiento registrado y stock actualizado.")).toBeTruthy();
+  });
+
+  it("reactivates an inactive material and displays API errors", async () => {
+    const inactive = { ...material, active: false };
+    vi.mocked(api.materialsApi.list).mockResolvedValue([inactive]);
+    vi.mocked(api.materialsApi.update).mockRejectedValue(new Error("No se pudo reactivar"));
+    render(<InventarioScreen clinicId="clinic-1" hasClinic />);
+
+    await screen.findByText("Resina");
+    await userEvent.click(screen.getByRole("button", { name: "Activar" }));
+    expect(await screen.findByText("Ocurrió un error inesperado.")).toBeTruthy();
+    expect(api.materialsApi.update).toHaveBeenCalledWith("clinic-1", material.id, expect.objectContaining({ active: true }));
+  });
 });
