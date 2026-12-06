@@ -1,9 +1,9 @@
-# CI Pipeline for Clinerya (Java CI with Maven)
+# CI Pipeline for Clinerya (Java + TypeScript)
 name: Java CI with Maven
 
 on:
   push:
-    branches: [ "main", "Cuellar" ]
+    branches: [ "main", "Cuellar", "test/cobertura-unitaria" ]
   pull_request:
     branches: [ "main", "Cuellar" ]
   workflow_dispatch:
@@ -32,14 +32,43 @@ jobs:
         key: ${{ runner.os }}-sonar
         restore-keys: ${{ runner.os }}-sonar
 
-    - name: Build and Analyze with SonarCloud
+    - name: Build and test Java modules
+      run: mvn -B clean verify
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: npm
+        cache-dependency-path: clinerya-frontend/package-lock.json
+
+    - name: Test frontend and create coverage report
+      working-directory: clinerya-frontend
+      run: |
+        npm ci
+        npm run test:coverage
+        npm run build
+
+    - name: Validate combined coverage and prevent regressions
+      run: >-
+        PYTHONPATH=tools/coverage python3 -m coverage_summary
+        --root-pom pom.xml
+        --report clinerya-coverage/target/site/jacoco-aggregate/jacoco.xml
+        --frontend-lcov clinerya-frontend/coverage/lcov.info
+        --threshold 85
+        --backend-threshold 81.30
+        --frontend-threshold 69.48
+
+    - name: Analyze with SonarCloud
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
         SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-      run: mvn -B clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+      run: mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
 
-    - name: Upload JaCoCo Coverage Report
+    - name: Upload Java and frontend coverage reports
       uses: actions/upload-artifact@v4
       with:
-        name: jacoco-coverage-report
-        path: "**/target/site/jacoco/"
+        name: clinerya-coverage-reports
+        path: |
+          clinerya-coverage/target/site/jacoco-aggregate/
+          clinerya-frontend/coverage/lcov.info

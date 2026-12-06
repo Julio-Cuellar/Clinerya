@@ -9,8 +9,10 @@ import com.jclinical.records.domain.model.DocumentSignature;
 import com.jclinical.records.domain.model.Icd10Code;
 import com.jclinical.records.domain.model.NoteStatus;
 import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase.AddendumCommand;
+import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase.CreateNoteCommand;
 import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase.DiagnosisEntry;
 import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase.SignNoteCommand;
+import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase.UpdateNoteCommand;
 import com.jclinical.records.domain.ports.out.ClinicalNoteAddendumRepositoryPort;
 import com.jclinical.records.domain.ports.out.ClinicalNoteDiagnosisRepositoryPort;
 import com.jclinical.records.domain.ports.out.ClinicalNoteRepositoryPort;
@@ -80,6 +82,59 @@ class ClinicalNoteServiceTest {
 
     private AddendumCommand cmd(String content) {
         return new AddendumCommand(content, "Dra. Ruiz", "10.0.0.1", "JUnit");
+    }
+
+    @Test
+    void createsAndUpdatesDraftWithCalculatedVitalSigns() {
+        grant(AccessLevel.READ_WRITE);
+        when(noteRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        UUID doctorId = UUID.randomUUID();
+        CreateNoteCommand create = new CreateNoteCommand("Subjetivo", "Objetivo", 37.2, "120/80", 72, 16,
+                70.0, 1.75, 98, "Valoración", "Seguimiento", null);
+
+        ClinicalNote created = service.createClinicalNote(patientId, clinicId, doctorId, create, userId);
+
+        assertThat(created.getDoctorId()).isEqualTo(doctorId);
+        assertThat(created.getStatus()).isEqualTo(NoteStatus.DRAFT);
+        assertThat(created.getVitalSigns().bmi()).isEqualTo(22.86);
+        assertThat(created.getVitalSigns().oxygenSaturation()).isEqualTo(98);
+        UpdateNoteCommand update = new UpdateNoteCommand("Subjetivo actualizado", "Objetivo", null, null,
+                null, null, 60.0, 0.0, null, "Dx actualizado", "Plan actualizado");
+        when(noteRepository.findByIdAndPatientIdAndClinicId(created.getId(), patientId, clinicId))
+                .thenReturn(Optional.of(created));
+
+        ClinicalNote updated = service.updateClinicalNote(created.getId(), patientId, clinicId, update, userId);
+
+        assertThat(updated.getSubjective()).isEqualTo("Subjetivo actualizado");
+        assertThat(updated.getVitalSigns().bmi()).isNull();
+        assertThat(updated.getAssessment()).isEqualTo("Dx actualizado");
+        assertThat(updated.getPlan()).isEqualTo("Plan actualizado");
+    }
+
+    @Test
+    void recordsExternalAuthorAndSupportsReadOnlyQueries() {
+        when(patientValidator.existsByIdAndClinicId(patientId, clinicId)).thenReturn(true);
+        when(accessAuthorization.resolveAccess(userId, clinicId, patientId))
+                .thenReturn(new AccessDecision(AccessLevel.READ_WRITE, true));
+        when(noteRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        ClinicalNote external = service.createClinicalNote(patientId, clinicId, UUID.randomUUID(),
+                new CreateNoteCommand(null, null, null, null, null, null, null, null, null, null, null, NoteStatus.SIGNED),
+                userId);
+
+        assertThat(external.getAuthoredByExternalUserId()).isEqualTo(userId);
+        assertThat(external.getStatus()).isEqualTo(NoteStatus.SIGNED);
+        when(accessAuthorization.resolveAccess(userId, clinicId, patientId))
+                .thenReturn(new AccessDecision(AccessLevel.READ_ONLY, false));
+        when(noteRepository.findByIdAndPatientIdAndClinicId(noteId, patientId, clinicId))
+                .thenReturn(Optional.empty());
+        when(noteRepository.findByPatientIdAndClinicIdOrderByCreatedAtDesc(patientId, clinicId))
+                .thenReturn(List.of(external));
+
+        assertThat(service.getClinicalNote(noteId, patientId, clinicId, userId)).isEmpty();
+        assertThat(service.getClinicalNotesByPatient(patientId, clinicId, userId)).containsExactly(external);
+        assertThatThrownBy(() -> service.updateClinicalNote(noteId, patientId, clinicId,
+                new UpdateNoteCommand(null, null, null, null, null, null, null, null, null, null, null), userId))
+                .isInstanceOf(ClinicAccessDeniedException.class);
     }
 
     @Test

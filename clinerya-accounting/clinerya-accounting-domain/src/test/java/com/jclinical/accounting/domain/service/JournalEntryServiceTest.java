@@ -6,10 +6,13 @@ import com.jclinical.accounting.domain.model.JournalQueryResult;
 import com.jclinical.accounting.domain.ports.out.JournalEntryRepositoryPort;
 import com.jclinical.core.events.CashExpenseRegisteredEvent;
 import com.jclinical.core.events.CashExpenseVoidedEvent;
+import com.jclinical.core.events.ConsumoConciliadoEvent;
+import com.jclinical.core.events.MermaCaducidadEvent;
 import com.jclinical.core.events.PaymentRegisteredEvent;
 import com.jclinical.core.events.PayrollPaymentRegisteredEvent;
 import com.jclinical.core.events.PurchaseOrderCreatedEvent;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
+import com.jclinical.core.security.ClinicAccessDeniedException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -183,6 +186,100 @@ class JournalEntryServiceTest {
         assertBalanced(saved, "10.00");
     }
 
+    @Test
+    void recordsReconciledConsumptionAndSkipsEmptyOrDuplicateEvents() {
+        UUID clinicId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        ConsumoConciliadoEvent event = new ConsumoConciliadoEvent(eventId, clinicId, UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), LocalDateTime.parse("2026-08-10T08:30:00"), List.of(
+                new ConsumoConciliadoEvent.MaterialLine(UUID.randomUUID(), "Guantes", new BigDecimal("2"), new BigDecimal("3.50")),
+                new ConsumoConciliadoEvent.MaterialLine(UUID.randomUUID(), "Gasas", null, null)));
+
+        JournalEntry entry = service.recordConsumptionReconciled(event).orElseThrow();
+        assertEquals("Consumo de insumos conciliado - visita " + event.visitId(), entry.getDescription());
+        assertEquals(LocalDate.parse("2026-08-10"), entry.getEntryDate());
+        assertLine(entry, "51000", new BigDecimal("7.00"), BigDecimal.ZERO, null);
+        assertBalanced(entry, "7.00");
+        assertFalse(service.recordConsumptionReconciled(event).isPresent());
+        assertFalse(service.recordConsumptionReconciled(new ConsumoConciliadoEvent(UUID.randomUUID(), clinicId, null, null, null, null, null,
+                List.of(new ConsumoConciliadoEvent.MaterialLine(null, "", BigDecimal.ZERO, BigDecimal.TEN)))).isPresent());
+    }
+
+    @Test
+    void recordsWasteAndUsesFallbackDescriptionForMissingMaterialName() {
+        MermaCaducidadEvent event = new MermaCaducidadEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null,
+                UUID.randomUUID(), new BigDecimal("3"), new BigDecimal("2"), null);
+        JournalEntry entry = service.recordSupplyWasted(event).orElseThrow();
+        assertEquals("Merma o caducidad de insumo", entry.getDescription());
+        assertEquals(LocalDate.now(), entry.getEntryDate());
+        assertBalanced(entry, "6");
+        assertFalse(service.recordSupplyWasted(event).isPresent());
+        assertFalse(service.recordSupplyWasted(new MermaCaducidadEvent(UUID.randomUUID(), event.clinicId(), null, "", null,
+                BigDecimal.TEN, BigDecimal.ZERO, null)).isPresent());
+    }
+
+    @Test
+    void handlesPaymentLinesWithNullZeroAndUnassignedRemainder() {
+        UUID bank = UUID.randomUUID();
+        PaymentRegisteredEvent event = new PaymentRegisteredEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), UUID.randomUUID(), null, new BigDecimal("100"),
+                java.util.Arrays.asList(null, new PaymentRegisteredEvent.NonCashPaymentLine(bank, new BigDecimal("60"), "CARD", null),
+                        new PaymentRegisteredEvent.NonCashPaymentLine(null, BigDecimal.ZERO, "CASH", null)), true, null);
+        JournalEntry entry = service.recordPaymentRegistered(event).orElseThrow();
+        assertEquals(3, entry.getLines().size());
+        assertLine(entry, "11200", new BigDecimal("60"), BigDecimal.ZERO, bank);
+        assertLine(entry, "11200", new BigDecimal("40"), BigDecimal.ZERO, null);
+        assertLine(entry, "41000", BigDecimal.ZERO, new BigDecimal("100"), null);
+        assertEquals(LocalDate.now(), entry.getEntryDate());
+        assertFalse(service.recordPaymentRegistered(new PaymentRegisteredEvent(UUID.randomUUID(), UUID.randomUUID(), null, null, null, null,
+                null, null, null, false, null)).isPresent());
+    }
+
+    @Test
+    void recordsPayrollWithCustomFundingAndNoDeduction() {
+        UUID bank = UUID.randomUUID();
+        PayrollPaymentRegisteredEvent event = new PayrollPaymentRegisteredEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), bank,
+                "11300", "Inversiones", new BigDecimal("900"), new BigDecimal("900"), BigDecimal.ZERO, null);
+        JournalEntry entry = service.recordPayrollPayment(event).orElseThrow();
+        assertEquals("11300", entry.getLines().get(1).getAccountCode());
+        assertEquals("Inversiones", entry.getLines().get(1).getAccountName());
+        assertEquals(2, entry.getLines().size());
+        assertEquals(LocalDate.now(), entry.getEntryDate());
+        assertBalanced(entry, "900");
+    }
+
+    @Test
+    void validatesJournalQueriesAndRequiresPermissions() {
+        UUID clinicId = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> service.queryByClinic(ACTING_USER, clinicId,
+                LocalDate.parse("2026-02-02"), LocalDate.parse("2026-02-01"), null, null, 0, 20));
+        assertThrows(IllegalArgumentException.class, () -> service.queryByClinic(ACTING_USER, clinicId, null, null, null, null, -1, 20));
+        assertThrows(IllegalArgumentException.class, () -> service.queryByClinic(ACTING_USER, clinicId, null, null, null, null, 0, 101));
+        JournalQueryResult result = service.queryByClinic(ACTING_USER, clinicId, null, null, "  pago ", " ALL ", 2, 10);
+        assertEquals(2, result.page());
+        assertEquals(LocalDate.of(1900, 1, 1), repository.lastFrom);
+        assertEquals(LocalDate.of(9999, 12, 31), repository.lastTo);
+        assertEquals("pago", repository.lastSearch);
+        assertEquals("ALL", repository.lastEventType);
+
+        JournalEntryService denied = new JournalEntryService(repository, (c, u, p) -> false);
+        assertThrows(ClinicAccessDeniedException.class, () -> denied.listByClinic(ACTING_USER, clinicId));
+        assertThrows(ClinicAccessDeniedException.class, () -> denied.queryByClinic(ACTING_USER, clinicId, null, null, null, null, 0, 10));
+        assertThrows(ClinicAccessDeniedException.class, () -> service.listByClinic(null, clinicId));
+        assertEquals(0, service.listByClinic(ACTING_USER, UUID.randomUUID()).size());
+    }
+
+    @Test
+    void rejectsUnbalancedManualJournalAndZeroCashExpense() {
+        JournalEntry unbalanced = JournalEntry.builder().description("invalid").lines(List.of(
+                JournalLine.builder().accountCode("11100").debit(BigDecimal.TEN).credit(BigDecimal.ZERO).build(),
+                JournalLine.builder().accountCode("41000").debit(BigDecimal.ZERO).credit(BigDecimal.ONE).build())).build();
+        assertThrows(IllegalStateException.class, () -> service.createManualEntry(ACTING_USER, UUID.randomUUID(), unbalanced));
+        CashExpenseRegisteredEvent zero = new CashExpenseRegisteredEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null,
+                null, BigDecimal.ZERO, null);
+        assertFalse(service.recordCashExpenseRegistered(zero).isPresent());
+    }
+
     private static void assertBalanced(JournalEntry entry, String expectedTotal) {
         BigDecimal expected = new BigDecimal(expectedTotal);
         assertEquals(expected, entry.totalDebits());
@@ -206,6 +303,10 @@ class JournalEntryServiceTest {
     private static final class InMemoryJournalRepository implements JournalEntryRepositoryPort {
         private final List<JournalEntry> entries = new ArrayList<>();
         private final List<UUID> knownSourceEventIds = new ArrayList<>();
+        private LocalDate lastFrom;
+        private LocalDate lastTo;
+        private String lastSearch;
+        private String lastEventType;
 
         @Override
         public JournalEntry save(JournalEntry entry) {
@@ -247,6 +348,7 @@ class JournalEntryServiceTest {
                 String sourceEventType,
                 int page,
                 int size) {
+            lastFrom = from; lastTo = to; lastSearch = search; lastEventType = sourceEventType;
             List<JournalEntry> filtered = findByClinicIdAndEntryDateBetween(clinicId, from, to);
             BigDecimal debit = filtered.stream().map(JournalEntry::totalDebits).reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal credit = filtered.stream().map(JournalEntry::totalCredits).reduce(BigDecimal.ZERO, BigDecimal::add);

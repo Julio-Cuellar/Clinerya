@@ -16,6 +16,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,6 +85,85 @@ class MaterialServiceAuthorizationTest {
 
         assertEquals(1, materialRepository.items.size());
         assertEquals(created.getId(), materialRepository.items.get(0).getId());
+    }
+
+    @Test
+    void createsMaterialWithNormalizedOptionalFieldsAndNoSalePrice() {
+        grantedPermission = StaffPermission.MANAGE_MATERIALS;
+        CreateMaterialCommand command = new CreateMaterialCommand(
+                "  Gasas  ", "   ", " COD-9 ", null, "  descripcion  ", " pieza ", "  ",
+                BigDecimal.ONE, BigDecimal.ZERO, null, false, BigDecimal.TEN, true);
+
+        Material created = service.createMaterial(actingUserId, clinicId, command);
+
+        assertEquals("Gasas", created.getName());
+        assertNull(created.getCategory());
+        assertEquals("COD-9", created.getInternalCode());
+        assertNull(created.getBrand());
+        assertEquals("descripcion", created.getDescription());
+        assertEquals("pieza", created.getUnitOfMeasure());
+        assertNull(created.getPresentationName());
+        assertEquals(BigDecimal.ZERO, created.getCurrentStock());
+        assertNull(created.getSalePrice());
+        assertTrue(created.isActive());
+        assertTrue(created.isTracksBatches());
+    }
+
+    @Test
+    void updatesAndDeactivatesMaterialAndFiltersInactiveItems() {
+        grantedPermission = StaffPermission.MANAGE_MATERIALS;
+        Material created = service.createMaterial(actingUserId, clinicId, createCommand());
+        var update = new com.jclinical.inventory.domain.ports.in.ManageMaterialUseCase.UpdateMaterialCommand(
+                "  Jeringa ", "  Medico ", "  ", " Marca nueva ", null, " unidad ", " Paquete ",
+                new BigDecimal("12"), new BigDecimal("3.25"), new BigDecimal("2"), true,
+                new BigDecimal("8.50"), true, false);
+
+        Material updated = service.updateMaterial(actingUserId, created.getId(), clinicId, update);
+        assertEquals("Jeringa", updated.getName());
+        assertEquals("Medico", updated.getCategory());
+        assertNull(updated.getInternalCode());
+        assertEquals("Marca nueva", updated.getBrand());
+        assertNull(updated.getDescription());
+        assertEquals("Paquete", updated.getPresentationName());
+        assertEquals(new BigDecimal("8.50"), updated.getSalePrice());
+        assertFalse(updated.isActive());
+        assertTrue(updated.isTracksBatches());
+
+        service.deactivateMaterial(actingUserId, created.getId(), clinicId);
+        grantedPermission = StaffPermission.VIEW_INVENTORY;
+        assertTrue(service.getMaterialsByClinic(actingUserId, clinicId, false).isEmpty());
+        assertEquals(1, service.getMaterialsByClinic(actingUserId, clinicId, true).size());
+        assertEquals(updated, service.getMaterial(created.getId(), clinicId).orElseThrow());
+        assertTrue(service.getMaterial(UUID.randomUUID(), clinicId).isEmpty());
+    }
+
+    @Test
+    void rejectsInvalidCreateFieldsAndMissingMaterials() {
+        grantedPermission = StaffPermission.MANAGE_MATERIALS;
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command(null, "pieza", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, false, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command("Material", " ", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, false, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command("Material", "pieza", BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO, false, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command("Material", "pieza", BigDecimal.ONE, new BigDecimal("-1"), BigDecimal.ZERO, false, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command("Material", "pieza", BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("-1"), false, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(actingUserId, clinicId,
+                command("Material", "pieza", BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, true, null)));
+        assertThrows(IllegalArgumentException.class, () -> service.updateMaterial(actingUserId,
+                UUID.randomUUID(), clinicId, new com.jclinical.inventory.domain.ports.in.ManageMaterialUseCase.UpdateMaterialCommand(
+                        "Material", "pieza", null, null, null, "pieza", null, BigDecimal.ONE,
+                        BigDecimal.ONE, BigDecimal.ZERO, false, null, false, true)));
+        assertThrows(IllegalArgumentException.class, () -> service.deactivateMaterial(
+                actingUserId, UUID.randomUUID(), clinicId));
+    }
+
+    private CreateMaterialCommand command(String name, String unit, BigDecimal quantity, BigDecimal cost,
+                                          BigDecimal minimumStock, boolean saleEnabled, BigDecimal salePrice) {
+        return new CreateMaterialCommand(name, null, null, null, null, unit, null, quantity, cost,
+                minimumStock, saleEnabled, salePrice, false);
     }
 
     private static final class InMemoryMaterialRepository implements MaterialRepositoryPort {

@@ -31,7 +31,7 @@
         <sonar.organization>julio-cuellar</sonar.organization>
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <sonar.projectKey>Julio-Cuellar_medicloud</sonar.projectKey>
-        <sonar.coverage.jacoco.xmlReportPaths>**/target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <sonar.coverage.jacoco.xmlReportPaths>clinerya-coverage/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     </properties>
 
     <modules>
@@ -53,6 +53,7 @@
         <module>clinerya-notifications</module>
         <module>clinerya-collaboration</module>
         <module>clinerya-app</module>
+        <module>clinerya-coverage</module>
     </modules>
 
     <dependencyManagement>

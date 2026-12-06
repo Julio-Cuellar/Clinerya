@@ -4,17 +4,22 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -28,12 +33,13 @@ class AttachmentServiceTest {
             {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
 
     private AttachmentService service;
+    private SpringDataAttachmentRepository repository;
     private final UUID clinicId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
 
     @BeforeEach
     void setUp(@TempDir Path tempDir) {
-        SpringDataAttachmentRepository repository = mock(SpringDataAttachmentRepository.class);
+        repository = mock(SpringDataAttachmentRepository.class);
         when(repository.save(any(AttachmentEntity.class))).thenAnswer(call -> call.getArgument(0));
         service = new AttachmentService(repository);
         ReflectionTestUtils.setField(service, "uploadDirectory", tempDir.toString());
@@ -81,5 +87,60 @@ class AttachmentServiceTest {
     void rejectsContentTooShortToIdentify() {
         assertThrows(IllegalArgumentException.class,
                 () -> service.store(clinicId, patientId, "elemento", file("image/png", new byte[]{0x01, 0x02})));
+    }
+
+    @Test
+    void acceptsJpegAndFallsBackWhenOriginalFilenameIsMissing() throws IOException {
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
+        MultipartFile image = mock(MultipartFile.class);
+        when(image.isEmpty()).thenReturn(false);
+        when(image.getSize()).thenReturn((long) jpeg.length);
+        when(image.getBytes()).thenReturn(jpeg);
+        when(image.getOriginalFilename()).thenReturn(null);
+
+        AttachmentEntity saved = service.store(clinicId, patientId, "elemento", image);
+
+        assertEquals("image/jpeg", saved.getContentType());
+        assertEquals("archivo", saved.getOriginalFilename());
+        assertEquals(".jpg", Path.of(saved.getStoredPath()).getFileName().toString().substring(36));
+    }
+
+    @Test
+    void rejectsFilesOverMaximumSizeBeforeReadingContent() {
+        MockMultipartFile oversized = new MockMultipartFile(
+                "file", "large.pdf", "application/pdf", new byte[10 * 1024 * 1024 + 1]);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.store(clinicId, patientId, "elemento", oversized));
+
+        assertEquals("El archivo excede el tamaño máximo permitido (10 MB).", error.getMessage());
+    }
+
+    @Test
+    void listsReadsAndDeletesStoredAttachments() throws IOException {
+        byte[] pdf = "%PDF-1.7\ncontenido".getBytes(StandardCharsets.US_ASCII);
+        AttachmentEntity saved = service.store(clinicId, patientId, "consulta", file("application/pdf", pdf));
+        when(repository.findByIdAndPatientId(saved.getId(), patientId)).thenReturn(Optional.of(saved));
+        when(repository.findByPatientIdAndClinicIdAndElementIdOrderByCreatedAtAsc(patientId, clinicId, "consulta"))
+                .thenReturn(List.of(saved));
+
+        assertEquals(List.of(saved), service.listByPatientClinicAndElement(patientId, clinicId, "consulta"));
+        assertEquals(saved, service.get(saved.getId(), patientId));
+        assertEquals("%PDF-1.7\ncontenido", new String(service.readContent(saved), StandardCharsets.US_ASCII));
+        service.delete(saved.getId(), patientId);
+
+        assertEquals(false, Files.exists(Path.of(saved.getStoredPath())));
+        verify(repository).delete(saved);
+    }
+
+    @Test
+    void reportsMissingAttachmentsAndUnreadableStoredContent() throws IOException {
+        UUID missingId = UUID.randomUUID();
+        when(repository.findByIdAndPatientId(missingId, patientId)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> service.get(missingId, patientId));
+
+        Path absentFile = Path.of("missing", "attachment.pdf");
+        AttachmentEntity missingContent = AttachmentEntity.builder().storedPath(absentFile.toString()).build();
+        assertThrows(java.io.UncheckedIOException.class, () -> service.readContent(missingContent));
     }
 }

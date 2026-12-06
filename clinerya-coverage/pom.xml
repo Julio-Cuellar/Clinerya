@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jclinical</groupId>
+        <artifactId>clinerya-parent</artifactId>
+        <version>0.9.0-beta.2</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>clinerya-coverage</artifactId>
+    <packaging>pom</packaging>
+    <name>clinerya-coverage</name>
+
+    <dependencies>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-accounting-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-accounting-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-agenda-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-agenda-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-app</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-attachments</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-auth-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-auth-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-cash-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-cash-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-clinics-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-clinics-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-collaboration-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-collaboration-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-core</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-integrations-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-integrations-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-inventory-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-inventory-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-messaging</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-notifications-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-notifications-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-patients-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-patients-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-records-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-records-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-staff-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-staff-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-treatments-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-treatments-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-users-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-users-infra</artifactId></dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>aggregate-coverage</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report-aggregate</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/site/jacoco-aggregate</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

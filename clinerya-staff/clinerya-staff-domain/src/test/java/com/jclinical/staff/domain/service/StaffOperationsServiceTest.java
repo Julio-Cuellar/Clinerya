@@ -5,10 +5,12 @@ import com.jclinical.staff.domain.model.ClinicStaff;
 import com.jclinical.staff.domain.model.StaffAttendanceEntry;
 import com.jclinical.staff.domain.model.StaffActivityLog;
 import com.jclinical.staff.domain.model.StaffActivityType;
+import com.jclinical.staff.domain.model.StaffAttendanceStatus;
 import com.jclinical.staff.domain.model.StaffCompensation;
 import com.jclinical.staff.domain.model.StaffPayrollLine;
 import com.jclinical.staff.domain.model.StaffPayrollPeriod;
 import com.jclinical.staff.domain.model.StaffPayrollPeriodStatus;
+import com.jclinical.staff.domain.model.StaffPayrollPaymentStatus;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.staff.domain.ports.in.ManageStaffOperationsUseCase.CommissionPreviewEntry;
 import com.jclinical.staff.domain.ports.in.ManageStaffOperationsUseCase.PayrollLineSource;
@@ -45,6 +47,7 @@ class StaffOperationsServiceTest {
     private final InMemoryLineRepo lineRepository = new InMemoryLineRepo();
     private final InMemoryCompRepo compensationRepository = new InMemoryCompRepo();
     private final InMemoryActivityRepo activityRepository = new InMemoryActivityRepo();
+    private final InMemoryAttendanceRepo attendanceRepository = new InMemoryAttendanceRepo();
     private final Set<String> grants = new HashSet<>();
 
     private final UUID clinicId = UUID.randomUUID();
@@ -62,7 +65,7 @@ class StaffOperationsServiceTest {
 
         service = new StaffOperationsService(
                 staffRepository,
-                new NoopAttendanceRepo(),
+                attendanceRepository,
                 activityRepository,
                 periodRepository,
                 lineRepository,
@@ -132,6 +135,46 @@ class StaffOperationsServiceTest {
                 clinicId, payrollUserId, "Nomina", LocalDate.now(), LocalDate.now().plusDays(7)).id();
         assertThrows(IllegalStateException.class, () ->
                 service.generatePayrollLines(clinicId, payrollUserId, periodId, PayrollLineSource.PREVIOUS_PERIOD));
+    }
+
+    @Test
+    void listsAndDeletesPayrollLinesAndRefreshesPeriodTotals() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        UUID periodId = service.createPayrollPeriod(
+                clinicId, payrollUserId, "Nomina", LocalDate.now(), LocalDate.now().plusDays(7)).id();
+        PayrollLineSummary created = service.upsertPayrollLine(clinicId, payrollUserId, periodId, staffId,
+                new BigDecimal("1000"), new BigDecimal("200"), new BigDecimal("50"), new BigDecimal("100"), "  ajuste  ");
+
+        List<PayrollLineSummary> listed = service.listPayrollLines(clinicId, periodId);
+        assertEquals(1, listed.size());
+        assertEquals(created.id(), listed.get(0).id());
+        assertEquals("ajuste", listed.get(0).notes());
+
+        PayrollPeriodSummary afterDelete = service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId);
+        assertEquals(StaffPayrollPeriodStatus.DRAFT, afterDelete.status());
+        assertEquals(BigDecimal.ZERO, afterDelete.grossAmount());
+        assertEquals(BigDecimal.ZERO, afterDelete.netAmount());
+        assertEquals(0, service.listPayrollLines(clinicId, periodId).size());
+        assertThrows(IllegalArgumentException.class, () ->
+                service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId));
+    }
+
+    @Test
+    void payrollLineQueriesValidatePeriodAndDeleteRequiresDraftAndPermission() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        UUID periodId = service.createPayrollPeriod(
+                clinicId, payrollUserId, "Nomina", LocalDate.now(), LocalDate.now().plusDays(7)).id();
+        service.upsertPayrollLine(clinicId, payrollUserId, periodId, staffId,
+                BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null);
+
+        assertThrows(IllegalArgumentException.class, () -> service.listPayrollLines(clinicId, UUID.randomUUID()));
+        assertThrows(IllegalArgumentException.class, () ->
+                service.deletePayrollLine(UUID.randomUUID(), payrollUserId, periodId, staffId));
+        assertThrows(ClinicAccessDeniedException.class, () ->
+                service.deletePayrollLine(clinicId, plainUserId, periodId, staffId));
+        service.closePayrollPeriod(clinicId, payrollUserId, periodId);
+        assertThrows(IllegalStateException.class, () ->
+                service.deletePayrollLine(clinicId, payrollUserId, periodId, staffId));
     }
 
     @Test
@@ -253,6 +296,55 @@ class StaffOperationsServiceTest {
         assertEquals(1, service.listPayrollPeriods(clinicId).size());
     }
 
+    @Test
+    void clocksInAndOutWithClinicAndChronologyValidation() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        LocalDateTime clockInAt = LocalDateTime.of(2026, 11, 3, 9, 0);
+
+        var opened = service.clockIn(clinicId, staffId, clockInAt, "turno matutino");
+
+        assertEquals(StaffAttendanceStatus.OPEN, opened.status());
+        assertEquals(LocalDate.parse("2026-11-03"), opened.workDate());
+        assertThrows(IllegalStateException.class, () -> service.clockIn(clinicId, staffId, clockInAt.plusHours(1), null));
+        assertThrows(IllegalArgumentException.class, () -> service.clockOut(UUID.randomUUID(), opened.id(), clockInAt.plusHours(8), null));
+        assertThrows(IllegalArgumentException.class, () -> service.clockOut(clinicId, opened.id(), clockInAt.minusMinutes(1), null));
+
+        var closed = service.clockOut(clinicId, opened.id(), clockInAt.plusHours(8), "incidencia resuelta");
+
+        assertEquals(StaffAttendanceStatus.CLOSED, closed.status());
+        assertEquals("turno matutino\nincidencia resuelta", closed.notes());
+        grants.add(payrollUserId + ":" + StaffPermission.MANAGE_ATTENDANCE);
+        assertEquals(1, service.listAttendance(clinicId, payrollUserId, staffId, clockInAt.toLocalDate(), clockInAt.toLocalDate()).size());
+        assertThrows(IllegalStateException.class, () -> service.clockOut(clinicId, opened.id(), clockInAt.plusHours(9), null));
+        assertThrows(IllegalArgumentException.class, () -> service.clockOut(clinicId, UUID.randomUUID(), clockInAt.plusHours(9), null));
+    }
+
+    @Test
+    void paysClosedPayrollAndRejectsInvalidPaymentTransitions() {
+        UUID staffId = staffRepository.seedActive(clinicId);
+        UUID periodId = service.createPayrollPeriod(clinicId, payrollUserId, "Nomina pagable",
+                LocalDate.parse("2026-11-01"), LocalDate.parse("2026-11-15")).id();
+        service.upsertPayrollLine(clinicId, payrollUserId, periodId, staffId,
+                new BigDecimal("1000"), BigDecimal.ZERO, new BigDecimal("100"), new BigDecimal("100"), null);
+        UUID bankAccountId = UUID.randomUUID();
+
+        assertThrows(IllegalStateException.class, () -> service.payPayrollPeriod(
+                clinicId, payrollUserId, periodId, bankAccountId, LocalDate.now()));
+        service.closePayrollPeriod(clinicId, payrollUserId, periodId);
+        assertThrows(IllegalArgumentException.class, () -> service.payPayrollPeriod(
+                clinicId, payrollUserId, periodId, null, LocalDate.now()));
+
+        PayrollPeriodSummary paid = service.payPayrollPeriod(clinicId, payrollUserId, periodId, bankAccountId,
+                LocalDate.parse("2026-11-16"));
+
+        assertEquals(StaffPayrollPaymentStatus.PAID, paid.paymentStatus());
+        assertEquals(bankAccountId, paid.paymentAccountId());
+        assertEquals(new BigDecimal("1100"), paid.grossAmount());
+        assertEquals(new BigDecimal("1000"), paid.netAmount());
+        assertThrows(IllegalStateException.class, () -> service.payPayrollPeriod(
+                clinicId, payrollUserId, periodId, bankAccountId, LocalDate.now()));
+    }
+
     // --- in-memory fakes -------------------------------------------------
 
     private static final class InMemoryClinicStaffRepo implements ClinicStaffRepositoryPort {
@@ -354,25 +446,31 @@ class StaffOperationsServiceTest {
         }
     }
 
-    private static final class NoopAttendanceRepo implements StaffAttendanceRepositoryPort {
+    private static final class InMemoryAttendanceRepo implements StaffAttendanceRepositoryPort {
+        private final List<StaffAttendanceEntry> store = new ArrayList<>();
+
         @Override
         public StaffAttendanceEntry save(StaffAttendanceEntry entry) {
+            store.removeIf(existing -> existing.getId().equals(entry.getId()));
+            store.add(entry);
             return entry;
         }
 
         @Override
         public Optional<StaffAttendanceEntry> findById(UUID id) {
-            return Optional.empty();
+            return store.stream().filter(entry -> entry.getId().equals(id)).findFirst();
         }
 
         @Override
         public Optional<StaffAttendanceEntry> findOpenByStaffId(UUID clinicId, UUID staffId) {
-            return Optional.empty();
+            return store.stream().filter(entry -> entry.getClinicId().equals(clinicId)
+                    && entry.getStaffId().equals(staffId) && entry.getStatus() == StaffAttendanceStatus.OPEN).findFirst();
         }
 
         @Override
         public List<StaffAttendanceEntry> findByClinicIdAndWorkDateBetween(UUID clinicId, LocalDate from, LocalDate to) {
-            return List.of();
+            return store.stream().filter(entry -> entry.getClinicId().equals(clinicId))
+                    .filter(entry -> !entry.getWorkDate().isBefore(from) && !entry.getWorkDate().isAfter(to)).toList();
         }
     }
 

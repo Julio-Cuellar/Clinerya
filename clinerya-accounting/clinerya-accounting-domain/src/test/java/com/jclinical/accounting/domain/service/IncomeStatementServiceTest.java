@@ -4,6 +4,8 @@ import com.jclinical.accounting.domain.model.IncomeStatementReport;
 import com.jclinical.accounting.domain.model.JournalEntry;
 import com.jclinical.accounting.domain.model.JournalLine;
 import com.jclinical.accounting.domain.model.JournalQueryResult;
+import com.jclinical.accounting.domain.model.TrialBalanceReport;
+import com.jclinical.accounting.domain.model.WasteReport;
 import com.jclinical.accounting.domain.ports.out.JournalEntryRepositoryPort;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class IncomeStatementServiceTest {
 
@@ -94,6 +97,69 @@ class IncomeStatementServiceTest {
         assertNull(report.comparisonPeriod());
         assertNull(report.change().incomePercentage());
         assertEquals(BigDecimal.ZERO, report.previous().income());
+    }
+
+    @Test
+    void buildsTrialBalanceWithOpeningBalancesNatureAndOnlyInPeriodMovements() {
+        UUID clinicId = UUID.randomUUID();
+        repository.entries.add(entry(clinicId, "2026-06-30",
+                line("11100", "Caja", "500", "0"),
+                line("41000", "Ingresos", "0", "200"),
+                line("29900", "", "0", "50")));
+        JournalEntry current = entry(clinicId, "2026-07-02",
+                line("11100", "Caja", "75", "0"),
+                line("41000", "Ingresos", "0", "40"),
+                line("99900", "Cuenta custom", "0", "12"),
+                line("11100", "Caja", "0", "0"));
+        repository.entries.add(current);
+        repository.entries.add(entry(clinicId, "2026-07-09", line("11100", "Caja", "900", "0")));
+
+        TrialBalanceReport report = service.generateTrialBalance(ACTING_USER, clinicId,
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07"));
+
+        assertEquals(List.of("11100", "29900", "41000", "99900"),
+                report.accounts().stream().map(TrialBalanceReport.AccountLine::code).toList());
+        TrialBalanceReport.AccountLine cash = report.accounts().get(0);
+        assertEquals(new BigDecimal("500"), cash.initialBalance());
+        assertEquals(new BigDecimal("75"), cash.debit());
+        assertEquals(new BigDecimal("575"), cash.finalBalance());
+        assertEquals("DEBIT", cash.balanceNature());
+        assertEquals(1, cash.movements().size());
+        TrialBalanceReport.AccountLine revenue = report.accounts().get(2);
+        assertEquals(new BigDecimal("200"), revenue.initialCredit());
+        assertEquals(new BigDecimal("40"), revenue.credit());
+        assertEquals(new BigDecimal("240"), revenue.finalBalance());
+        assertEquals("INCOME", revenue.category());
+        assertEquals("Cuenta sin nombre", report.accounts().get(1).name());
+        assertEquals("CUSTOM", report.accounts().get(3).category());
+        assertEquals(new BigDecimal("575"), report.totals().finalDebit());
+        assertEquals(new BigDecimal("302"), report.totals().finalCredit());
+    }
+
+    @Test
+    void reportsOnlyPositiveWasteLinesAndValidatesAccessAndPeriod() {
+        UUID clinicId = UUID.randomUUID();
+        repository.entries.add(entry(clinicId, "2026-07-01",
+                line("52100", "Merma", "25", "0"), line("12100", "Almacén", "0", "25")));
+        repository.entries.add(entry(clinicId, "2026-07-02",
+                line("52100", "Reverso", "0", "5")));
+
+        WasteReport report = service.generateWasteReport(ACTING_USER, clinicId,
+                LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07"));
+
+        assertEquals(1, report.totalEvents());
+        assertEquals(new BigDecimal("25"), report.totalAmount());
+        assertEquals(new BigDecimal("25"), report.lines().get(0).amount());
+        assertThrows(IllegalArgumentException.class, () -> service.generateWasteReport(
+                ACTING_USER, clinicId, LocalDate.parse("2026-07-08"), LocalDate.parse("2026-07-01")));
+        assertThrows(NullPointerException.class, () -> service.generateWasteReport(
+                ACTING_USER, clinicId, null, LocalDate.parse("2026-07-01")));
+
+        IncomeStatementService denied = new IncomeStatementService(repository, (c, u, p) -> false);
+        assertThrows(RuntimeException.class, () -> denied.generateWasteReport(
+                ACTING_USER, clinicId, LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07")));
+        assertThrows(RuntimeException.class, () -> service.generateIncomeStatement(
+                null, clinicId, LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07"), false));
     }
 
     private static JournalEntry entry(UUID clinicId, String date, JournalLine... lines) {

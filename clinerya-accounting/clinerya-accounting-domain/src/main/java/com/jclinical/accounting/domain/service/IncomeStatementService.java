@@ -119,8 +119,12 @@ public class IncomeStatementService implements GenerateAccountingReportsUseCase 
         BigDecimal initialCredit = rows.stream().map(TrialBalanceReport.AccountLine::initialCredit).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal debit = rows.stream().map(TrialBalanceReport.AccountLine::debit).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal credit = rows.stream().map(TrialBalanceReport.AccountLine::credit).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal finalDebit = rows.stream().map(row -> row.finalBalance().signum() >= 0 ? row.finalBalance() : BigDecimal.ZERO).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal finalCredit = rows.stream().map(row -> row.finalBalance().signum() < 0 ? row.finalBalance().abs() : BigDecimal.ZERO).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal finalDebit = rows.stream()
+                .map(row -> DEBIT_NATURE.equals(row.balanceNature()) ? row.balanceAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal finalCredit = rows.stream()
+                .map(row -> CREDIT_NATURE.equals(row.balanceNature()) ? row.balanceAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal initialBalance = rows.stream().map(TrialBalanceReport.AccountLine::initialBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal finalBalance = rows.stream().map(TrialBalanceReport.AccountLine::finalBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new TrialBalanceReport(from, to, rows,

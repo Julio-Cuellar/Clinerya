@@ -31,6 +31,10 @@ public class GoogleOAuthClient implements GoogleOAuthPort {
             @Value("${google.oauth.client-id:}") String clientId,
             @Value("${google.oauth.client-secret:}") String clientSecret,
             @Value("${google.oauth.redirect-uri}") String redirectUri) {
+        this(clientId, clientSecret, redirectUri, WebClient.builder().build());
+    }
+
+    GoogleOAuthClient(String clientId, String clientSecret, String redirectUri, WebClient webClient) {
         if (clientId == null || clientId.isBlank() || clientSecret == null || clientSecret.isBlank()) {
             throw new IllegalStateException(
                     "google.oauth.client-id / google.oauth.client-secret no están configurados. "
@@ -40,7 +44,7 @@ public class GoogleOAuthClient implements GoogleOAuthPort {
         this.clientId = clientId;
         this.clientSecret = clientSecret;
         this.redirectUri = redirectUri;
-        this.webClient = WebClient.builder().build();
+        this.webClient = webClient;
     }
 
     @Override

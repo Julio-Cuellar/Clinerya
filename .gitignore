@@ -46,6 +46,8 @@ DOCKER.md
 # Node.js dependencies and build output
 **/node_modules/
 **/dist/
+clinerya-frontend/coverage/
+__pycache__/
 
 # Uploads directory (archivos de usuario)
 uploads/
