@@ -55,7 +55,7 @@ jobs:
         --root-pom pom.xml
         --report clinerya-coverage/target/site/jacoco-aggregate/jacoco.xml
         --frontend-lcov clinerya-frontend/coverage/lcov.info
-        --threshold 76.53
+        --threshold 85
         --backend-threshold 81.30
         --frontend-threshold 69.48
 
