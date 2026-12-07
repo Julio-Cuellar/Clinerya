@@ -49,7 +49,7 @@ vi.mock("@modules/settings/screens/SettingsScreen", () => ({ SettingsScreen: () 
 const user: UserProfile = {
   id: "u1", email: "ana@example.test", fullName: "Ana García", emailVerified: true,
   themePreference: "SYSTEM", active: true,
-  clinics: [{ id: "c1", name: "Clínica Norte", role: "ADMIN", permissions: ["VIEW_DASHBOARD", "VIEW_AGENDA", "VIEW_PATIENTS", "VIEW_MEDICAL_RECORDS", "VIEW_TREATMENTS", "VIEW_CASH", "VIEW_INVENTORY", "VIEW_ACCOUNTING", "VIEW_STAFF", "VIEW_CLINIC_SETTINGS", "VIEW_ROOMS", "VIEW_PATIENT_CARE"] }]
+  clinics: [{ id: "c1", name: "Clínica Norte", role: "ADMIN", permissions: ["VIEW_DASHBOARD", "VIEW_AGENDA", "VIEW_PATIENTS", "VIEW_MEDICAL_RECORDS", "VIEW_TREATMENTS", "VIEW_CASH", "VIEW_INVENTORY", "VIEW_ACCOUNTING", "VIEW_STAFF", "VIEW_CLINIC_SETTINGS", "VIEW_ROOMS", "VIEW_PATIENT_CARE", "MANAGE_PATIENTS"] }]
 };
 const clinic = { id: "c1", name: "Clínica Norte", ownerUserId: "u1", specialty: "SIN_CONFIGURAR", email: "", legalName: "", rfc: "", addressStreet: "" };
 
@@ -98,6 +98,19 @@ describe("AppShell navigation and account actions", () => {
     expect(screen.getByText("Patient modal")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Save patient" }));
     expect(await screen.findByText("Paciente registrado correctamente.")).toBeTruthy();
+  });
+
+  it("hides the create-patient action when the plan only allows reading", async () => {
+    const readOnlyUser: UserProfile = {
+      ...user,
+      clinics: [{ ...user.clinics[0], permissions: user.clinics[0].permissions!.filter((p) => p.startsWith("VIEW_")) }]
+    };
+    render(<AppShell user={readOnlyUser} setUser={vi.fn()} theme="light" setTheme={vi.fn()} colorPalette="default" setColorPalette={vi.fn()} />);
+    expect(await screen.findByText("Dashboard screen")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "pacientes" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Start module" }));
+    await waitFor(() => expect(screen.getByText("Patients panel")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: /Nuevo paciente/ })).toBeNull();
   });
 
   it("shows the module views, clinic admin, google calendar callbacks and logs out", async () => {
