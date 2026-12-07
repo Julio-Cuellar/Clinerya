@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiClientError, getFriendlyError, planApi } from "@shared/api/api";
 import { newIdempotencyKey, type BillingReturnState } from "../billingReturn";
 import { checkoutStorageFor, storageOptionLabel } from "../checkoutExtras";
@@ -15,10 +15,16 @@ export function PlanChoiceScreen({
   clinicId,
   returnState,
   testTools,
-  onBack
+  onBack,
+  autoPlan,
+  onAutoStart
 }: {
   clinicId: string;
   returnState: BillingReturnState | null;
+  /** Plan elegido en el enlace de registro: se va directo a Checkout, una sola vez y nunca al volver cancelado. */
+  autoPlan?: PlanCode;
+  /** Se llama justo antes de iniciar el pago automático, para que el plan pendiente no se reutilice. */
+  onAutoStart?: () => void;
   /** Solo al reactivar con la clínica en solo lectura: permite volver sin pagar. */
   onBack?: () => void;
   /** Selector de pruebas para administradores de plataforma; no aparece para clientes. */
@@ -50,6 +56,16 @@ export function PlanChoiceScreen({
       );
     }
   };
+
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    // Un solo intento, y nunca al volver de Stripe cancelado: ahí el titular decide a mano.
+    if (!autoPlan || returnState !== null || autoStarted.current) return;
+    autoStarted.current = true;
+    onAutoStart?.();
+    void choose(autoPlan);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlan, returnState]);
 
   return (
     <main className="plan-choice">
