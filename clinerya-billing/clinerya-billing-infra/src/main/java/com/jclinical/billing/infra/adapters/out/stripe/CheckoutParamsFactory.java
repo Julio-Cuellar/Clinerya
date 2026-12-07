@@ -21,19 +21,22 @@ public class CheckoutParamsFactory {
     }
 
     public SessionCreateParams create(CheckoutCommand command) {
+        SessionCreateParams.SubscriptionData.Builder subscriptionData = SessionCreateParams.SubscriptionData.builder()
+                .putMetadata("clinicId", command.clinicId().toString())
+                .putMetadata("planCode", command.planCode().name())
+                .putMetadata("extraUsers", Integer.toString(command.extraUsers()))
+                .putMetadata("extraStorageBytes", Long.toString(command.extraStorageBytes()));
+        if (command.withTrial()) {
+            // La prueba es solo de la primera suscripción; una clínica que ya tuvo una paga desde el inicio.
+            subscriptionData.setTrialPeriodDays(TRIAL_DAYS);
+        }
         SessionCreateParams.Builder builder = SessionCreateParams.builder()
                 .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
                 .setPaymentMethodCollection(SessionCreateParams.PaymentMethodCollection.ALWAYS)
                 .setClientReferenceId(command.clinicId().toString())
                 .setSuccessUrl(frontendBaseUrl + "/configuracion?billing=success&session_id={CHECKOUT_SESSION_ID}")
                 .setCancelUrl(frontendBaseUrl + "/configuracion?billing=cancelled")
-                .setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
-                        .setTrialPeriodDays(TRIAL_DAYS)
-                        .putMetadata("clinicId", command.clinicId().toString())
-                        .putMetadata("planCode", command.planCode().name())
-                        .putMetadata("extraUsers", Integer.toString(command.extraUsers()))
-                        .putMetadata("extraStorageBytes", Long.toString(command.extraStorageBytes()))
-                        .build())
+                .setSubscriptionData(subscriptionData.build())
                 .putMetadata("clinicId", command.clinicId().toString())
                 .putMetadata("planCode", command.planCode().name())
                 .addLineItem(lineItem("Clinerya " + capitalize(command.planCode().name()),

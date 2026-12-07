@@ -3,6 +3,7 @@ package com.jclinical.billing.infra.adapters.in.web;
 import com.jclinical.billing.domain.stripe.SubscriptionRecord;
 import com.jclinical.billing.domain.stripe.SubscriptionRepositoryPort;
 import com.jclinical.billing.infra.adapters.in.web.dto.CheckoutRequestBody;
+import com.jclinical.billing.infra.adapters.in.web.dto.TrialResponse;
 import com.jclinical.billing.infra.adapters.in.web.dto.UrlResponse;
 import com.jclinical.billing.infra.adapters.out.stripe.CheckoutCommand;
 import com.jclinical.billing.infra.adapters.out.stripe.InvoiceSummary;
@@ -60,9 +61,21 @@ public class BillingController {
             @RequestBody CheckoutRequestBody body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         requireOwner(clinicId);
-        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers(), body.storageGib());
+        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers(), body.storageGib(),
+                trialAvailable(clinicId));
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? UUID.randomUUID().toString() : idempotencyKey.trim();
         return ResponseEntity.ok(new UrlResponse(gateway.createCheckoutUrl(command, key)));
+    }
+
+    /** Si el próximo Checkout incluye la prueba de 14 días: solo antes de la primera suscripción de la clínica. */
+    @GetMapping("/trial")
+    public ResponseEntity<TrialResponse> trial(@PathVariable UUID clinicId) {
+        requireOwner(clinicId);
+        return ResponseEntity.ok(new TrialResponse(trialAvailable(clinicId)));
+    }
+
+    private boolean trialAvailable(UUID clinicId) {
+        return subscriptions.findByClinicId(clinicId).isEmpty();
     }
 
     @PostMapping("/portal")

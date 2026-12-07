@@ -6,7 +6,7 @@ import { PlanChoiceScreen } from "./PlanChoiceScreen";
 
 vi.mock("@shared/api/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@shared/api/api")>();
-  return { ...actual, planApi: { ...actual.planApi, publicCatalog: vi.fn(), startCheckout: vi.fn() } };
+  return { ...actual, planApi: { ...actual.planApi, publicCatalog: vi.fn(), startCheckout: vi.fn(), trialAvailability: vi.fn() } };
 });
 
 const catalog = {
@@ -25,6 +25,7 @@ describe("PlanChoiceScreen with a plan chosen in the registration link", () => {
     vi.clearAllMocks();
     vi.mocked(planApi.publicCatalog).mockResolvedValue(structuredClone(catalog) as never);
     vi.mocked(planApi.startCheckout).mockResolvedValue({ url: "https://checkout.stripe.test/s1" });
+    vi.mocked(planApi.trialAvailability).mockResolvedValue({ available: true });
     Object.defineProperty(window, "location", { configurable: true, value: { ...window.location, assign } });
   });
   afterEach(cleanup);
@@ -49,6 +50,26 @@ describe("PlanChoiceScreen with a plan chosen in the registration link", () => {
     render(<PlanChoiceScreen clinicId="c1" returnState="cancelled" autoPlan="PRO" />);
     expect(await screen.findByText(/Cancelaste el pago/)).toBeTruthy();
     expect(planApi.startCheckout).not.toHaveBeenCalled();
+  });
+
+  it("offers the 14-day trial to a clinic that never had a subscription", async () => {
+    render(<PlanChoiceScreen clinicId="c1" returnState={null} />);
+    expect(await screen.findByRole("button", { name: "Empezar prueba de 14 días con Pro" })).toBeTruthy();
+    expect(planApi.trialAvailability).toHaveBeenCalledWith("c1");
+  });
+
+  it("does not promise a trial to a clinic that already had a subscription", async () => {
+    vi.mocked(planApi.trialAvailability).mockResolvedValue({ available: false });
+    render(<PlanChoiceScreen clinicId="c1" returnState={null} />);
+    expect(await screen.findByRole("button", { name: "Suscribirme a Pro" })).toBeTruthy();
+    expect(screen.queryByText(/14 días/)).toBeNull();
+  });
+
+  it("does not promise a trial when availability cannot be checked", async () => {
+    vi.mocked(planApi.trialAvailability).mockRejectedValue(new Error("sin red"));
+    render(<PlanChoiceScreen clinicId="c1" returnState={null} />);
+    expect(await screen.findByRole("button", { name: "Suscribirme a Pro" })).toBeTruthy();
+    expect(screen.queryByText(/14 días/)).toBeNull();
   });
 
   it("shows the plan choice with the error when the automatic checkout fails", async () => {

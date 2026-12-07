@@ -288,6 +288,8 @@ export const planApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body)
     }),
+  // La prueba de 14 días solo aplica a la primera suscripción de la clínica (solo titular).
+  trialAvailability: (clinicId: string) => request<{ available: boolean }>(`/v1/clinics/${clinicId}/billing/trial`),
   invoices: (clinicId: string) => request<InvoiceSummary[]>(`/v1/clinics/${clinicId}/billing/invoices`),
   openBillingPortal: (clinicId: string) =>
     request<{ url: string }>(`/v1/clinics/${clinicId}/billing/portal`, { method: "POST" }),

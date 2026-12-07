@@ -5,7 +5,9 @@ import { buildAssignPlanRequest } from "../assignPlan";
 import { billingReturnState, newIdempotencyKey } from "../billingReturn";
 import { checkoutStorageFor, storageOptionLabel } from "../checkoutExtras";
 import { formatStorage, quotaLevel, quotaPercent, quotaWarnings } from "../planQuota";
+import { noPlanIntro, payButtonLabel, type TrialAvailability } from "../trialCopy";
 import type { ClinicPlan, PlanCatalog, PlanCode, PlanStatus, PlanUsage } from "../types";
+import { useTrialAvailable } from "../useTrialAvailable";
 
 function QuotaRow({ label, used, limit, display }: { label: string; used: number; limit: number | null; display: (value: number) => string }) {
   const percent = quotaPercent(used, limit);
@@ -87,8 +89,8 @@ export function PlanAdminSelector({ clinicId, current, onChanged }: { clinicId: 
   );
 }
 
-/** Pago con Stripe: abre Checkout (prueba de 14 dias con tarjeta) o el portal del cliente. */
-function PlanPaymentActions({ clinicId, hasPlan }: { clinicId: string; hasPlan: boolean }) {
+/** Pago con Stripe: abre Checkout (con prueba de 14 días solo en la primera suscripción) o el portal del cliente. */
+function PlanPaymentActions({ clinicId, hasPlan, trial }: { clinicId: string; hasPlan: boolean; trial: TrialAvailability }) {
   const [planCode, setPlanCode] = useState<PlanCode>("PRO");
   const [extraUsers, setExtraUsers] = useState(0);
   const [storageGib, setStorageGib] = useState(0);
@@ -150,7 +152,7 @@ function PlanPaymentActions({ clinicId, hasPlan }: { clinicId: string; hasPlan: 
         disabled={busy}
         onClick={() => go(() => planApi.startCheckout(clinicId, { planCode, extraUsers, storageGib: storage }, newIdempotencyKey()))}
       >
-        Pagar con Stripe (14 días de prueba)
+        {payButtonLabel(trial)}
       </button>
       {hasPlan && (
         <button className="btn secondary" type="button" disabled={busy} onClick={() => go(() => planApi.openBillingPortal(clinicId))}>
@@ -173,6 +175,7 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
   const [canAssign, setCanAssign] = useState(false);
   const [returnState] = useState(() => billingReturnState(window.location.search));
   const [reloadTick, setReloadTick] = useState(0);
+  const trial = useTrialAvailable(clinicId);
 
   useEffect(() => {
     if (!clinicId) return;
@@ -233,10 +236,8 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
     return (
       <>
         {returnBanner}
-        <p className="description">
-          Esta clínica todavía no tiene un plan activo. Elige un plan para comenzar tu prueba de 14 días.
-        </p>
-        {clinicId && <PlanPaymentActions clinicId={clinicId} hasPlan={false} />}
+        <p className="description">{noPlanIntro(trial)}</p>
+        {clinicId && <PlanPaymentActions clinicId={clinicId} hasPlan={false} trial={trial} />}
         {canAssign && clinicId && <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={reloadPermissions} />}
       </>
     );
@@ -258,7 +259,7 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
       <QuotaRow label="Usuarios" used={usage.collaborators} limit={usage.userLimit} display={String} />
       <QuotaRow label="Consultorios" used={usage.activeRooms} limit={usage.roomLimit} display={String} />
       <QuotaRow label="Almacenamiento" used={usage.storageBytes} limit={usage.storageLimitBytes} display={formatStorage} />
-      <PlanPaymentActions clinicId={clinicId} hasPlan />
+      <PlanPaymentActions clinicId={clinicId} hasPlan trial={trial} />
       <InvoiceHistory clinicId={clinicId} />
       {canAssign && <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={reloadPermissions} />}
     </section>

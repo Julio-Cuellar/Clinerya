@@ -53,6 +53,49 @@ class BillingControllerTest {
         verify(gateway).createCheckoutUrl(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 2), "key-1");
     }
 
+    private SubscriptionRecord previousSubscription() {
+        return new SubscriptionRecord("sub_old", clinicId, "cus_1", ClinicPlanCode.PRO, 0, 0L, null, null);
+    }
+
+    @Test
+    void theFirstCheckoutOfAClinicIncludesTheFourteenDayTrial() {
+        loginAs(ownerId);
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.empty());
+        when(gateway.createCheckoutUrl(any(), anyString())).thenReturn("https://x");
+
+        controller.checkout(clinicId, new CheckoutRequestBody("PRO", 0), "k");
+
+        verify(gateway).createCheckoutUrl(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 0, true), "k");
+    }
+
+    @Test
+    void aClinicThatAlreadyHadASubscriptionPaysFromTheStartWithoutATrial() {
+        loginAs(ownerId);
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.of(previousSubscription()));
+        when(gateway.createCheckoutUrl(any(), anyString())).thenReturn("https://x");
+
+        controller.checkout(clinicId, new CheckoutRequestBody("PRO", 0), "k");
+
+        verify(gateway).createCheckoutUrl(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 0, false), "k");
+    }
+
+    @Test
+    void theTrialIsOfferedOnlyBeforeTheFirstSubscription() {
+        loginAs(ownerId);
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.empty());
+        assertEquals(true, controller.trial(clinicId).getBody().available());
+
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.of(previousSubscription()));
+        assertEquals(false, controller.trial(clinicId).getBody().available());
+    }
+
+    @Test
+    void onlyTheOwnerCanAskIfTheTrialIsAvailable() {
+        loginAs(UUID.randomUUID());
+
+        assertThrows(ClinicAccessDeniedException.class, () -> controller.trial(clinicId));
+    }
+
     @Test
     void generatesAnIdempotencyKeyWhenTheClientSendsNone() {
         loginAs(ownerId);
