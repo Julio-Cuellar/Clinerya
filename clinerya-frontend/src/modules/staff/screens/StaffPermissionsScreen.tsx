@@ -80,7 +80,8 @@ const permissionCatalog: PermissionDefinition[] = [
   { permission: "MANAGE_ACCOUNTING", label: "Gestionar contabilidad", description: "Administrar configuracion y operaciones contables.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "VIEW_JOURNAL_ENTRIES", label: "Consultar libro diario", description: "Ver asientos y movimientos del libro diario.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "CREATE_JOURNAL_ENTRIES", label: "Crear asientos", description: "Registrar asientos contables manuales.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
-  { permission: "VIEW_FINANCIAL_REPORTS", label: "Consultar reportes financieros", description: "Ver estado de resultados y reportes financieros.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
+  { permission: "VIEW_FINANCIAL_REPORTS", label: "Consultar estado de resultados", description: "Ver el estado de resultados.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
+  { permission: "VIEW_ADVANCED_REPORTS", label: "Consultar reportes avanzados", description: "Ver balanza de comprobacion y reporte de mermas.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "MANAGE_BANK_ACCOUNTS", label: "Gestionar cuentas bancarias", description: "Administrar cuentas bancarias y conciliaciones.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
 
   { permission: "MANAGE_STAFF", label: "Gestionar personal", description: "Administrar altas, roles y estado del personal.", module: "Personal", moduleDescription: "Directorio, permisos, asistencia, actividad y nomina." },

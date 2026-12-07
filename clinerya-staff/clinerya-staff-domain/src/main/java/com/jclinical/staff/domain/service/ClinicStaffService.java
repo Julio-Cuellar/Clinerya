@@ -359,6 +359,7 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
                     StaffPermission.VIEW_JOURNAL_ENTRIES,
                     StaffPermission.CREATE_JOURNAL_ENTRIES,
                     StaffPermission.VIEW_FINANCIAL_REPORTS,
+                    StaffPermission.VIEW_ADVANCED_REPORTS,
                     StaffPermission.MANAGE_BANK_ACCOUNTS,
                     StaffPermission.VIEW_PAYROLL);
             case CLEANING -> EnumSet.of(

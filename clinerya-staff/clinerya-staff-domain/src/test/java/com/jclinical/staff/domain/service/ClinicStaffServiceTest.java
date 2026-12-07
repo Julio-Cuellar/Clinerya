@@ -167,6 +167,20 @@ class ClinicStaffServiceTest {
     }
 
     @Test
+    void accountantKeepsFinancialReportsAndGainsAdvancedReports() {
+        UUID clinicId = UUID.randomUUID();
+        StaffSummary accountant = service.addStaff(
+                clinicId,
+                emailFor(userDirectory.addUser("contador@clinerya.com", "Contador")),
+                StaffRole.ACCOUNTANT);
+
+        PermissionSummary defaults = service.getPermissions(clinicId, accountant.staffId());
+
+        assertTrue(enabled(defaults, StaffPermission.VIEW_FINANCIAL_REPORTS));
+        assertTrue(enabled(defaults, StaffPermission.VIEW_ADVANCED_REPORTS));
+    }
+
+    @Test
     void adminPermissionsAreAlwaysEnabledAndCannotBeOverridden() {
         UUID clinicId = UUID.randomUUID();
         ClinicStaff admin = staff(clinicId, userDirectory.addUser("root@clinerya.com", "Root"), StaffRole.ADMIN);
