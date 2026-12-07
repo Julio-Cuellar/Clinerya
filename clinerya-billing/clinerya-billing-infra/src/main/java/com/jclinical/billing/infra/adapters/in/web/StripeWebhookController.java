@@ -33,6 +33,13 @@ public class StripeWebhookController {
         this.processor = processor;
     }
 
+    /**
+     * Recibe un webhook de Stripe. Primero verifica la firma sobre el cuerpo sin modificar (400 si no es
+     * válida); después lo procesa de forma idempotente, así que un reenvío responde 200 sin aplicarse otra vez.
+     *
+     * @param rawPayload cuerpo exacto recibido, necesario para validar la firma
+     * @param signature  cabecera {@code Stripe-Signature}
+     */
     @PostMapping("/webhook")
     public ResponseEntity<Map<String, String>> receive(
             @RequestBody String rawPayload,

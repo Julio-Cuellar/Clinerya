@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
+/** Persistencia JDBC de las suscripciones de Stripe de cada clínica ({@code billing.stripe_subscriptions}). */
 public class JdbcSubscriptionRepository implements SubscriptionRepositoryPort {
 
     private static final String COLUMNS =

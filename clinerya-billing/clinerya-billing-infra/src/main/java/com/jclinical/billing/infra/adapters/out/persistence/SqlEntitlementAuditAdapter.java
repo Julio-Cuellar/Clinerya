@@ -5,6 +5,7 @@ import com.jclinical.billing.domain.ports.out.EntitlementAuditPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+/** Adaptador del puerto {@link EntitlementAuditPort}: agrega una fila a {@code billing.entitlement_audit} por cambio. */
 @Repository
 @RequiredArgsConstructor
 public class SqlEntitlementAuditAdapter implements EntitlementAuditPort {

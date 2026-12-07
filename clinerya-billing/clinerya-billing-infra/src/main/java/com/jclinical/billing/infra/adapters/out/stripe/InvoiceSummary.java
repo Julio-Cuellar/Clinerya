@@ -14,6 +14,7 @@ public record InvoiceSummary(
         String hostedInvoiceUrl,
         String pdfUrl) {
 
+    /** Convierte una factura de Stripe en el resumen que ve el titular; los importes que faltan cuentan como cero. */
     public static InvoiceSummary from(Invoice invoice) {
         return new InvoiceSummary(
                 invoice.getId(),

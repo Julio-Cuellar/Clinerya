@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/** Fila de {@code billing.entitlement_audit}: un cambio de plan con su actor, motivo y valores anterior y nuevo. */
 @Entity
 @Table(name = "entitlement_audit", schema = "billing")
 @Getter

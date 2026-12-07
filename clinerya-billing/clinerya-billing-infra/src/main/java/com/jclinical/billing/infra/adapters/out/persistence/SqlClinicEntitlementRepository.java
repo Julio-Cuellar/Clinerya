@@ -9,6 +9,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+/** Adaptador del puerto {@link ClinicEntitlementRepositoryPort} sobre {@code billing.clinic_entitlements}. */
 @Repository
 @RequiredArgsConstructor
 public class SqlClinicEntitlementRepository implements ClinicEntitlementRepositoryPort {

@@ -11,11 +11,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class PlanController {
 
+    /** Catálogo comercial para usuarios con sesión. */
     @GetMapping("/plans/catalog")
     public ResponseEntity<PlanCatalogResponse> catalog() {
         return ResponseEntity.ok(PlanCatalogFactory.build());
     }
 
+    /** Mismo catálogo sin sesión, para la página de precios y la elección de plan tras el registro. */
     @GetMapping("/public/plans")
     public ResponseEntity<PlanCatalogResponse> publicPlans() {
         return ResponseEntity.ok(PlanCatalogFactory.build());

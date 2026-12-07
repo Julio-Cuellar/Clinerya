@@ -13,6 +13,7 @@ public record ClinicEntitlement(
         int extraUsers,
         long extraStorageBytes) {
 
+    /** Vista de solo lectura del plan (sin la clínica) que usan los controles de límites y permisos. */
     public PlanSnapshot toSnapshot() {
         return new PlanSnapshot(planCode, status, extraUsers, extraStorageBytes);
     }

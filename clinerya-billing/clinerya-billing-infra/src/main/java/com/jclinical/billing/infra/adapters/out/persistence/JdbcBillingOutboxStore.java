@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/**
+ * Lectura y marcado de la bandeja de salida ({@code billing.event_outbox}). Toma los eventos vencidos con
+ * {@code FOR UPDATE SKIP LOCKED}, de modo que dos instancias no publican el mismo evento.
+ */
 public class JdbcBillingOutboxStore implements BillingOutboxStore {
 
     private static final int MAX_ERROR_LENGTH = 500;

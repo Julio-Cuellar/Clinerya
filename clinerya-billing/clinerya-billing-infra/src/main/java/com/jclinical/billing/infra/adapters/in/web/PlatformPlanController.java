@@ -45,6 +45,10 @@ public class PlatformPlanController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * Asigna a mano el plan de una clínica sin pasar por Stripe. Solo administradores de plataforma y con la
+     * asignación manual habilitada; la bitácora guarda quién lo hizo y el motivo.
+     */
     @PutMapping
     public ResponseEntity<ClinicPlanResponse> assign(
             @PathVariable UUID clinicId,

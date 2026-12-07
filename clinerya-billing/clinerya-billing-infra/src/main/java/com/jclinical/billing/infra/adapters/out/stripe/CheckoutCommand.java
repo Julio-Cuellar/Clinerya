@@ -43,6 +43,7 @@ public record CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraU
         this(clinicId, planCode, extraUsers, storageGib, true);
     }
 
+    /** Almacenamiento extra pedido, en bytes ({@code storageGib} paquetes de GiB). */
     public long extraStorageBytes() {
         return storageGib * GIB;
     }

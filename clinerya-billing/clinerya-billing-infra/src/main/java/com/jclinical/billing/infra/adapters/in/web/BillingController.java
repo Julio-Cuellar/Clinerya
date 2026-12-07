@@ -55,6 +55,14 @@ public class BillingController {
         this.frontendBaseUrl = frontendBaseUrl;
     }
 
+    /**
+     * Crea la sesión de Stripe Checkout del plan elegido (solo el titular). La prueba de 14 días se incluye
+     * únicamente si la clínica nunca tuvo una suscripción. El plan no se activa aquí: lo hace el webhook
+     * {@code invoice.paid}.
+     *
+     * @param idempotencyKey clave opcional para que un reintento no cree otra sesión; se genera una si falta
+     * @return la URL de Stripe a la que se redirige al titular
+     */
     @PostMapping("/checkout")
     public ResponseEntity<UrlResponse> checkout(
             @PathVariable UUID clinicId,
@@ -78,6 +86,12 @@ public class BillingController {
         return subscriptions.findByClinicId(clinicId).isEmpty();
     }
 
+    /**
+     * Abre el portal de facturación de Stripe (solo el titular) para cambiar de plan, actualizar la tarjeta
+     * o cancelar. Los cambios llegan después por webhook.
+     *
+     * @throws IllegalStateException si la clínica todavía no tiene una suscripción en Stripe
+     */
     @PostMapping("/portal")
     public ResponseEntity<UrlResponse> portal(@PathVariable UUID clinicId) {
         requireOwner(clinicId);

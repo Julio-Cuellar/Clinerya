@@ -25,6 +25,7 @@ public final class PlanCatalogFactory {
         return MONTHLY_PRICE_MXN.get(code);
     }
 
+    /** Precio mensual en MXN sin IVA de cada usuario extra por encima de los incluidos en el plan. */
     public static int extraUserMonthlyMxn() {
         return EXTRA_USER_MONTHLY_MXN;
     }

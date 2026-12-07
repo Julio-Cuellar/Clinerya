@@ -8,6 +8,11 @@ public enum ClinicPlanCode {
     PRO,
     MAX;
 
+    /**
+     * Convierte el texto de una petición en un plan, sin distinguir mayúsculas ni espacios en los extremos.
+     *
+     * @throws IllegalArgumentException si falta o no corresponde a ningún plan
+     */
     public static ClinicPlanCode fromText(String text) {
         if (text == null || text.isBlank()) {
             throw new IllegalArgumentException("El plan es obligatorio.");

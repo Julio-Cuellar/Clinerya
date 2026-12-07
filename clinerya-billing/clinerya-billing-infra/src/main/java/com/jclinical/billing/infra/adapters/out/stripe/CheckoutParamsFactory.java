@@ -20,6 +20,11 @@ public class CheckoutParamsFactory {
                 : frontendBaseUrl;
     }
 
+    /**
+     * Arma la sesión de Checkout en modo suscripción: precio del plan, usuarios y almacenamiento extra, y la
+     * metadata que luego permite enlazar la suscripción con la clínica. Solo agrega la prueba de 14 días si
+     * {@link CheckoutCommand#withTrial()} es verdadero.
+     */
     public SessionCreateParams create(CheckoutCommand command) {
         SessionCreateParams.SubscriptionData.Builder subscriptionData = SessionCreateParams.SubscriptionData.builder()
                 .putMetadata("clinicId", command.clinicId().toString())

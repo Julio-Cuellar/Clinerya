@@ -44,6 +44,14 @@ public final class PlanLimitGuard {
         }
     }
 
+    /**
+     * Exige que el archivo nuevo quepa en el almacenamiento del plan. No hace nada si el plan no limita el
+     * almacenamiento (Max).
+     *
+     * @param usedBytes     bytes ya usados por la clínica
+     * @param incomingBytes bytes que se quieren agregar
+     * @throws PlanLimitExceededException si el total superaría el tope (sin plan, el tope es cero)
+     */
     public static void requireStorage(Optional<PlanSnapshot> plan, long usedBytes, long incomingBytes) {
         if (!hasStorageCap(plan)) {
             return;

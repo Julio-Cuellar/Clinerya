@@ -78,6 +78,7 @@ public final class ClinicPlanCatalog {
         return plans;
     }
 
+    /** Definición (límites y permisos) del plan indicado. */
     public static ClinicPlanDefinition get(ClinicPlanCode code) {
         return PLANS.get(code);
     }
