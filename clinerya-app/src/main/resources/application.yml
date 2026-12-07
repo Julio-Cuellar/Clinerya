@@ -9,6 +9,10 @@ spring:
   flyway:
     enabled: true
     baseline-on-migrate: true
+    # Red de seguridad: permite aplicar una migracion con version menor que la ultima
+    # aplicada cuando su rama se integra tarde. No sustituye al orden de integracion
+    # (ver Confluence, Reglas del proyecto, seccion 1.7.1).
+    out-of-order: true
     locations: classpath:db/migration
   jpa:
     hibernate:
