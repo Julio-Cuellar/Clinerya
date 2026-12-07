@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,6 +35,12 @@ public class JdbcSubscriptionRepository implements SubscriptionRepositoryPort {
     @Override
     public Optional<SubscriptionRecord> findByClinicId(UUID clinicId) {
         return jdbc.query(COLUMNS + "where clinic_id = ? order by updated_at desc", MAPPER, clinicId).stream().findFirst();
+    }
+
+    @Override
+    public List<SubscriptionRecord> findGraceExpiredBy(Instant now) {
+        return jdbc.query(COLUMNS + "where grace_until is not null and grace_until <= ? order by grace_until",
+                MAPPER, Timestamp.from(now));
     }
 
     @Override

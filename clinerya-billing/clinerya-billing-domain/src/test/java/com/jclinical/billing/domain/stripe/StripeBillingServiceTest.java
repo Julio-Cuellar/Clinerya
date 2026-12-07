@@ -11,7 +11,6 @@ import com.jclinical.core.plan.PlanStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -26,11 +25,12 @@ class StripeBillingServiceTest {
     private static final Instant T0 = Instant.parse("2026-12-07T12:00:00Z");
 
     private final UUID clinicId = UUID.randomUUID();
-    private final Map<String, SubscriptionRecord> store = new HashMap<>();
+    private final Map<String, SubscriptionRecord> store = new java.util.LinkedHashMap<>();
     private final List<AssignPlanCommand> assigned = new ArrayList<>();
     private final Set<String> appliedInvoices = new HashSet<>();
     private final List<String> invoiceChecks = new ArrayList<>();
     private PlanSnapshot current;
+    private String failingSaveFor;
     private StripeBillingService service;
 
     @BeforeEach
@@ -65,7 +65,17 @@ class StripeBillingServiceTest {
             }
 
             @Override
+            public List<SubscriptionRecord> findGraceExpiredBy(Instant now) {
+                return store.values().stream()
+                        .filter(r -> r.graceUntil() != null && !r.graceUntil().isAfter(now))
+                        .toList();
+            }
+
+            @Override
             public void save(SubscriptionRecord record) {
+                if (failingSaveFor != null && failingSaveFor.equals(record.subscriptionId())) {
+                    throw new IllegalStateException("db down");
+                }
                 store.put(record.subscriptionId(), record);
             }
         };
@@ -200,5 +210,70 @@ class StripeBillingServiceTest {
         assertEquals(HandleOutcome.APPLIED, outcome);
         assertEquals(ClinicPlanCode.PLUS, assigned.get(0).planCode());
         assertEquals(clinicId, assigned.get(0).clinicId());
+    }
+
+    @Test
+    void graceThatRanOutLapsesThePlanAndClearsTheDeadline() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+        Instant deadline = store.get("sub_1").graceUntil();
+
+        GraceExpiryResult result = service.expireGrace(deadline);
+
+        assertEquals(1, result.expired());
+        assertEquals(0, result.failed());
+        AssignPlanCommand lapsed = assigned.get(assigned.size() - 1);
+        assertEquals(PlanStatus.LAPSED, lapsed.status());
+        assertEquals(ClinicPlanCode.PRO, lapsed.planCode());
+        assertEquals(2, lapsed.extraUsers());
+        assertNull(lapsed.actorUserId());
+        assertNull(store.get("sub_1").graceUntil());
+        assertEquals(PlanStatus.LAPSED, current.status());
+    }
+
+    @Test
+    void graceStillRunningIsLeftAlone() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+        Instant deadline = store.get("sub_1").graceUntil();
+
+        GraceExpiryResult result = service.expireGrace(deadline.minusSeconds(1));
+
+        assertEquals(0, result.expired());
+        assertEquals(PlanStatus.GRACE, current.status());
+        assertEquals(deadline, store.get("sub_1").graceUntil());
+    }
+
+    @Test
+    void anExpiredDeadlineNeverDowngradesAPlanThatIsNoLongerInGrace() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+        Instant deadline = store.get("sub_1").graceUntil();
+        current = new PlanSnapshot(ClinicPlanCode.PRO, PlanStatus.ACTIVE, 2, 0L);
+        int before = assigned.size();
+
+        GraceExpiryResult result = service.expireGrace(deadline.plusSeconds(10));
+
+        assertEquals(0, result.expired());
+        assertEquals(before, assigned.size());
+        assertEquals(PlanStatus.ACTIVE, current.status());
+        assertNull(store.get("sub_1").graceUntil());
+    }
+
+    @Test
+    void oneFailingSubscriptionDoesNotStopTheOthers() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+        Instant deadline = store.get("sub_1").graceUntil();
+        UUID otherClinic = UUID.randomUUID();
+        store.put("sub_2", new SubscriptionRecord("sub_2", otherClinic, "cus_2", ClinicPlanCode.PLUS, 0, 0L,
+                T0, deadline.minusSeconds(5)));
+        failingSaveFor = "sub_2";
+
+        GraceExpiryResult result = service.expireGrace(deadline);
+
+        assertEquals(1, result.expired());
+        assertEquals(1, result.failed());
+        assertNull(store.get("sub_1").graceUntil());
     }
 }

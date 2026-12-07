@@ -116,6 +116,39 @@ public class StripeBillingService {
         return HandleOutcome.APPLIED;
     }
 
+    /**
+     * Pasa a LAPSED los planes cuya gracia de {@link #GRACE_PERIOD} ya terminó. Un plan que ya no está
+     * en GRACE (pagó o ya venció) conserva su estado y solo se limpia el plazo. Un fallo en una
+     * suscripción se cuenta y no detiene a las demás.
+     */
+    public GraceExpiryResult expireGrace(Instant now) {
+        int expired = 0;
+        int failed = 0;
+        for (SubscriptionRecord record : subscriptions.findGraceExpiredBy(now)) {
+            try {
+                if (lapseIfStillInGrace(record)) {
+                    expired++;
+                }
+            } catch (RuntimeException e) {
+                failed++;
+            }
+        }
+        return new GraceExpiryResult(expired, failed);
+    }
+
+    private boolean lapseIfStillInGrace(SubscriptionRecord record) {
+        Optional<PlanSnapshot> current = plans.currentPlan(record.clinicId());
+        boolean inGrace = current.isPresent() && current.get().status() == PlanStatus.GRACE;
+        if (inGrace) {
+            PlanSnapshot plan = current.get();
+            plans.assign(new AssignPlanCommand(record.clinicId(), plan.planCode(), PlanStatus.LAPSED,
+                    plan.extraUsers(), plan.extraStorageBytes(), null, "Gracia de pago vencida"));
+        }
+        subscriptions.save(new SubscriptionRecord(record.subscriptionId(), record.clinicId(), record.customerId(),
+                record.planCode(), record.extraUsers(), record.extraStorageBytes(), record.lastStateEventAt(), null));
+        return inGrace;
+    }
+
     private Optional<SubscriptionRecord> findRecord(BillingEvent event) {
         Optional<SubscriptionRecord> bySubscription = event.subscriptionId() == null
                 ? Optional.empty()

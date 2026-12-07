@@ -64,4 +64,16 @@ class StripeJdbcAdaptersTest {
 
         verify(jdbc).update(contains("ON CONFLICT (subscription_id) DO UPDATE"), any(Object[].class));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void expiredGraceIsQueriedByDeadline() {
+        JdbcSubscriptionRepository repository = new JdbcSubscriptionRepository(jdbc);
+        SubscriptionRecord record = new SubscriptionRecord("sub_1", UUID.randomUUID(), "cus_1", ClinicPlanCode.PRO, 0,
+                0L, Instant.EPOCH, Instant.EPOCH);
+        when(jdbc.query(contains("grace_until <= ?"), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(record));
+
+        assertEquals(List.of(record), repository.findGraceExpiredBy(Instant.now()));
+    }
 }
