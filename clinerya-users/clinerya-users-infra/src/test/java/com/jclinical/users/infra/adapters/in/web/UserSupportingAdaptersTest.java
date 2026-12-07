@@ -136,6 +136,19 @@ class UserSupportingAdaptersTest {
     }
 
     @Test
+    void globalExceptionHandlerReportsAnExceededLimitAsConflictWithUsageAndCap() {
+        var response = new GlobalExceptionHandler().handlePlanLimitExceeded(
+                new com.jclinical.core.plan.PlanLimitExceededException(
+                        com.jclinical.core.plan.PlanLimitType.STORAGE, 100, 90));
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_LIMIT_EXCEEDED", response.getBody().get("code"));
+        assertEquals("STORAGE", response.getBody().get("limitType"));
+        assertEquals(100L, response.getBody().get("limit"));
+        assertEquals(90L, response.getBody().get("current"));
+    }
+
+    @Test
     void globalExceptionHandlerReportsAFeatureOutsideThePlanAsConflictWithTheRequiredPlan() {
         var response = new GlobalExceptionHandler().handlePlanFeatureNotIncluded(
                 new com.jclinical.core.plan.PlanFeatureNotIncludedException(

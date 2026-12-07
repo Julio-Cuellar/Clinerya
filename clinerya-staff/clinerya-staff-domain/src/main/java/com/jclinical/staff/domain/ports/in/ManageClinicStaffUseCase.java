@@ -31,6 +31,13 @@ public interface ManageClinicStaffUseCase {
 
     void removeStaff(UUID clinicId, UUID staffId);
 
+    /**
+     * Verifica que el plan permita un colaborador mas (el propietario no cuenta).
+     *
+     * @throws com.jclinical.core.plan.PlanLimitExceededException si el cupo esta lleno
+     */
+    void requireSeatAvailable(UUID clinicId);
+
     record PermissionChange(
             StaffPermission permission,
             StaffPermissionOverrideState state

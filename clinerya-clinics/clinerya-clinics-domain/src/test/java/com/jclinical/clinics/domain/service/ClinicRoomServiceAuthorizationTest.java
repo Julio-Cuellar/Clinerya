@@ -35,7 +35,9 @@ class ClinicRoomServiceAuthorizationTest {
 
     @BeforeEach
     void setUp() {
-        service = new ClinicRoomService(roomRepository, null, null, permissionChecker);
+        service = new ClinicRoomService(roomRepository, null, null, permissionChecker,
+                id -> java.util.Optional.of(new com.jclinical.core.plan.PlanSnapshot(
+                        com.jclinical.core.plan.ClinicPlanCode.MAX, com.jclinical.core.plan.PlanStatus.ACTIVE, 0, 0L)));
     }
 
     @Test

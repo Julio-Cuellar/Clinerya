@@ -15,6 +15,7 @@ import com.jclinical.staff.domain.ports.out.StaffCompensationRepositoryPort;
 import com.jclinical.staff.domain.ports.out.StaffPayrollLineRepositoryPort;
 import com.jclinical.staff.domain.ports.out.StaffPayrollPeriodRepositoryPort;
 import com.jclinical.staff.domain.ports.out.UserDirectoryPort;
+import com.jclinical.core.plan.ClinicOwnerPort;
 import com.jclinical.core.plan.ClinicPlanEntitlementPort;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.staff.domain.ports.out.StaffPermissionOverrideRepositoryPort;
@@ -42,7 +43,8 @@ public class StaffDomainConfig {
             ClinicStaffInvitationRepositoryPort clinicStaffInvitationRepository,
             StaffPermissionOverrideRepositoryPort permissionOverrideRepository,
             StaffInvitationNotifierPort invitationNotifier,
-            ClinicPlanEntitlementPort planPort) {
+            ClinicPlanEntitlementPort planPort,
+            ClinicOwnerPort ownerPort) {
         return new ClinicStaffService(
                 clinicStaffRepository,
                 doctorProfileRepository,
@@ -50,7 +52,8 @@ public class StaffDomainConfig {
                 clinicStaffInvitationRepository,
                 permissionOverrideRepository,
                 invitationNotifier,
-                planPort);
+                planPort,
+                ownerPort);
     }
 
     @Bean

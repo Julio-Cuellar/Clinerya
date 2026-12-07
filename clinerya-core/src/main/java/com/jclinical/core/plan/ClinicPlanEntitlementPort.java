@@ -7,4 +7,13 @@ import java.util.UUID;
 public interface ClinicPlanEntitlementPort {
 
     Optional<PlanSnapshot> findPlan(UUID clinicId);
+
+    /** Igual que {@link #findPlan}, pero un fallo del puerto cuenta como "sin plan" (falla cerrada). */
+    default Optional<PlanSnapshot> findPlanOrEmpty(UUID clinicId) {
+        try {
+            return findPlan(clinicId);
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
 }

@@ -56,7 +56,8 @@ class StaffInfrastructureAdaptersTest {
 
         ManageClinicStaffUseCase staffUseCase = config.manageClinicStaffUseCase(
                 staffRepository, doctorRepository, users, invitations, overrides, notifier,
-                mock(com.jclinical.core.plan.ClinicPlanEntitlementPort.class));
+                mock(com.jclinical.core.plan.ClinicPlanEntitlementPort.class),
+                mock(com.jclinical.core.plan.ClinicOwnerPort.class));
         ManageStaffOperationsUseCase operations = config.manageStaffOperationsUseCase(staffRepository, attendance,
                 activity, periods, lines, payroll, checker, compensation);
         assertNotNull(staffUseCase);
