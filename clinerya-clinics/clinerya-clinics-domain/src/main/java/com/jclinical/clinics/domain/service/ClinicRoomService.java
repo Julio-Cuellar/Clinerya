@@ -5,6 +5,9 @@ import com.jclinical.clinics.domain.model.ClinicRoomStaffAssignment;
 import com.jclinical.clinics.domain.ports.in.ManageClinicRoomsUseCase;
 import com.jclinical.clinics.domain.ports.out.ClinicRoomStaffAssignmentRepositoryPort;
 import com.jclinical.clinics.domain.ports.out.ClinicRoomRepositoryPort;
+import com.jclinical.core.plan.ClinicPlanEntitlementPort;
+import com.jclinical.core.plan.PlanLimitGuard;
+import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
@@ -14,6 +17,7 @@ import com.jclinical.staff.domain.ports.out.ClinicStaffRepositoryPort;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public class ClinicRoomService implements ManageClinicRoomsUseCase {
@@ -22,15 +26,18 @@ public class ClinicRoomService implements ManageClinicRoomsUseCase {
     private final ClinicRoomStaffAssignmentRepositoryPort assignmentRepository;
     private final ClinicStaffRepositoryPort clinicStaffRepository;
     private final StaffPermissionCheckerPort permissionChecker;
+    private final ClinicPlanEntitlementPort planPort;
 
     public ClinicRoomService(ClinicRoomRepositoryPort roomRepository,
                              ClinicRoomStaffAssignmentRepositoryPort assignmentRepository,
                              ClinicStaffRepositoryPort clinicStaffRepository,
-                             StaffPermissionCheckerPort permissionChecker) {
+                             StaffPermissionCheckerPort permissionChecker,
+                             ClinicPlanEntitlementPort planPort) {
         this.roomRepository = roomRepository;
         this.assignmentRepository = assignmentRepository;
         this.clinicStaffRepository = clinicStaffRepository;
         this.permissionChecker = permissionChecker;
+        this.planPort = planPort;
     }
 
     private void requirePermission(UUID clinicId, UUID actingUserId, StaffPermission permission, String deniedMessage) {
@@ -52,6 +59,7 @@ public class ClinicRoomService implements ManageClinicRoomsUseCase {
         if (roomRepository.existsByNameAndClinicId(name.trim(), clinicId, null)) {
             throw new IllegalArgumentException("Ya existe un consultorio o sillón con ese nombre en esta clínica.");
         }
+        requireRoomAvailable(clinicId);
 
         ClinicRoom room = ClinicRoom.builder()
                 .id(UUID.randomUUID())
@@ -66,6 +74,15 @@ public class ClinicRoomService implements ManageClinicRoomsUseCase {
                 .build();
 
         return roomRepository.save(room);
+    }
+
+    /** Bloquea solo altas nuevas: los consultorios que ya existen nunca se desactivan por el plan. */
+    private void requireRoomAvailable(UUID clinicId) {
+        Optional<PlanSnapshot> plan = planPort.findPlanOrEmpty(clinicId);
+        if (plan.isPresent() && plan.get().roomLimit() == null) {
+            return;
+        }
+        PlanLimitGuard.requireRoom(plan, roomRepository.findActiveByClinicId(clinicId).size());
     }
 
     @Override
@@ -106,6 +123,9 @@ public class ClinicRoomService implements ManageClinicRoomsUseCase {
                 "No tienes permiso para editar consultorios en esta clinica.");
         ClinicRoom room = roomRepository.findByIdAndClinicId(roomId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El consultorio especificado no existe."));
+        if (!room.isActive()) {
+            requireRoomAvailable(clinicId);
+        }
         room.activate();
         roomRepository.save(room);
     }

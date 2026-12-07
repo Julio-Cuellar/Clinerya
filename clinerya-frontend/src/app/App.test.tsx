@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UserProfile } from "@modules/auth/types";
-import { authApi, sessionStore } from "@shared/api/api";
+import { authApi, planApi, sessionStore } from "@shared/api/api";
 import App from "./App";
 
 vi.mock("@shared/api/api", async (importOriginal) => {
@@ -11,11 +11,13 @@ vi.mock("@shared/api/api", async (importOriginal) => {
   return {
     ...actual,
     authApi: { ...actual.authApi, me: vi.fn() },
+    planApi: { ...actual.planApi, clinicPlan: vi.fn(), manualAssignmentAvailable: vi.fn() },
     sessionStore: { ...actual.sessionStore, getUser: vi.fn(), getAccessToken: vi.fn(), setUser: vi.fn(), clear: vi.fn() }
   };
 });
 vi.mock("@app/AppShell", () => ({ AppShell: () => <div>Authenticated app shell</div> }));
 vi.mock("@modules/auth/screens/AuthScreen", () => ({ AuthScreen: ({ onAuthenticated, onVerifiedAndAuthenticated }: any) => <div>Login screen<button onClick={() => onAuthenticated(profile)}>Login as user</button><button onClick={() => onVerifiedAndAuthenticated(profile)}>Verify account</button></div> }));
+vi.mock("@modules/billing/screens/PlanChoiceScreen", () => ({ PlanChoiceScreen: () => <div>Plan choice</div> }));
 vi.mock("@modules/clinics/screens/ClinicSetupScreen", () => ({ ClinicSetupScreen: ({ onDone }: any) => <div>Clinic setup<button onClick={() => onDone(profile)}>Finish setup</button></div> }));
 vi.mock("@modules/auth/screens/ConfirmStaffScreen", () => ({ ConfirmStaffScreen: () => <div>Confirm staff route</div> }));
 vi.mock("@modules/auth/screens/PasswordResetScreen", () => ({ PasswordResetScreen: () => <div>Password reset route</div> }));
@@ -24,8 +26,14 @@ vi.mock("@modules/collaboration/screens/ShareViewScreen", () => ({ ShareViewScre
 
 const profile: UserProfile = {
   id: "u1", email: "ana@example.test", fullName: "Ana García", emailVerified: true,
-  themePreference: "SYSTEM", active: true, clinics: []
+  themePreference: "SYSTEM", active: true,
+  clinics: [{ id: "c1", name: "Clínica Norte", role: "CLINIC_ADMIN", permissions: [] }]
 };
+
+const activePlan = {
+  hasPlan: true, planCode: "PLUS", planName: "Plus", status: "ACTIVE", extraUsers: 0, extraStorageBytes: 0,
+  userLimit: 3, roomLimit: 1, storageLimitBytes: 1
+} as const;
 
 describe("App route and session orchestration", () => {
   beforeEach(() => {
@@ -34,14 +42,24 @@ describe("App route and session orchestration", () => {
     window.history.replaceState({}, "", "/");
     vi.mocked(sessionStore.getUser).mockReturnValue(null);
     vi.mocked(sessionStore.getAccessToken).mockReturnValue(null);
+    vi.mocked(planApi.clinicPlan).mockResolvedValue({ ...activePlan });
+    vi.mocked(planApi.manualAssignmentAvailable).mockRejectedValue(new Error("no disponible"));
   });
   afterEach(cleanup);
+
+  it("asks a verified owner without a plan to choose one before anything else", async () => {
+    vi.mocked(planApi.clinicPlan).mockResolvedValue({ ...activePlan, hasPlan: false, planCode: null, planName: null, status: null });
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Verify account" }));
+    expect(await screen.findByText("Plan choice")).toBeTruthy();
+    expect(screen.queryByText("Clinic setup")).toBeNull();
+  });
 
   it("authenticates, handles first-time clinic setup and persists appearance", async () => {
     render(<App />);
     expect(screen.getByText("Login screen")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Verify account" }));
-    expect(screen.getByText("Clinic setup")).toBeTruthy();
+    expect(await screen.findByText("Clinic setup")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Finish setup" }));
     expect(screen.getByText("Authenticated app shell")).toBeTruthy();
     await waitFor(() => expect(localStorage.getItem("medicloud.theme")).toBe("light"));

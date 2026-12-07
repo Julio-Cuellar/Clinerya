@@ -1,8 +1,12 @@
 package com.jclinical.app.dev;
 
+import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.infra.config.TransactionalPlanAssigner;
 import com.jclinical.clinics.domain.model.Clinic;
 import com.jclinical.clinics.domain.ports.in.ManageClinicUseCase;
 import com.jclinical.core.domain.ClinicSpecialty;
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.PlanStatus;
 import com.jclinical.inventory.domain.model.Material;
 import com.jclinical.inventory.domain.ports.in.ManageInventoryMovementUseCase;
 import com.jclinical.inventory.domain.ports.in.ManageMaterialUseCase;
@@ -50,6 +54,7 @@ class DevDataSeederTest {
     private final RegisterPatientUseCase patients = mock(RegisterPatientUseCase.class);
     private final ManageTreatmentCatalogUseCase catalog = mock(ManageTreatmentCatalogUseCase.class);
     private final ManageQuotationUseCase quotations = mock(ManageQuotationUseCase.class);
+    private final TransactionalPlanAssigner planAssigner = mock(TransactionalPlanAssigner.class);
     private final UUID userId = UUID.randomUUID();
     private final UUID clinicId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
@@ -60,7 +65,7 @@ class DevDataSeederTest {
 
     @BeforeEach
     void setUp() {
-        seeder = new DevDataSeeder(registerUser, verifyEmail, preRegistrations, users, clinics, materials, movements, patients, catalog, quotations);
+        seeder = new DevDataSeeder(registerUser, verifyEmail, preRegistrations, users, clinics, materials, movements, patients, catalog, quotations, planAssigner);
         ReflectionTestUtils.setField(seeder, "email", "demo@example.com");
         ReflectionTestUtils.setField(seeder, "password", "demo-password");
         ReflectionTestUtils.setField(seeder, "fullName", "Usuario Demo");
@@ -114,6 +119,8 @@ class DevDataSeederTest {
         verify(registerUser).registerUser(any(RegisterUserUseCase.RegisterUserCommand.class));
         verify(verifyEmail).verifyEmail("demo@example.com", "verify-token");
         verify(clinics).updateSpecialty(userId, clinicId, ClinicSpecialty.ODONTOLOGIA);
+        verify(planAssigner).assign(new AssignPlanCommand(
+                clinicId, ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0L, null, "Siembra de demostracion"));
         verify(materials, times(3)).createMaterial(eq(userId), eq(clinicId), any());
         verify(movements, times(4)).registerPurchaseEntry(eq(userId), eq(clinicId), any(), any());
         verify(movements).registerAdjustment(eq(userId), eq(clinicId), eq(lidocaineId), any());
@@ -139,6 +146,7 @@ class DevDataSeederTest {
         seeder.run(mock(ApplicationArguments.class));
 
         verify(clinics, never()).updateSpecialty(any(), any(), any());
+        verify(planAssigner, never()).assign(any());
         verify(materials, never()).createMaterial(any(), any(), any());
         verify(patients, never()).registerPatient(any());
     }

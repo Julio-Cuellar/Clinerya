@@ -46,11 +46,11 @@ public class IncomeStatementService implements GenerateAccountingReportsUseCase 
         this.permissionChecker = permissionChecker;
     }
 
-    private void requireViewReports(UUID clinicId, UUID actingUserId) {
+    private void requirePermission(UUID clinicId, UUID actingUserId, StaffPermission permission) {
         if (actingUserId == null) {
             throw new ClinicAccessDeniedException("Usuario no autenticado.");
         }
-        if (!permissionChecker.hasPermission(clinicId, actingUserId, StaffPermission.VIEW_FINANCIAL_REPORTS)) {
+        if (!permissionChecker.hasPermission(clinicId, actingUserId, permission)) {
             throw new ClinicAccessDeniedException("No tienes permiso para consultar los reportes financieros de esta clinica.");
         }
     }
@@ -62,7 +62,7 @@ public class IncomeStatementService implements GenerateAccountingReportsUseCase 
             LocalDate from,
             LocalDate to,
             boolean includeComparison) {
-        requireViewReports(clinicId, actingUserId);
+        requirePermission(clinicId, actingUserId, StaffPermission.VIEW_FINANCIAL_REPORTS);
         validatePeriod(clinicId, from, to);
 
         long periodDays = ChronoUnit.DAYS.between(from, to) + 1;
@@ -95,7 +95,7 @@ public class IncomeStatementService implements GenerateAccountingReportsUseCase 
 
     @Override
     public TrialBalanceReport generateTrialBalance(UUID actingUserId, UUID clinicId, LocalDate from, LocalDate to) {
-        requireViewReports(clinicId, actingUserId);
+        requirePermission(clinicId, actingUserId, StaffPermission.VIEW_ADVANCED_REPORTS);
         validatePeriod(clinicId, from, to);
 
         Map<String, TrialAccount> accounts = new LinkedHashMap<>();
@@ -134,7 +134,7 @@ public class IncomeStatementService implements GenerateAccountingReportsUseCase 
 
     @Override
     public WasteReport generateWasteReport(UUID actingUserId, UUID clinicId, LocalDate from, LocalDate to) {
-        requireViewReports(clinicId, actingUserId);
+        requirePermission(clinicId, actingUserId, StaffPermission.VIEW_ADVANCED_REPORTS);
         validatePeriod(clinicId, from, to);
 
         List<WasteReport.Line> lines = new ArrayList<>();

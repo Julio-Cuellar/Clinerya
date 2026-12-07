@@ -8,9 +8,14 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import com.jclinical.core.plan.ClinicPlanEntitlementPort;
+import com.jclinical.core.plan.PlanLimitGuard;
+import com.jclinical.core.plan.PlanSnapshot;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -20,10 +25,12 @@ public class AttachmentService {
     private static final long MAX_SIZE_BYTES = 10L * 1024 * 1024;
 
     private final SpringDataAttachmentRepository repository;
+    private final ClinicPlanEntitlementPort planPort;
 
     @Value("${app.file-upload.directory:uploads}")
     private String uploadDirectory;
 
+    @Transactional
     public AttachmentEntity store(UUID clinicId, UUID patientId, String elementId, MultipartFile file) {
         if (file.isEmpty()) {
             throw new IllegalArgumentException("El archivo está vacío.");
@@ -44,6 +51,8 @@ public class AttachmentService {
         if (contentType == null) {
             throw new IllegalArgumentException("Tipo de archivo no permitido. Solo se aceptan PDF, JPG y PNG.");
         }
+
+        requireStorageAvailable(clinicId, file.getSize());
 
         UUID id = UUID.randomUUID();
         String extension = extensionFor(contentType);
@@ -70,6 +79,23 @@ public class AttachmentService {
                 .build();
 
         return repository.save(entity);
+    }
+
+    /**
+     * Clave del bloqueo asesor de almacenamiento de una clinica.
+     */
+    static long storageLockKey(UUID clinicId) {
+        return clinicId.getMostSignificantBits() ^ clinicId.getLeastSignificantBits();
+    }
+
+    private void requireStorageAvailable(UUID clinicId, long incomingBytes) {
+        Optional<PlanSnapshot> plan = planPort.findPlanOrEmpty(clinicId);
+        if (!PlanLimitGuard.hasStorageCap(plan)) {
+            return;
+        }
+        // El bloqueo dura hasta el commit de store(): quien mide el uso despues ya ve este archivo.
+        repository.lockClinicStorage(storageLockKey(clinicId));
+        PlanLimitGuard.requireStorage(plan, repository.sumSizeBytesByClinicId(clinicId), incomingBytes);
     }
 
     public List<AttachmentEntity> listByPatientAndElement(UUID patientId, String elementId) {

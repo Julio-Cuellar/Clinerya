@@ -31,16 +31,32 @@ public interface ManageClinicStaffUseCase {
 
     void removeStaff(UUID clinicId, UUID staffId);
 
+    /**
+     * Verifica que el plan permita un colaborador mas (el propietario no cuenta).
+     *
+     * @throws com.jclinical.core.plan.PlanLimitExceededException si el cupo esta lleno
+     */
+    void requireSeatAvailable(UUID clinicId);
+
     record PermissionChange(
             StaffPermission permission,
             StaffPermissionOverrideState state
     ) {}
 
+    /**
+     * @param enabled permiso efectivo: el plan lo incluye y el rol o un override lo concede
+     * @param includedInPlan si el plan de la clinica incluye la funcion
+     */
     record PermissionItem(
             StaffPermission permission,
             StaffPermissionOverrideState overrideState,
-            boolean enabled
-    ) {}
+            boolean enabled,
+            boolean includedInPlan
+    ) {
+        public PermissionItem(StaffPermission permission, StaffPermissionOverrideState overrideState, boolean enabled) {
+            this(permission, overrideState, enabled, true);
+        }
+    }
 
     record PermissionSummary(
             UUID staffId,

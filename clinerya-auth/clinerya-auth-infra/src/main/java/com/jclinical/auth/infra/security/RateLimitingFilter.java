@@ -32,23 +32,25 @@ public class RateLimitingFilter extends OncePerRequestFilter {
 
     private static final long FIFTEEN_MINUTES = 15 * 60_000L;
 
-    private static final Map<String, Limit> LIMITS_BY_PATH = Map.of(
-            "/api/v1/auth/login", new Limit(10, 60_000L),
-            "/api/v1/users/password-reset/request", new Limit(5, FIFTEEN_MINUTES),
-            "/api/v1/users/password-reset/confirm", new Limit(10, FIFTEEN_MINUTES),
+    private static final Map<String, Limit> LIMITS_BY_PATH = Map.ofEntries(
+            Map.entry("/api/v1/auth/login", new Limit(10, 60_000L)),
+            Map.entry("/api/v1/users/password-reset/request", new Limit(5, FIFTEEN_MINUTES)),
+            Map.entry("/api/v1/users/password-reset/confirm", new Limit(10, FIFTEEN_MINUTES)),
             // Alta masiva de cuentas y bombardeo de correo desde una sola IP.
-            "/api/v1/users/register", new Limit(5, FIFTEEN_MINUTES),
-            "/api/v1/users/resend-verification", new Limit(5, FIFTEEN_MINUTES),
+            Map.entry("/api/v1/users/register", new Limit(5, FIFTEEN_MINUTES)),
+            Map.entry("/api/v1/users/resend-verification", new Limit(5, FIFTEEN_MINUTES)),
             // El código de verificación es de 6 caracteres y se busca sin acoplarse al correo.
-            "/api/v1/users/verify-email", new Limit(10, FIFTEEN_MINUTES),
+            Map.entry("/api/v1/users/verify-email", new Limit(10, FIFTEEN_MINUTES)),
             // Enumeración del token de invitación (12 caracteres).
-            "/api/v1/users/register-staff", new Limit(10, FIFTEEN_MINUTES),
+            Map.entry("/api/v1/users/register-staff", new Limit(10, FIFTEEN_MINUTES)),
             // Endpoint público que devuelve expediente completo a quien tenga el token.
-            "/api/v1/public/shared-history", new Limit(30, FIFTEEN_MINUTES),
+            Map.entry("/api/v1/public/shared-history", new Limit(30, FIFTEEN_MINUTES)),
             // Envía un correo por solicitud: límite estricto para no habilitar bombardeo.
-            "/api/v1/public/shared-history/verify/request", new Limit(5, FIFTEEN_MINUTES),
+            Map.entry("/api/v1/public/shared-history/verify/request", new Limit(5, FIFTEEN_MINUTES)),
             // Código de 6 caracteres; el propio dominio bloquea el enlace tras varios intentos.
-            "/api/v1/public/shared-history/verify/confirm", new Limit(20, FIFTEEN_MINUTES)
+            Map.entry("/api/v1/public/shared-history/verify/confirm", new Limit(20, FIFTEEN_MINUTES)),
+            // Catalogo publico de planes: barato, pero sin sesion; evita raspado masivo.
+            Map.entry("/api/v1/public/plans", new Limit(60, 60_000L))
     );
 
     // Descarga de estudios por enlace compartido: la ruta lleva el id del adjunto,

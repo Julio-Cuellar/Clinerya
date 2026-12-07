@@ -5,6 +5,7 @@ import com.jclinical.staff.domain.model.ClinicStaffInvitation;
 import com.jclinical.staff.domain.model.DoctorCredentialStatus;
 import com.jclinical.staff.domain.model.DoctorProfile;
 import com.jclinical.staff.domain.model.StaffRole;
+import com.jclinical.staff.domain.ports.in.ManageClinicStaffUseCase;
 import com.jclinical.staff.domain.ports.in.ManageStaffOnboardingUseCase;
 import com.jclinical.staff.domain.ports.out.ClinicStaffInvitationRepositoryPort;
 import com.jclinical.staff.domain.ports.out.ClinicStaffRepositoryPort;
@@ -50,6 +51,7 @@ public class UserController {
     private final PasswordHasherPort passwordHasher;
     private final PasswordResetService passwordResetService;
     private final ManageStaffOnboardingUseCase staffOnboardingUseCase;
+    private final ManageClinicStaffUseCase clinicStaffUseCase;
 
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(@RequestBody RegisterUserRequest request) {
@@ -121,6 +123,9 @@ public class UserController {
         if (userRepository.existsByEmail(invitation.getEmail())) {
             throw new IllegalArgumentException("El correo de la invitación ya se encuentra registrado.");
         }
+
+        // 2b. El plan debe tener cupo: este flujo crea personal sin pasar por addStaff.
+        clinicStaffUseCase.requireSeatAvailable(invitation.getClinicId());
 
         // 3. Crear el usuario
         String hashedPassword = passwordHasher.hash(request.password());

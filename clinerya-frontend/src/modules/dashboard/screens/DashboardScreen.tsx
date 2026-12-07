@@ -1,3 +1,4 @@
+import { canWriteModule } from "@shared/utils/permissions";
 import {
   IconAlertTriangle,
   IconArrowRight,
@@ -86,6 +87,7 @@ export function DashboardScreen({
   patientsLoading,
   pendingCajaCount,
   allowedModules,
+  userPermissions,
   onNavigateModule,
   onCreatePatient,
   onEditClinic,
@@ -98,6 +100,7 @@ export function DashboardScreen({
   patientsLoading: boolean;
   pendingCajaCount: number;
   allowedModules: Set<ModuleKey>;
+  userPermissions?: string[];
   onNavigateModule: (moduleKey: ModuleKey) => void;
   onCreatePatient: () => void;
   onEditClinic: () => void;
@@ -344,12 +347,12 @@ export function DashboardScreen({
           >
             <IconRefresh className={dashboardLoading ? "is-spinning" : ""} size={18} />
           </button>
-          {allowedModules.has("agenda") && (
+          {allowedModules.has("agenda") && canWriteModule(userPermissions, "agenda") && (
             <button className="btn primary" type="button" onClick={() => onNavigateModule("agenda")}>
               <IconCalendar size={18} /> Nueva cita
             </button>
           )}
-          {allowedModules.has("pacientes") && (
+          {allowedModules.has("pacientes") && canWriteModule(userPermissions, "pacientes") && (
             <button className="btn secondary" type="button" onClick={onCreatePatient}>
               <IconUserPlus size={18} /> Nuevo paciente
             </button>
@@ -451,7 +454,7 @@ export function DashboardScreen({
                 <IconCalendar size={30} aria-hidden="true" />
                 <strong>No hay citas agendadas para hoy</strong>
                 <p>La jornada está libre por ahora.</p>
-                {allowedModules.has("agenda") && (
+                {allowedModules.has("agenda") && canWriteModule(userPermissions, "agenda") && (
                   <button className="btn primary" type="button" onClick={() => onNavigateModule("agenda")}>
                     <IconPlus size={16} /> Programar cita
                   </button>

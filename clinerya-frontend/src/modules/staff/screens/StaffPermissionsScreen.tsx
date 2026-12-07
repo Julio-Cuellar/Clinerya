@@ -80,7 +80,8 @@ const permissionCatalog: PermissionDefinition[] = [
   { permission: "MANAGE_ACCOUNTING", label: "Gestionar contabilidad", description: "Administrar configuracion y operaciones contables.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "VIEW_JOURNAL_ENTRIES", label: "Consultar libro diario", description: "Ver asientos y movimientos del libro diario.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "CREATE_JOURNAL_ENTRIES", label: "Crear asientos", description: "Registrar asientos contables manuales.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
-  { permission: "VIEW_FINANCIAL_REPORTS", label: "Consultar reportes financieros", description: "Ver estado de resultados y reportes financieros.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
+  { permission: "VIEW_FINANCIAL_REPORTS", label: "Consultar estado de resultados", description: "Ver el estado de resultados.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
+  { permission: "VIEW_ADVANCED_REPORTS", label: "Consultar reportes avanzados", description: "Ver balanza de comprobacion y reporte de mermas.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
   { permission: "MANAGE_BANK_ACCOUNTS", label: "Gestionar cuentas bancarias", description: "Administrar cuentas bancarias y conciliaciones.", module: "Contabilidad", moduleDescription: "Movimientos, cuentas, bancos, reportes y rentabilidad." },
 
   { permission: "MANAGE_STAFF", label: "Gestionar personal", description: "Administrar altas, roles y estado del personal.", module: "Personal", moduleDescription: "Directorio, permisos, asistencia, actividad y nomina." },
@@ -196,6 +197,8 @@ export function StaffPermissionsScreen({
   const renderPermissionRow = (definition: PermissionDefinition) => {
     const item = summaryByPermission.get(definition.permission);
     if (!item) return null;
+    // El plan de la clinica es el techo: lo que no incluye no se puede conceder.
+    const lockedByPlan = item.includedInPlan === false;
     return (
       <div className="staff-permission-detail-row" key={definition.permission}>
         <div>
@@ -204,14 +207,16 @@ export function StaffPermissionsScreen({
           <small>{definition.permission}</small>
         </div>
         <div className="staff-permission-control">
-          {item.enabled ? (
+          {lockedByPlan ? (
+            <span className="badge warning">No incluido en tu plan</span>
+          ) : item.enabled ? (
             <span className="badge success"><IconCheck size={13} aria-hidden="true" /> Activo</span>
           ) : (
             <span className="badge neutral">Disponible</span>
           )}
           <select
             value={item.overrideState}
-            disabled={loading || saving || Boolean(isSuperAdmin)}
+            disabled={loading || saving || Boolean(isSuperAdmin) || lockedByPlan}
             aria-label={`Estado de ${definition.label}`}
             onChange={(event) => updatePermissionState(definition.permission, event.target.value as StaffPermissionOverrideState)}
           >

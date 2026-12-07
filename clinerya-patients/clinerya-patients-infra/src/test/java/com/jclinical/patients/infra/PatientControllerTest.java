@@ -44,6 +44,7 @@ class PatientControllerTest {
     @Mock UpdatePatientUseCase updatePatient;
     @Mock DeletePatientUseCase deletePatient;
     @Mock CurrentUserResolver currentUser;
+    @Mock com.jclinical.core.plan.ClinicPlanEntitlementPort planPort;
     @Mock ClinicMembershipPort membership;
     @InjectMocks PatientController controller;
 

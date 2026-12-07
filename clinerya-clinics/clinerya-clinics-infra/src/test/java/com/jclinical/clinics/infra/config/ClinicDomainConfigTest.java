@@ -43,7 +43,8 @@ class ClinicDomainConfigTest {
 
         assertNotNull(onboard);
         assertSame(manage, config.getClinicSettingsUseCase(manage));
-        assertNotNull(config.manageClinicRoomsUseCase(roomRepo, assignments, staffRepo, permission));
+        assertNotNull(config.manageClinicRoomsUseCase(roomRepo, assignments, staffRepo, permission,
+                org.mockito.Mockito.mock(com.jclinical.core.plan.ClinicPlanEntitlementPort.class)));
     }
 
     @Test

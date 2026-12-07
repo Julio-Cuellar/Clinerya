@@ -3,6 +3,13 @@ package com.jclinical.staff.domain.service;
 import com.jclinical.staff.domain.model.ClinicStaff;
 import com.jclinical.staff.domain.model.ClinicStaffInvitation;
 import com.jclinical.staff.domain.model.DoctorProfile;
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.ClinicPlanEntitlementPort;
+import com.jclinical.core.plan.PlanFeatureNotIncludedException;
+import com.jclinical.core.plan.PlanLimitExceededException;
+import com.jclinical.core.plan.PlanLimitType;
+import com.jclinical.core.plan.PlanSnapshot;
+import com.jclinical.core.plan.PlanStatus;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.staff.domain.model.StaffPermissionOverride;
 import com.jclinical.staff.domain.model.StaffPermissionOverrideState;
@@ -40,6 +47,10 @@ class ClinicStaffServiceTest {
     private final InMemoryInvitationRepository invitationRepository = new InMemoryInvitationRepository();
     private final InMemoryPermissionOverrideRepository permissionRepository = new InMemoryPermissionOverrideRepository();
     private final StaffInvitationNotifierPort invitationNotifier = (email, role, token, expiresAt) -> { };
+    private final java.util.Map<UUID, PlanSnapshot> plans = new java.util.HashMap<>();
+    private boolean planPortFails;
+    private final java.util.Map<UUID, UUID> owners = new java.util.HashMap<>();
+    private boolean defaultToMax = true;
     private ClinicStaffService service;
 
     @BeforeEach
@@ -50,7 +61,22 @@ class ClinicStaffServiceTest {
                 userDirectory,
                 invitationRepository,
                 permissionRepository,
-                invitationNotifier);
+                invitationNotifier,
+                this::findPlan,
+                clinicId -> Optional.ofNullable(owners.get(clinicId)));
+    }
+
+    private Optional<PlanSnapshot> findPlan(UUID clinicId) {
+        if (planPortFails) {
+            throw new IllegalStateException("puerto de planes caido");
+        }
+        PlanSnapshot explicit = plans.get(clinicId);
+        if (explicit != null) {
+            return Optional.of(explicit);
+        }
+        return defaultToMax
+                ? Optional.of(new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0L))
+                : Optional.empty();
     }
 
     @Test
@@ -167,6 +193,283 @@ class ClinicStaffServiceTest {
     }
 
     @Test
+    void accountantKeepsFinancialReportsAndGainsAdvancedReports() {
+        UUID clinicId = UUID.randomUUID();
+        StaffSummary accountant = service.addStaff(
+                clinicId,
+                emailFor(userDirectory.addUser("contador@clinerya.com", "Contador")),
+                StaffRole.ACCOUNTANT);
+
+        PermissionSummary defaults = service.getPermissions(clinicId, accountant.staffId());
+
+        assertTrue(enabled(defaults, StaffPermission.VIEW_FINANCIAL_REPORTS));
+        assertTrue(enabled(defaults, StaffPermission.VIEW_ADVANCED_REPORTS));
+    }
+
+    @Test
+    void anOverrideGrantedOutsideThePlanDoesNotEnableTheFeature() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary receptionist = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("plus@clinerya.com", "Plus")), StaffRole.RECEPTIONIST);
+        permissionRepository.save(StaffPermissionOverride.builder()
+                .id(UUID.randomUUID()).clinicId(clinicId).staffId(receptionist.staffId())
+                .permission(StaffPermission.MANAGE_PAYROLL).state(StaffPermissionOverrideState.GRANTED).build());
+
+        PermissionSummary summary = service.getPermissions(clinicId, receptionist.staffId());
+
+        assertFalse(enabled(summary, StaffPermission.MANAGE_PAYROLL));
+        assertFalse(includedInPlan(summary, StaffPermission.MANAGE_PAYROLL));
+        assertTrue(enabled(summary, StaffPermission.VIEW_AGENDA));
+        assertTrue(includedInPlan(summary, StaffPermission.VIEW_AGENDA));
+    }
+
+    @Test
+    void roleDefaultsAreCappedByThePlan() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary accountant = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("conta-plus@clinerya.com", "Conta")), StaffRole.ACCOUNTANT);
+
+        PermissionSummary summary = service.getPermissions(clinicId, accountant.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.VIEW_JOURNAL_ENTRIES));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_ACCOUNTING));
+        assertFalse(enabled(summary, StaffPermission.VIEW_ADVANCED_REPORTS));
+        assertFalse(enabled(summary, StaffPermission.VIEW_PAYROLL));
+    }
+
+    @Test
+    void theSamePermissionBecomesAvailableWhenThePlanIncludesIt() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PRO, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary accountant = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("conta-pro@clinerya.com", "Conta")), StaffRole.ACCOUNTANT);
+
+        PermissionSummary summary = service.getPermissions(clinicId, accountant.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.MANAGE_ACCOUNTING));
+        assertFalse(enabled(summary, StaffPermission.VIEW_ADVANCED_REPORTS));
+    }
+
+    @Test
+    void adminKeepsRoleAuthorityButIsCappedByThePlan() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-plus@clinerya.com", "Admin")), StaffRole.ADMIN);
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.MANAGE_STAFF));
+        assertTrue(enabled(summary, StaffPermission.VIEW_AGENDA));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_PAYROLL));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_INTEGRATIONS));
+    }
+
+    @Test
+    void aLapsedPlanTurnsOffWritesButKeepsViewsAndPatientExportEvenForAdmin() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.LAPSED, 0, 0L));
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-vencido@clinerya.com", "Admin")), StaffRole.ADMIN);
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.VIEW_PATIENTS));
+        assertTrue(enabled(summary, StaffPermission.VIEW_MEDICAL_RECORDS));
+        assertTrue(enabled(summary, StaffPermission.EXPORT_PATIENTS));
+        assertFalse(enabled(summary, StaffPermission.CREATE_PATIENTS));
+        assertFalse(enabled(summary, StaffPermission.CREATE_APPOINTMENTS));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_CASH));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_STAFF));
+        // El plan sigue incluyendo la funcion: solo esta apagada por el vencimiento, y la pantalla puede decirlo.
+        assertTrue(summary.permissions().stream()
+                .filter(item -> item.permission() == StaffPermission.CREATE_PATIENTS)
+                .allMatch(item -> item.includedInPlan()));
+    }
+
+    @Test
+    void theGracePeriodStillAllowsEverythingThePlanIncludes() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.GRACE, 0, 0L));
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-gracia@clinerya.com", "Admin")), StaffRole.ADMIN);
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.CREATE_PATIENTS));
+        assertTrue(enabled(summary, StaffPermission.MANAGE_CASH));
+    }
+
+    @Test
+    void aClinicWithoutPlanHasNoEffectivePermissionsNotEvenForAdmin() {
+        UUID clinicId = UUID.randomUUID();
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-sin@clinerya.com", "Admin")), StaffRole.ADMIN);
+        defaultToMax = false;
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(summary.permissions().stream().noneMatch(item -> item.enabled()));
+        assertTrue(summary.permissions().stream().noneMatch(item -> item.includedInPlan()));
+    }
+
+    @Test
+    void failsClosedWhenThePlanPortThrows() {
+        UUID clinicId = UUID.randomUUID();
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-caido@clinerya.com", "Admin")), StaffRole.ADMIN);
+        planPortFails = true;
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(summary.permissions().stream().noneMatch(item -> item.enabled()));
+    }
+
+    @Test
+    void grantingAPermissionOutsideThePlanIsRejectedWithTheRequiredPlan() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary receptionist = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("grant@clinerya.com", "Grant")), StaffRole.RECEPTIONIST);
+
+        PlanFeatureNotIncludedException ex = assertThrows(PlanFeatureNotIncludedException.class,
+                () -> service.updatePermissions(clinicId, receptionist.staffId(), List.of(
+                        new PermissionChange(StaffPermission.MANAGE_ACCOUNTING, StaffPermissionOverrideState.GRANTED))));
+
+        assertEquals(StaffPermission.MANAGE_ACCOUNTING, ex.permission());
+        assertEquals(ClinicPlanCode.PRO, ex.requiredPlan());
+        assertTrue(permissionRepository.overrides.isEmpty());
+    }
+
+    @Test
+    void revokingOrInheritingAPermissionOutsideThePlanIsStillAllowed() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary receptionist = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("revoke@clinerya.com", "Revoke")), StaffRole.RECEPTIONIST);
+
+        service.updatePermissions(clinicId, receptionist.staffId(), List.of(
+                new PermissionChange(StaffPermission.MANAGE_ACCOUNTING, StaffPermissionOverrideState.REVOKED),
+                new PermissionChange(StaffPermission.MANAGE_PAYROLL, StaffPermissionOverrideState.INHERIT)));
+
+        assertEquals(1, permissionRepository.overrides.size());
+    }
+
+    @Test
+    void grantingWithoutAnyPlanIsRejected() {
+        UUID clinicId = UUID.randomUUID();
+        StaffSummary receptionist = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("sinplan@clinerya.com", "SinPlan")), StaffRole.RECEPTIONIST);
+        defaultToMax = false;
+
+        assertThrows(PlanFeatureNotIncludedException.class,
+                () -> service.updatePermissions(clinicId, receptionist.staffId(), List.of(
+                        new PermissionChange(StaffPermission.VIEW_AGENDA, StaffPermissionOverrideState.GRANTED))));
+    }
+
+    @Test
+    void userLimitCountsCollaboratorsButNotTheOwner() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        seedOwner(clinicId);
+
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("u1@clinerya.com", "U1")), StaffRole.RECEPTIONIST);
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("u2@clinerya.com", "U2")), StaffRole.ASSISTANT);
+
+        PlanLimitExceededException ex = assertThrows(PlanLimitExceededException.class, () -> service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("u3@clinerya.com", "U3")), StaffRole.ASSISTANT));
+        assertEquals(PlanLimitType.USERS, ex.limitType());
+        assertEquals(2, ex.limit());
+        assertEquals(2, ex.current());
+    }
+
+    @Test
+    void extraUsersRaiseTheLimit() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 1, 0L));
+        seedOwner(clinicId);
+
+        for (int i = 1; i <= 3; i++) {
+            service.addStaff(clinicId, emailFor(userDirectory.addUser("x" + i + "@clinerya.com", "X" + i)), StaffRole.ASSISTANT);
+        }
+
+        assertThrows(PlanLimitExceededException.class, () -> service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("x4@clinerya.com", "X4")), StaffRole.ASSISTANT));
+    }
+
+    @Test
+    void reactivatingAnInactiveMemberAlsoNeedsASeat() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        seedOwner(clinicId);
+        StaffSummary first = service.addStaff(clinicId, emailFor(userDirectory.addUser("r1@clinerya.com", "R1")), StaffRole.ASSISTANT);
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("r2@clinerya.com", "R2")), StaffRole.ASSISTANT);
+        service.removeStaff(clinicId, first.staffId());
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("r3@clinerya.com", "R3")), StaffRole.ASSISTANT);
+
+        assertThrows(PlanLimitExceededException.class,
+                () -> service.addStaff(clinicId, "r1@clinerya.com", StaffRole.ASSISTANT));
+    }
+
+    @Test
+    void exceedingTheLimitNeverDeactivatesExistingStaff() {
+        UUID clinicId = UUID.randomUUID();
+        seedOwner(clinicId);
+        for (int i = 1; i <= 4; i++) {
+            service.addStaff(clinicId, emailFor(userDirectory.addUser("m" + i + "@clinerya.com", "M" + i)), StaffRole.ASSISTANT);
+        }
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+
+        assertEquals(5, service.listStaffByClinic(clinicId, null).size());
+        assertThrows(PlanLimitExceededException.class, () -> service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("m5@clinerya.com", "M5")), StaffRole.ASSISTANT));
+        assertEquals(5, service.listStaffByClinic(clinicId, null).size());
+    }
+
+    @Test
+    void requireSeatAvailableBlocksInvitationRedemptionAtTheLimit() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        seedOwner(clinicId);
+        service.requireSeatAvailable(clinicId);
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("i1@clinerya.com", "I1")), StaffRole.ASSISTANT);
+        service.addStaff(clinicId, emailFor(userDirectory.addUser("i2@clinerya.com", "I2")), StaffRole.ASSISTANT);
+
+        assertThrows(PlanLimitExceededException.class, () -> service.requireSeatAvailable(clinicId));
+    }
+
+    @Test
+    void pendingInvitationsDoNotConsumeSeats() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));
+        seedOwner(clinicId);
+        service.inviteStaff(clinicId, "pend1@clinerya.com", StaffRole.ASSISTANT);
+        service.inviteStaff(clinicId, "pend2@clinerya.com", StaffRole.ASSISTANT);
+        service.inviteStaff(clinicId, "pend3@clinerya.com", StaffRole.ASSISTANT);
+
+        service.requireSeatAvailable(clinicId);
+    }
+
+    @Test
+    void aClinicWithoutPlanCannotAddStaff() {
+        defaultToMax = false;
+        UUID clinicId = UUID.randomUUID();
+        seedOwner(clinicId);
+
+        assertThrows(PlanLimitExceededException.class, () -> service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("np@clinerya.com", "NP")), StaffRole.ASSISTANT));
+    }
+
+    private void seedOwner(UUID clinicId) {
+        UUID ownerUserId = userDirectory.addUser("owner-" + clinicId + "@clinerya.com", "Propietario");
+        owners.put(clinicId, ownerUserId);
+        staffRepository.save(ClinicStaff.builder().id(UUID.randomUUID()).clinicId(clinicId).userId(ownerUserId)
+                .role(StaffRole.CLINIC_ADMIN).active(true).build());
+    }
+
+    @Test
     void adminPermissionsAreAlwaysEnabledAndCannotBeOverridden() {
         UUID clinicId = UUID.randomUUID();
         ClinicStaff admin = staff(clinicId, userDirectory.addUser("root@clinerya.com", "Root"), StaffRole.ADMIN);
@@ -177,6 +480,14 @@ class ClinicStaffServiceTest {
         assertTrue(summary.permissions().stream().allMatch(item -> item.enabled()));
         assertThrows(IllegalStateException.class, () -> service.updatePermissions(clinicId, admin.getId(), List.of(
                 new PermissionChange(StaffPermission.VIEW_AGENDA, StaffPermissionOverrideState.REVOKED))));
+    }
+
+    private static boolean includedInPlan(PermissionSummary summary, StaffPermission permission) {
+        return summary.permissions().stream()
+                .filter(item -> item.permission() == permission)
+                .findFirst()
+                .orElseThrow()
+                .includedInPlan();
     }
 
     private static boolean enabled(PermissionSummary summary, StaffPermission permission) {

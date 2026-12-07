@@ -8,15 +8,17 @@ import {
   IconX,
   IconSun,
   IconMoon,
-  IconDatabase
+  IconDatabase,
+  IconReceipt
 } from "@tabler/icons-react";
 import { getFriendlyError, integrationsApi, staffApi, authApi, systemConfigsApi } from "@shared/api/api";
+import { PlanSettingsPanel } from "@modules/billing/screens/PlanSettingsPanel";
 import { ClinicConfigurationPanel } from "@modules/clinics/components/ClinicConfigurationPanel";
 import type { ClinicResponse } from "@modules/clinics/types";
 import type { UserProfile } from "@modules/auth/types";
 import type { Theme } from "@modules/settings/themeTypes";
 
-type TabId = "profile" | "clinic" | "security" | "appearance" | "system";
+type TabId = "profile" | "clinic" | "plan" | "security" | "appearance" | "system";
 
 interface PaletteOption {
   id: string;
@@ -295,6 +297,14 @@ export function SettingsScreen({
               Clínica e Integraciones
             </button>
             <button
+              className={`settings-tab-btn ${activeTab === "plan" ? "active" : ""}`}
+              type="button"
+              onClick={() => setActiveTab("plan")}
+            >
+              <IconReceipt size={18} aria-hidden="true" />
+              Plan y facturación
+            </button>
+            <button
               className={`settings-tab-btn ${activeTab === "security" ? "active" : ""}`}
               type="button"
               onClick={() => setActiveTab("security")}
@@ -348,6 +358,18 @@ export function SettingsScreen({
                     <span style={{ color: "var(--color-success)" }}>{user.active ? "Activo" : "Inactivo"}</span>
                   </div>
                 </div>
+              </div>
+            )}
+
+            {activeTab === "plan" && (
+              <div className="settings-section">
+                <div>
+                  <h3>Plan y facturación</h3>
+                  <p className="description" style={{ fontSize: "12px", color: "var(--color-text-3)", marginTop: "4px" }}>
+                    Plan vigente de la clínica y consumo frente a sus límites.
+                  </p>
+                </div>
+                <PlanSettingsPanel clinicId={clinicId} />
               </div>
             )}
 

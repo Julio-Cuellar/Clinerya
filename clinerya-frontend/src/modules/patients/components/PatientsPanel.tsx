@@ -15,6 +15,7 @@ export function PatientsPanel({
   patients,
   loading,
   hasClinic,
+  canManage = true,
   onPatientUpdated,
   onPatientDeleted
 }: {
@@ -22,6 +23,7 @@ export function PatientsPanel({
   patients: PatientResponse[];
   loading: boolean;
   hasClinic: boolean;
+  canManage?: boolean;
   onPatientUpdated: (patient: PatientResponse) => void;
   onPatientDeleted: (patientId: string) => void;
 }) {
@@ -161,24 +163,28 @@ export function PatientsPanel({
                             Historia clínica
                           </button>
                         )}
-                        <button
-                          className="btn ghost"
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setEditing(patient);
-                          }}
-                        >
-                          Editar
-                        </button>
-                        <button
-                          className="btn destructive"
-                          type="button"
-                          disabled={deletingId === patient.id}
-                          onClick={(event) => handleDelete(event, patient)}
-                        >
-                          {deletingId === patient.id ? "Eliminando" : "Eliminar"}
-                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              className="btn ghost"
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setEditing(patient);
+                              }}
+                            >
+                              Editar
+                            </button>
+                            <button
+                              className="btn destructive"
+                              type="button"
+                              disabled={deletingId === patient.id}
+                              onClick={(event) => handleDelete(event, patient)}
+                            >
+                              {deletingId === patient.id ? "Eliminando" : "Eliminar"}
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   );

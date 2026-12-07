@@ -136,6 +136,41 @@ class UserSupportingAdaptersTest {
     }
 
     @Test
+    void globalExceptionHandlerReportsAnExceededLimitAsConflictWithUsageAndCap() {
+        var response = new GlobalExceptionHandler().handlePlanLimitExceeded(
+                new com.jclinical.core.plan.PlanLimitExceededException(
+                        com.jclinical.core.plan.PlanLimitType.STORAGE, 100, 90));
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_LIMIT_EXCEEDED", response.getBody().get("code"));
+        assertEquals("STORAGE", response.getBody().get("limitType"));
+        assertEquals(100L, response.getBody().get("limit"));
+        assertEquals(90L, response.getBody().get("current"));
+    }
+
+    @Test
+    void globalExceptionHandlerReportsALapsedPlanAsAReadOnlyConflict() {
+        var response = new GlobalExceptionHandler().handlePlanReadOnly(new com.jclinical.core.plan.PlanReadOnlyException());
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_LAPSED_READ_ONLY", response.getBody().get("code"));
+        assertTrue(response.getBody().get("message").toString().contains("solo lectura"));
+    }
+
+    @Test
+    void globalExceptionHandlerReportsAFeatureOutsideThePlanAsConflictWithTheRequiredPlan() {
+        var response = new GlobalExceptionHandler().handlePlanFeatureNotIncluded(
+                new com.jclinical.core.plan.PlanFeatureNotIncludedException(
+                        StaffPermission.MANAGE_ACCOUNTING, com.jclinical.core.plan.ClinicPlanCode.PRO));
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_FEATURE_NOT_INCLUDED", response.getBody().get("code"));
+        assertEquals("PRO", response.getBody().get("requiredPlan"));
+        assertEquals("MANAGE_ACCOUNTING", response.getBody().get("permission"));
+        assertTrue(response.getBody().get("message").toString().contains("Pro"));
+    }
+
+    @Test
     void globalExceptionHandlerMapsExpectedStatusAndDoesNotLeakUnexpectedErrors() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         var clinicDenied = handler.handleClinicAccessDeniedException(new ClinicAccessDeniedException("sin clínica"));

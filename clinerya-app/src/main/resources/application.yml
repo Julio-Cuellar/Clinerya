@@ -55,6 +55,14 @@ jwt:
   refresh-expiration: ${JWT_REFRESH_EXPIRATION_MS:604800000}
 
 app:
+  billing:
+    # Asignacion manual de plan (solo administrador de plataforma) mientras no exista Stripe.
+    manual-assignment-enabled: ${APP_BILLING_MANUAL_ASSIGNMENT_ENABLED:false}
+    # Stripe: apagado por defecto. Las claves salen solo de variables de entorno.
+    stripe:
+      enabled: ${APP_BILLING_STRIPE_ENABLED:false}
+      secret-key: ${STRIPE_SECRET_KEY:}
+      webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
   frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
   email:
     from: ${APP_EMAIL_FROM:no-reply@clinerya.local}

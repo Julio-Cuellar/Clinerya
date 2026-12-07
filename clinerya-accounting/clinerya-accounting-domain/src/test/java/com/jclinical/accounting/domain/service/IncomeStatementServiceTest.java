@@ -7,6 +7,7 @@ import com.jclinical.accounting.domain.model.JournalQueryResult;
 import com.jclinical.accounting.domain.model.TrialBalanceReport;
 import com.jclinical.accounting.domain.model.WasteReport;
 import com.jclinical.accounting.domain.ports.out.JournalEntryRepositoryPort;
+import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import org.junit.jupiter.api.Test;
 
@@ -160,6 +161,26 @@ class IncomeStatementServiceTest {
                 ACTING_USER, clinicId, LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07")));
         assertThrows(RuntimeException.class, () -> service.generateIncomeStatement(
                 null, clinicId, LocalDate.parse("2026-07-01"), LocalDate.parse("2026-07-07"), false));
+    }
+
+    @Test
+    void incomeStatementNeedsFinancialReportsWhileTrialBalanceAndWasteNeedAdvancedReports() {
+        UUID clinicId = UUID.randomUUID();
+        LocalDate from = LocalDate.parse("2026-07-01");
+        LocalDate to = LocalDate.parse("2026-07-07");
+        IncomeStatementService basicOnly = new IncomeStatementService(repository,
+                (c, u, p) -> p == StaffPermission.VIEW_FINANCIAL_REPORTS);
+        IncomeStatementService advancedOnly = new IncomeStatementService(repository,
+                (c, u, p) -> p == StaffPermission.VIEW_ADVANCED_REPORTS);
+
+        basicOnly.generateIncomeStatement(ACTING_USER, clinicId, from, to, false);
+        assertThrows(RuntimeException.class, () -> basicOnly.generateTrialBalance(ACTING_USER, clinicId, from, to));
+        assertThrows(RuntimeException.class, () -> basicOnly.generateWasteReport(ACTING_USER, clinicId, from, to));
+
+        advancedOnly.generateTrialBalance(ACTING_USER, clinicId, from, to);
+        advancedOnly.generateWasteReport(ACTING_USER, clinicId, from, to);
+        assertThrows(RuntimeException.class,
+                () -> advancedOnly.generateIncomeStatement(ACTING_USER, clinicId, from, to, false));
     }
 
     private static JournalEntry entry(UUID clinicId, String date, JournalLine... lines) {

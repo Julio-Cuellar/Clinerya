@@ -14,6 +14,7 @@ import type {
   UpdateClinicRequest,
   UpdateClinicSpecialtyRequest
 } from "@modules/clinics/types";
+import type { AssignPlanRequest, ClinicPlan, InvoiceSummary, PlanCatalog, PlanUsage } from "@modules/billing/types";
 import type { PatientResponse, RegisterPatientRequest, UpdatePatientRequest } from "@modules/patients/types";
 import type {
   AttachmentMeta,
@@ -142,11 +143,17 @@ const USER_KEY = "clinicloud.user";
 
 export class ApiClientError extends Error {
   status: number;
+  /** Codigo funcional del backend (p. ej. PLAN_LIMIT_EXCEEDED), si lo envia. */
+  code?: string;
+  /** Cuerpo completo del error, con datos como limitType o requiredPlan. */
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string, details?: Record<string, unknown>) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -205,8 +212,13 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
         sessionStore.clear();
       }
     }
-    const apiError = payload as ApiErrorBody | null;
-    throw new ApiClientError(apiError?.message ?? "No se pudo completar la solicitud.", response.status);
+    const apiError = payload as (ApiErrorBody & { code?: string }) | null;
+    throw new ApiClientError(
+      apiError?.message ?? "No se pudo completar la solicitud.",
+      response.status,
+      apiError?.code,
+      apiError ? (apiError as unknown as Record<string, unknown>) : undefined
+    );
   }
 
   return payload as T;
@@ -258,6 +270,29 @@ export const clinicsApi = {
       method: "PUT",
       body: JSON.stringify(body)
     })
+};
+
+export const planApi = {
+  // Catalogo publico: sin sesion, solo informativo (no habilita nada por si mismo).
+  publicCatalog: () => request<PlanCatalog>("/v1/public/plans"),
+  clinicPlan: (clinicId: string) => request<ClinicPlan>(`/v1/clinics/${clinicId}/plan`),
+  clinicUsage: (clinicId: string) => request<PlanUsage>(`/v1/clinics/${clinicId}/plan/usage`),
+  // Asignacion manual (sin Stripe): solo administradores de plataforma y con el flag encendido.
+  // El sondeo responde 204 si esta disponible; 403 o 404 en cualquier otro caso.
+  manualAssignmentAvailable: (clinicId: string) =>
+    request<void>(`/v1/platform/clinics/${clinicId}/plan/assignment`),
+  // Stripe: devuelve la URL de Checkout; el plan solo se activa cuando el servidor recibe invoice.paid.
+  startCheckout: (clinicId: string, body: { planCode: string; extraUsers: number; storageGib?: number }, idempotencyKey: string) =>
+    request<{ url: string }>(`/v1/clinics/${clinicId}/billing/checkout`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body)
+    }),
+  invoices: (clinicId: string) => request<InvoiceSummary[]>(`/v1/clinics/${clinicId}/billing/invoices`),
+  openBillingPortal: (clinicId: string) =>
+    request<{ url: string }>(`/v1/clinics/${clinicId}/billing/portal`, { method: "POST" }),
+  assignPlan: (clinicId: string, body: AssignPlanRequest) =>
+    request<ClinicPlan>(`/v1/platform/clinics/${clinicId}/plan`, { method: "PUT", body: JSON.stringify(body) })
 };
 
 export const patientsApi = {
@@ -1076,6 +1111,7 @@ export type StaffPermission =
   | "VIEW_JOURNAL_ENTRIES"
   | "CREATE_JOURNAL_ENTRIES"
   | "VIEW_FINANCIAL_REPORTS"
+  | "VIEW_ADVANCED_REPORTS"
   | "MANAGE_BANK_ACCOUNTS"
   | "MANAGE_STAFF"
   | "VIEW_STAFF"
@@ -1095,6 +1131,8 @@ export interface StaffPermissionItem {
   permission: StaffPermission;
   overrideState: StaffPermissionOverrideState;
   enabled: boolean;
+  /** Falso cuando el plan de la clinica no incluye el permiso (no se puede conceder). */
+  includedInPlan?: boolean;
 }
 
 export interface StaffPermissionSummary {

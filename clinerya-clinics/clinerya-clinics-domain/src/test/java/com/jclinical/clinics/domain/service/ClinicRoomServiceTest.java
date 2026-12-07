@@ -4,6 +4,11 @@ import com.jclinical.clinics.domain.model.ClinicRoom;
 import com.jclinical.clinics.domain.model.ClinicRoomStaffAssignment;
 import com.jclinical.clinics.domain.ports.out.ClinicRoomRepositoryPort;
 import com.jclinical.clinics.domain.ports.out.ClinicRoomStaffAssignmentRepositoryPort;
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.PlanLimitExceededException;
+import com.jclinical.core.plan.PlanLimitType;
+import com.jclinical.core.plan.PlanSnapshot;
+import com.jclinical.core.plan.PlanStatus;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
@@ -42,6 +47,7 @@ class ClinicRoomServiceTest {
     @Mock private StaffPermissionCheckerPort permissionChecker;
 
     private ClinicRoomService service;
+    private ClinicPlanCode planCode = ClinicPlanCode.MAX;
 
     private final UUID clinicId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
@@ -50,7 +56,8 @@ class ClinicRoomServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ClinicRoomService(roomRepository, assignmentRepository, clinicStaffRepository, permissionChecker);
+        service = new ClinicRoomService(roomRepository, assignmentRepository, clinicStaffRepository, permissionChecker,
+                id -> Optional.of(new PlanSnapshot(planCode, PlanStatus.ACTIVE, 0, 0L)));
     }
 
     private void allow(StaffPermission permission) {
@@ -64,6 +71,59 @@ class ClinicRoomServiceTest {
 
     private ClinicStaff doctor() {
         return ClinicStaff.builder().id(staffId).clinicId(clinicId).role(StaffRole.DOCTOR).active(true).build();
+    }
+
+    // ---------- limites del plan ----------
+
+    @Test
+    void createRoomIsBlockedAtThePlanLimitWithoutTouchingExistingRooms() {
+        planCode = ClinicPlanCode.PLUS;
+        allow(StaffPermission.CREATE_ROOMS);
+        when(roomRepository.existsByNameAndClinicId("Sillon 2", clinicId, null)).thenReturn(false);
+        when(roomRepository.findActiveByClinicId(clinicId)).thenReturn(List.of(room(true)));
+
+        PlanLimitExceededException ex = assertThrows(PlanLimitExceededException.class,
+                () -> service.createRoom(userId, clinicId, "Sillon 2", null, null, null));
+
+        assertEquals(PlanLimitType.ROOMS, ex.limitType());
+        assertEquals(1, ex.limit());
+        verify(roomRepository, never()).save(any());
+    }
+
+    @Test
+    void createRoomIsAllowedBelowThePlanLimit() {
+        planCode = ClinicPlanCode.PRO;
+        allow(StaffPermission.CREATE_ROOMS);
+        when(roomRepository.existsByNameAndClinicId("Sillon 2", clinicId, null)).thenReturn(false);
+        when(roomRepository.findActiveByClinicId(clinicId)).thenReturn(List.of(room(true), room(true)));
+        when(roomRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertNotNull(service.createRoom(userId, clinicId, "Sillon 2", null, null, null));
+    }
+
+    @Test
+    void maxPlanHasNoRoomCap() {
+        allow(StaffPermission.CREATE_ROOMS);
+        when(roomRepository.existsByNameAndClinicId("Sillon 99", clinicId, null)).thenReturn(false);
+        when(roomRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        assertNotNull(service.createRoom(userId, clinicId, "Sillon 99", null, null, null));
+        verify(roomRepository, never()).findActiveByClinicId(any());
+    }
+
+    @Test
+    void activatingAnInactiveRoomRespectsTheLimitButReactivatingAnActiveOneDoesNot() {
+        planCode = ClinicPlanCode.PLUS;
+        allow(StaffPermission.EDIT_ROOMS);
+        when(roomRepository.findByIdAndClinicId(roomId, clinicId)).thenReturn(Optional.of(room(false)));
+        when(roomRepository.findActiveByClinicId(clinicId)).thenReturn(List.of(room(true)));
+
+        assertThrows(PlanLimitExceededException.class, () -> service.activateRoom(userId, clinicId, roomId));
+        verify(roomRepository, never()).save(any());
+
+        when(roomRepository.findByIdAndClinicId(roomId, clinicId)).thenReturn(Optional.of(room(true)));
+        service.activateRoom(userId, clinicId, roomId);
+        verify(roomRepository).save(any());
     }
 
     // ---------- createRoom ----------

@@ -15,10 +15,13 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
     private final RateLimitingFilter rateLimitingFilter;
+    private final UnauthorizedEntryPoint unauthorizedEntryPoint;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, RateLimitingFilter rateLimitingFilter) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthFilter, RateLimitingFilter rateLimitingFilter,
+                          UnauthorizedEntryPoint unauthorizedEntryPoint) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.rateLimitingFilter = rateLimitingFilter;
+        this.unauthorizedEntryPoint = unauthorizedEntryPoint;
     }
 
     @Bean
@@ -40,6 +43,9 @@ public class SecurityConfig {
                     "/api/v1/auth/refresh",
                     "/api/v1/public/shared-history",
                     "/api/v1/public/shared-history/**",
+                    "/api/v1/public/plans",
+                    // Webhook de Stripe: sin sesion, lo protege la firma sobre el cuerpo crudo.
+                    "/api/v1/billing/webhook",
                     "/api/v1/integrations/google-calendar/callback",
                     "/api/v1/info",
                     "/actuator/health",
@@ -47,6 +53,7 @@ public class SecurityConfig {
                 ).permitAll()
                 .anyRequest().authenticated()
             )
+            .exceptionHandling(handling -> handling.authenticationEntryPoint(unauthorizedEntryPoint))
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(rateLimitingFilter, JwtAuthenticationFilter.class);
 

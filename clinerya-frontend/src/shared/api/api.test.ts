@@ -87,6 +87,23 @@ describe("sessionStore and shared request handling", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the plan error code and details from 409 responses", async () => {
+    sessionStore.setTokens({ token: "token" });
+    const fetchMock = vi.fn().mockResolvedValueOnce(response(409, {
+      message: "Tu plan no incluye este permiso.",
+      code: "PLAN_FEATURE_NOT_INCLUDED",
+      requiredPlan: "PRO"
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.planApi.clinicPlan("clinic-1")).rejects.toMatchObject({
+      name: "ApiClientError",
+      status: 409,
+      code: "PLAN_FEATURE_NOT_INCLUDED",
+      details: expect.objectContaining({ requiredPlan: "PRO" })
+    });
+  });
+
   it("uses a stable fallback for non-JSON and unknown errors", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response("not json", { status: 500 }));
     vi.stubGlobal("fetch", fetchMock);

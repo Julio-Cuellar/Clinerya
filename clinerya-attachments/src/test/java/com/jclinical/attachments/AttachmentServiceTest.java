@@ -1,5 +1,10 @@
 package com.jclinical.attachments;
 
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.PlanLimitExceededException;
+import com.jclinical.core.plan.PlanLimitType;
+import com.jclinical.core.plan.PlanSnapshot;
+import com.jclinical.core.plan.PlanStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -36,17 +41,89 @@ class AttachmentServiceTest {
     private SpringDataAttachmentRepository repository;
     private final UUID clinicId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
+    private static final long GIB = 1024L * 1024L * 1024L;
+    private ClinicPlanCode planCode = ClinicPlanCode.MAX;
+    private long extraStorage = 0L;
+    private boolean hasPlan = true;
 
     @BeforeEach
     void setUp(@TempDir Path tempDir) {
         repository = mock(SpringDataAttachmentRepository.class);
         when(repository.save(any(AttachmentEntity.class))).thenAnswer(call -> call.getArgument(0));
-        service = new AttachmentService(repository);
+        service = new AttachmentService(repository, id -> hasPlan
+                ? Optional.of(new PlanSnapshot(planCode, PlanStatus.ACTIVE, 0, extraStorage))
+                : Optional.empty());
         ReflectionTestUtils.setField(service, "uploadDirectory", tempDir.toString());
     }
 
     private MockMultipartFile file(String declaredContentType, byte[] content) {
         return new MockMultipartFile("file", "estudio.png", declaredContentType, content);
+    }
+
+    @Test
+    void storageUploadIsAllowedUpToTheExactPlanLimit() {
+        planCode = ClinicPlanCode.PLUS;
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(10 * GIB - PNG_HEADER.length);
+
+        AttachmentEntity saved = service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
+
+        assertEquals("image/png", saved.getContentType());
+    }
+
+    @Test
+    void storageUploadAboveThePlanLimitIsRejectedAndNothingIsWritten(@TempDir Path tempDir) throws IOException {
+        planCode = ClinicPlanCode.PLUS;
+        ReflectionTestUtils.setField(service, "uploadDirectory", tempDir.toString());
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(10 * GIB - PNG_HEADER.length + 1);
+
+        PlanLimitExceededException ex = assertThrows(PlanLimitExceededException.class,
+                () -> service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER)));
+
+        assertEquals(PlanLimitType.STORAGE, ex.limitType());
+        assertEquals(10 * GIB, ex.limit());
+        verify(repository, org.mockito.Mockito.never()).save(any(AttachmentEntity.class));
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    @Test
+    void extraStorageRaisesTheLimit() {
+        planCode = ClinicPlanCode.PLUS;
+        extraStorage = 20 * GIB;
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(25 * GIB);
+
+        service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
+    }
+
+    @Test
+    void cappedPlansLockTheClinicBeforeMeasuringUsageSoParallelUploadsCannotOvershoot() {
+        planCode = ClinicPlanCode.PRO;
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(0L);
+
+        service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
+
+        var order = org.mockito.Mockito.inOrder(repository);
+        order.verify(repository).lockClinicStorage(AttachmentService.storageLockKey(clinicId));
+        order.verify(repository).sumSizeBytesByClinicId(clinicId);
+        order.verify(repository).save(any(AttachmentEntity.class));
+    }
+
+    @Test
+    void maxPlanHasNoStorageCapAndSkipsTheUsageQuery() {
+        service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
+
+        verify(repository, org.mockito.Mockito.never()).sumSizeBytesByClinicId(any());
+        verify(repository, org.mockito.Mockito.never()).lockClinicStorage(org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
+    void aClinicWithoutPlanCannotUploadFiles() {
+        hasPlan = false;
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(0L);
+
+        assertThrows(PlanLimitExceededException.class,
+                () -> service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER)));
     }
 
     @Test

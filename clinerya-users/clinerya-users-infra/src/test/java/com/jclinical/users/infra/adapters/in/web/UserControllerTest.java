@@ -51,6 +51,7 @@ class UserControllerTest {
     private PasswordHasherPort hasher;
     private PasswordResetService passwordReset;
     private ManageStaffOnboardingUseCase onboarding;
+    private com.jclinical.staff.domain.ports.in.ManageClinicStaffUseCase clinicStaff;
     private UserController controller;
 
     @BeforeEach
@@ -66,8 +67,9 @@ class UserControllerTest {
         hasher = mock(PasswordHasherPort.class);
         passwordReset = mock(PasswordResetService.class);
         onboarding = mock(ManageStaffOnboardingUseCase.class);
+        clinicStaff = mock(com.jclinical.staff.domain.ports.in.ManageClinicStaffUseCase.class);
         controller = new UserController(register, verifyEmail, resend, mapper, users, invitations, staff, doctors,
-                hasher, passwordReset, onboarding);
+                hasher, passwordReset, onboarding, clinicStaff);
     }
 
     @AfterEach
@@ -103,6 +105,24 @@ class UserControllerTest {
         verify(resend).resendVerificationCode("ana@example.test");
         verify(passwordReset).requestReset("ana@example.test");
         verify(passwordReset).resetPassword("reset-token", "newPassword123");
+    }
+
+    @Test
+    void staffRegistrationIsBlockedWhenThePlanHasNoSeatLeftAndCreatesNothing() {
+        UUID clinicId = UUID.randomUUID();
+        ClinicStaffInvitation invitation = ClinicStaffInvitation.builder().id(UUID.randomUUID()).clinicId(clinicId)
+                .email("lleno@example.test").role(StaffRole.ASSISTANT).expiresAt(LocalDateTime.now().plusHours(1)).build();
+        when(invitations.findByTokenAndUsedFalse("invite-token")).thenReturn(Optional.of(invitation));
+        when(users.existsByEmail(invitation.getEmail())).thenReturn(false);
+        org.mockito.Mockito.doThrow(new com.jclinical.core.plan.PlanLimitExceededException(
+                com.jclinical.core.plan.PlanLimitType.USERS, 2, 2)).when(clinicStaff).requireSeatAvailable(clinicId);
+
+        assertThrows(com.jclinical.core.plan.PlanLimitExceededException.class, () -> controller.registerStaff(
+                new UserController.RegisterStaffInvitationRequest("invite-token", "Ana", "securePass123")));
+
+        verify(users, org.mockito.Mockito.never()).save(any(User.class));
+        verify(staff, org.mockito.Mockito.never()).save(any());
+        assertEquals(false, invitation.isUsed());
     }
 
     @Test

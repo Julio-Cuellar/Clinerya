@@ -68,12 +68,14 @@ public class ClinicDomainConfig {
             com.jclinical.clinics.domain.ports.out.ClinicRoomRepositoryPort clinicRoomRepository,
             com.jclinical.clinics.domain.ports.out.ClinicRoomStaffAssignmentRepositoryPort assignmentRepository,
             ClinicStaffRepositoryPort clinicStaffRepository,
-            com.jclinical.core.security.StaffPermissionCheckerPort permissionChecker) {
+            com.jclinical.core.security.StaffPermissionCheckerPort permissionChecker,
+            com.jclinical.core.plan.ClinicPlanEntitlementPort planPort) {
         return new com.jclinical.clinics.domain.service.ClinicRoomService(
                 clinicRoomRepository,
                 assignmentRepository,
                 clinicStaffRepository,
-                permissionChecker);
+                permissionChecker,
+                planPort);
     }
 
     @Bean
