@@ -14,6 +14,7 @@ import type {
   UpdateClinicRequest,
   UpdateClinicSpecialtyRequest
 } from "@modules/clinics/types";
+import type { ClinicPlan, PlanCatalog, PlanUsage } from "@modules/billing/types";
 import type { PatientResponse, RegisterPatientRequest, UpdatePatientRequest } from "@modules/patients/types";
 import type {
   AttachmentMeta,
@@ -142,11 +143,17 @@ const USER_KEY = "clinicloud.user";
 
 export class ApiClientError extends Error {
   status: number;
+  /** Codigo funcional del backend (p. ej. PLAN_LIMIT_EXCEEDED), si lo envia. */
+  code?: string;
+  /** Cuerpo completo del error, con datos como limitType o requiredPlan. */
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string, details?: Record<string, unknown>) {
     super(message);
     this.name = "ApiClientError";
     this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -205,8 +212,13 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
         sessionStore.clear();
       }
     }
-    const apiError = payload as ApiErrorBody | null;
-    throw new ApiClientError(apiError?.message ?? "No se pudo completar la solicitud.", response.status);
+    const apiError = payload as (ApiErrorBody & { code?: string }) | null;
+    throw new ApiClientError(
+      apiError?.message ?? "No se pudo completar la solicitud.",
+      response.status,
+      apiError?.code,
+      apiError ? (apiError as unknown as Record<string, unknown>) : undefined
+    );
   }
 
   return payload as T;
@@ -258,6 +270,13 @@ export const clinicsApi = {
       method: "PUT",
       body: JSON.stringify(body)
     })
+};
+
+export const planApi = {
+  // Catalogo publico: sin sesion, solo informativo (no habilita nada por si mismo).
+  publicCatalog: () => request<PlanCatalog>("/v1/public/plans"),
+  clinicPlan: (clinicId: string) => request<ClinicPlan>(`/v1/clinics/${clinicId}/plan`),
+  clinicUsage: (clinicId: string) => request<PlanUsage>(`/v1/clinics/${clinicId}/plan/usage`)
 };
 
 export const patientsApi = {
@@ -1096,6 +1115,8 @@ export interface StaffPermissionItem {
   permission: StaffPermission;
   overrideState: StaffPermissionOverrideState;
   enabled: boolean;
+  /** Falso cuando el plan de la clinica no incluye el permiso (no se puede conceder). */
+  includedInPlan?: boolean;
 }
 
 export interface StaffPermissionSummary {

@@ -5,6 +5,7 @@ import { ClinicSetupScreen } from "@modules/clinics/screens/ClinicSetupScreen";
 import { ConfirmStaffScreen } from "@modules/auth/screens/ConfirmStaffScreen";
 import { PasswordResetScreen } from "@modules/auth/screens/PasswordResetScreen";
 import { AcceptSharingScreen } from "@modules/collaboration/screens/AcceptSharingScreen";
+import { PublicPlansScreen } from "@modules/billing/screens/PublicPlansScreen";
 import { ShareViewScreen } from "@modules/collaboration/screens/ShareViewScreen";
 import { authApi, sessionStore } from "@shared/api/api";
 import type { UserProfile } from "@modules/auth/types";
@@ -20,6 +21,7 @@ export default function App() {
   const isPasswordReset = window.location.pathname.startsWith("/reset-password");
   const isAcceptSharing = window.location.pathname.startsWith("/accept-sharing");
   const isShareView = window.location.pathname.startsWith("/share-view");
+  const isPublicPlans = window.location.pathname.startsWith("/planes");
 
   useEffect(() => {
     if (user) {
@@ -67,6 +69,10 @@ export default function App() {
 
   if (isShareView) {
     return <ShareViewScreen />;
+  }
+
+  if (isPublicPlans) {
+    return <PublicPlansScreen />;
   }
 
   if (!user) {

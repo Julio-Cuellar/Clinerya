@@ -51,6 +51,9 @@ jwt:
   refresh-expiration: ${JWT_REFRESH_EXPIRATION_MS:604800000}
 
 app:
+  billing:
+    # Asignacion manual de plan (solo administrador de plataforma) mientras no exista Stripe.
+    manual-assignment-enabled: ${APP_BILLING_MANUAL_ASSIGNMENT_ENABLED:false}
   frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
   email:
     from: ${APP_EMAIL_FROM:no-reply@clinerya.local}

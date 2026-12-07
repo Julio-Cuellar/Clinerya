@@ -99,6 +99,24 @@ class RateLimitingFilterTest {
     }
 
     @Test
+    void limitsThePublicPricingEndpointPerClient() throws Exception {
+        RateLimitingFilter filter = new RateLimitingFilter(1);
+        FilterChain chain = mock(FilterChain.class);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        for (int attempt = 0; attempt < 61; attempt++) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/public/plans");
+            request.setRequestURI("/api/v1/public/plans");
+            request.setRemoteAddr("10.0.0.1");
+            request.addHeader("X-Forwarded-For", REAL_CLIENT);
+            response = new MockHttpServletResponse();
+            filter.doFilter(request, response, chain);
+        }
+
+        assertEquals(429, response.getStatus());
+    }
+
+    @Test
     void doesNotRateLimitPathsOutsideTheList() throws Exception {
         RateLimitingFilter filter = new RateLimitingFilter(1);
         FilterChain chain = mock(FilterChain.class);
