@@ -16,12 +16,16 @@ import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.ports.in.ManageCashExpensesUseCase;
 import com.jclinical.cash.domain.ports.in.ManageCashSessionUseCase;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase;
+import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.infra.config.TransactionalPlanAssigner;
 import com.jclinical.clinics.domain.model.Clinic;
 import com.jclinical.staff.domain.model.StaffRole;
 import com.jclinical.staff.domain.model.StaffPermissionOverrideState;
 import com.jclinical.staff.domain.ports.in.ManageClinicStaffUseCase;
 import com.jclinical.clinics.domain.ports.in.ManageClinicUseCase;
 import com.jclinical.core.domain.ClinicSpecialty;
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.PlanStatus;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.inventory.domain.model.Material;
 import com.jclinical.inventory.domain.model.MovementType;
@@ -135,6 +139,7 @@ public class ShowcaseDataSeeder implements ApplicationRunner {
     private final ManageTicketsUseCase ticketsUseCase;
     private final ManageCashExpensesUseCase cashExpensesUseCase;
     private final ObjectMapper objectMapper;
+    private final TransactionalPlanAssigner planAssigner;
 
     @Value("${app.showcase-seed.email}")
     private String email;
@@ -165,6 +170,9 @@ public class ShowcaseDataSeeder implements ApplicationRunner {
         // Las clinicas nacen en SIN_CONFIGURAR y ambas siembras son demos odontologicas:
         // sin declarar el perfil, las partidas con numero de diente serian rechazadas.
         clinicUseCase.updateSpecialty(user.getId(), clinicId, ClinicSpecialty.ODONTOLOGIA);
+
+        // Las demos muestran todo el producto: plan Max.
+        assignDemoPlan(clinicId);
 
         clinicUseCase.updateClinic(
                 user.getId(),
@@ -1106,5 +1114,10 @@ public class ShowcaseDataSeeder implements ApplicationRunner {
         public void transferTo(File dest) throws IOException {
             Files.write(dest.toPath(), content);
         }
+    }
+
+    private void assignDemoPlan(UUID clinicId) {
+        planAssigner.assign(new AssignPlanCommand(
+                clinicId, ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0L, null, "Siembra de demostracion"));
     }
 }

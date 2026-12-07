@@ -1,8 +1,12 @@
 package com.jclinical.app.dev;
 
+import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.infra.config.TransactionalPlanAssigner;
 import com.jclinical.clinics.domain.model.Clinic;
 import com.jclinical.clinics.domain.ports.in.ManageClinicUseCase;
 import com.jclinical.core.domain.ClinicSpecialty;
+import com.jclinical.core.plan.ClinicPlanCode;
+import com.jclinical.core.plan.PlanStatus;
 import com.jclinical.inventory.domain.model.Material;
 import com.jclinical.inventory.domain.model.MovementType;
 import com.jclinical.inventory.domain.ports.in.ManageInventoryMovementUseCase;
@@ -61,6 +65,7 @@ public class DevDataSeeder implements ApplicationRunner {
     private final RegisterPatientUseCase registerPatientUseCase;
     private final ManageTreatmentCatalogUseCase catalogUseCase;
     private final ManageQuotationUseCase quotationUseCase;
+    private final TransactionalPlanAssigner planAssigner;
 
     @Value("${app.dev-seed.email}")
     private String email;
@@ -105,7 +110,10 @@ public class DevDataSeeder implements ApplicationRunner {
         // Las clinicas nacen en SIN_CONFIGURAR y ambas siembras son demos odontologicas:
         // sin declarar el perfil, las partidas con numero de diente serian rechazadas.
         clinicUseCase.updateSpecialty(user.getId(), clinicId, ClinicSpecialty.ODONTOLOGIA);
-        
+
+        // Las demos muestran todo el producto: plan Max.
+        assignDemoPlan(clinicId);
+
         // 1. Siembra de Inventario
         List<Material> materials = seedInventory(user.getId(), clinicId);
         Material guantes = materials.get(0);
@@ -296,5 +304,10 @@ public class DevDataSeeder implements ApplicationRunner {
             case SALE_EXIT -> movementUseCase.registerSaleExit(actingUserId, clinicId, materialId, command);
             case USAGE_EXIT -> throw new IllegalStateException("USAGE_EXIT no se siembra automáticamente.");
         }
+    }
+
+    private void assignDemoPlan(UUID clinicId) {
+        planAssigner.assign(new AssignPlanCommand(
+                clinicId, ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0L, null, "Siembra de demostracion"));
     }
 }
