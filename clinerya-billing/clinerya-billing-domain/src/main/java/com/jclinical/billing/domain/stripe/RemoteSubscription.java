@@ -2,7 +2,7 @@ package com.jclinical.billing.domain.stripe;
 
 import com.jclinical.core.plan.ClinicPlanCode;
 
-/** Lo que Stripe dice hoy de una suscripción, con su última factura y los metadatos de plan. */
+/** Lo que Stripe dice hoy de una suscripción, con su última factura y los metadatos de plan y lo que cobró. */
 public record RemoteSubscription(
         String subscriptionId,
         RemoteStatus status,
@@ -10,5 +10,7 @@ public record RemoteSubscription(
         boolean latestInvoicePaid,
         ClinicPlanCode planCode,
         int extraUsers,
-        long extraStorageBytes) {
+        long extraStorageBytes,
+        long amountPaidCents,
+        String currency) {
 }

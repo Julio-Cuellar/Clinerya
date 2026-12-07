@@ -1,6 +1,11 @@
 package com.jclinical.billing.domain.stripe;
 
 import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.domain.ports.out.BillingOutboxPort;
+import com.jclinical.billing.domain.ports.out.TransactionRunnerPort;
+import com.jclinical.core.events.BillingInvoicePaidEvent;
+import com.jclinical.core.events.BillingPaymentFailedEvent;
+import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.plan.ClinicPlanCode;
 import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.plan.PlanStatus;
@@ -21,14 +26,20 @@ public class StripeBillingService {
     private final PlanAssignmentPort plans;
     private final SubscriptionRepositoryPort subscriptions;
     private final AppliedInvoicePort appliedInvoices;
+    private final BillingOutboxPort outbox;
+    private final TransactionRunnerPort transactions;
 
     public StripeBillingService(
             PlanAssignmentPort plans,
             SubscriptionRepositoryPort subscriptions,
-            AppliedInvoicePort appliedInvoices) {
+            AppliedInvoicePort appliedInvoices,
+            BillingOutboxPort outbox,
+            TransactionRunnerPort transactions) {
         this.plans = plans;
         this.subscriptions = subscriptions;
         this.appliedInvoices = appliedInvoices;
+        this.outbox = outbox;
+        this.transactions = transactions;
     }
 
     public HandleOutcome handle(BillingEvent event) {
@@ -77,6 +88,9 @@ public class StripeBillingService {
         plans.assign(new AssignPlanCommand(clinicId, planCode, PlanStatus.ACTIVE, extraUsers, extraStorage, null,
                 "Stripe invoice.paid " + event.invoiceId()));
         saveState(event, clinicId, planCode, extraUsers, extraStorage, null);
+        outbox.enqueue(DomainEventRoutingKeys.BILLING_INVOICE_PAID, new BillingInvoicePaidEvent(
+                "stripe-invoice:" + event.invoiceId(), clinicId, event.subscriptionId(), event.invoiceId(),
+                planCode.name(), event.amountPaidCents(), event.currency(), event.createdAt()));
         return HandleOutcome.APPLIED;
     }
 
@@ -94,8 +108,11 @@ public class StripeBillingService {
         PlanSnapshot plan = current.get();
         plans.assign(new AssignPlanCommand(clinicId, plan.planCode(), PlanStatus.GRACE, plan.extraUsers(),
                 plan.extraStorageBytes(), null, "Stripe invoice.payment_failed"));
-        saveState(event, clinicId, plan.planCode(), plan.extraUsers(), plan.extraStorageBytes(),
-                event.createdAt().plus(GRACE_PERIOD));
+        Instant graceUntil = event.createdAt().plus(GRACE_PERIOD);
+        saveState(event, clinicId, plan.planCode(), plan.extraUsers(), plan.extraStorageBytes(), graceUntil);
+        outbox.enqueue(DomainEventRoutingKeys.BILLING_PAYMENT_FAILED, new BillingPaymentFailedEvent(
+                "stripe-event:" + event.eventId(), clinicId, event.subscriptionId(), event.invoiceId(),
+                plan.planCode().name(), graceUntil, event.createdAt()));
         return HandleOutcome.APPLIED;
     }
 
@@ -126,7 +143,7 @@ public class StripeBillingService {
         int failed = 0;
         for (SubscriptionRecord record : subscriptions.findGraceExpiredBy(now)) {
             try {
-                if (lapseIfStillInGrace(record)) {
+                if (transactions.inTransaction(() -> lapseIfStillInGrace(record))) {
                     expired++;
                 }
             } catch (RuntimeException e) {

@@ -108,4 +108,23 @@ class StripeEventMapperTest {
         assertThrows(IllegalArgumentException.class, () -> mapper.map("not json"));
         assertThrows(IllegalArgumentException.class, () -> mapper.map("{\"type\":\"invoice.paid\"}"));
     }
+
+    @Test
+    void invoicePaidCarriesWhatStripeActuallyCharged() {
+        String invoice = "{\"id\":\"in_1\",\"customer\":\"cus_1\",\"amount_paid\":59900,\"currency\":\"mxn\","
+                + "\"parent\":{\"subscription_details\":{\"subscription\":\"sub_1\",\"metadata\":" + META + "}}}";
+
+        BillingEvent mapped = mapper.map(event("invoice.paid", invoice)).orElseThrow();
+
+        assertEquals(59900L, mapped.amountPaidCents());
+        assertEquals("mxn", mapped.currency());
+    }
+
+    @Test
+    void aTrialInvoiceChargesZero() {
+        String invoice = "{\"id\":\"in_0\",\"customer\":\"cus_1\",\"amount_paid\":0,\"currency\":\"mxn\","
+                + "\"parent\":{\"subscription_details\":{\"subscription\":\"sub_1\",\"metadata\":" + META + "}}}";
+
+        assertEquals(0L, mapper.map(event("invoice.paid", invoice)).orElseThrow().amountPaidCents());
+    }
 }

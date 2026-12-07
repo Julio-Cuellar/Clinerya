@@ -4,7 +4,10 @@ import com.jclinical.billing.domain.model.AssignPlanCommand;
 import com.jclinical.billing.domain.model.ClinicEntitlement;
 import com.jclinical.billing.domain.model.EntitlementAuditEntry;
 import com.jclinical.billing.domain.ports.out.ClinicEntitlementRepositoryPort;
+import com.jclinical.billing.domain.ports.out.BillingOutboxPort;
 import com.jclinical.billing.domain.ports.out.EntitlementAuditPort;
+import com.jclinical.core.events.BillingEntitlementChangedEvent;
+import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.plan.ClinicPlanEntitlementPort;
 import com.jclinical.core.plan.PlanSnapshot;
 import java.time.Clock;
@@ -22,6 +25,7 @@ public class ClinicPlanService implements ClinicPlanEntitlementPort {
 
     private final ClinicEntitlementRepositoryPort repository;
     private final EntitlementAuditPort audit;
+    private final BillingOutboxPort outbox;
     private final Clock clock;
     private final Duration cacheTtl;
     private final ConcurrentHashMap<UUID, CachedPlan> cache = new ConcurrentHashMap<>();
@@ -29,10 +33,12 @@ public class ClinicPlanService implements ClinicPlanEntitlementPort {
     public ClinicPlanService(
             ClinicEntitlementRepositoryPort repository,
             EntitlementAuditPort audit,
+            BillingOutboxPort outbox,
             Clock clock,
             Duration cacheTtl) {
         this.repository = repository;
         this.audit = audit;
+        this.outbox = outbox;
         this.clock = clock;
         this.cacheTtl = cacheTtl;
     }
@@ -71,6 +77,16 @@ public class ClinicPlanService implements ClinicPlanEntitlementPort {
                 command.extraStorageBytes(),
                 command.actorUserId(),
                 command.reason(),
+                clock.instant()));
+        outbox.enqueue(DomainEventRoutingKeys.BILLING_ENTITLEMENT_CHANGED, new BillingEntitlementChangedEvent(
+                UUID.randomUUID().toString(),
+                command.clinicId(),
+                command.planCode().name(),
+                command.status().name(),
+                previous.map(entitlement -> entitlement.planCode().name()).orElse(null),
+                previous.map(entitlement -> entitlement.status().name()).orElse(null),
+                command.extraUsers(),
+                command.extraStorageBytes(),
                 clock.instant()));
         invalidate(command.clinicId());
         return saved.toSnapshot();

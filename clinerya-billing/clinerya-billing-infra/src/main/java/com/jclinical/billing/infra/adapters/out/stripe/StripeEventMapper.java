@@ -67,11 +67,18 @@ public class StripeEventMapper {
                 invoice.path("subscription_details").path("metadata"),
                 invoice.path("lines").path("data").path(0).path("metadata"),
                 invoice.path("metadata"));
-        return build(root, type, created, subscriptionId, text(invoice, "customer"), text(invoice, "id"), null, metadata);
+        return build(root, type, created, subscriptionId, text(invoice, "customer"), text(invoice, "id"), null, metadata,
+                Math.max(0L, parseLong(text(invoice, "amount_paid"))), text(invoice, "currency"));
     }
 
     private BillingEvent build(JsonNode root, BillingEventType type, Instant created, String subscriptionId,
                                String customerId, String invoiceId, String clinicReference, JsonNode metadata) {
+        return build(root, type, created, subscriptionId, customerId, invoiceId, clinicReference, metadata, 0L, null);
+    }
+
+    private BillingEvent build(JsonNode root, BillingEventType type, Instant created, String subscriptionId,
+                               String customerId, String invoiceId, String clinicReference, JsonNode metadata,
+                               long amountPaidCents, String currency) {
         UUID clinicId = parseUuid(firstNonNull(clinicReference, text(metadata, "clinicId")));
         if (clinicId == null) {
             clinicId = parseUuid(text(metadata, "clinicId"));
@@ -79,7 +86,7 @@ public class StripeEventMapper {
         return new BillingEvent(text(root, "id"), type, created, subscriptionId, customerId, invoiceId, clinicId,
                 parsePlan(text(metadata, "planCode")),
                 (int) Math.max(0, parseLong(text(metadata, "extraUsers"))),
-                Math.max(0L, parseLong(text(metadata, "extraStorageBytes"))));
+                Math.max(0L, parseLong(text(metadata, "extraStorageBytes"))), amountPaidCents, currency);
     }
 
     private static JsonNode firstObject(JsonNode... candidates) {

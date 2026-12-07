@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.domain.ports.out.TransactionRunnerPort;
 import com.jclinical.core.plan.ClinicPlanCode;
 import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.plan.PlanStatus;
@@ -30,6 +31,9 @@ class StripeReconciliationServiceTest {
     private final Set<String> appliedInvoices = new HashSet<>();
     private final Map<String, RemoteSubscription> remote = new LinkedHashMap<>();
     private final Set<String> failingFetch = new HashSet<>();
+    private final List<String> outboxKeys = new ArrayList<>();
+    private final List<Object> outboxEvents = new ArrayList<>();
+    private int transactions;
     private StripeReconciliationService service;
 
     @BeforeEach
@@ -75,14 +79,25 @@ class StripeReconciliationServiceTest {
                 store.put(record.subscriptionId(), record);
             }
         };
-        StripeBillingService billing = new StripeBillingService(plans, subscriptions, appliedInvoices::add);
+        TransactionRunnerPort runner = new TransactionRunnerPort() {
+            @Override
+            public <T> T inTransaction(java.util.function.Supplier<T> work) {
+                transactions++;
+                return work.get();
+            }
+        };
+        StripeBillingService billing = new StripeBillingService(plans, subscriptions, appliedInvoices::add,
+                (key, outboxEvent) -> {
+                    outboxKeys.add(key);
+                    outboxEvents.add(outboxEvent);
+                }, runner);
         SubscriptionStatePort state = subscriptionId -> {
             if (failingFetch.contains(subscriptionId)) {
                 throw new IllegalStateException("stripe down");
             }
             return Optional.ofNullable(remote.get(subscriptionId));
         };
-        service = new StripeReconciliationService(billing, plans, subscriptions, state);
+        service = new StripeReconciliationService(billing, plans, subscriptions, state, runner);
         store.put("sub_1", new SubscriptionRecord("sub_1", clinicId, "cus_1", ClinicPlanCode.PRO, 2, 0L,
                 NOW.minusSeconds(86_400), null));
     }
@@ -92,7 +107,7 @@ class StripeReconciliationServiceTest {
     }
 
     private RemoteSubscription remote(RemoteStatus status, String invoiceId, boolean paid) {
-        return new RemoteSubscription("sub_1", status, invoiceId, paid, ClinicPlanCode.PRO, 2, 0L);
+        return new RemoteSubscription("sub_1", status, invoiceId, paid, ClinicPlanCode.PRO, 2, 0L, 59_900L, "mxn");
     }
 
     @Test
@@ -241,5 +256,28 @@ class StripeReconciliationServiceTest {
         assertEquals(1, result.corrected());
         assertEquals(PlanStatus.ACTIVE, assigned.get(0).status());
         org.junit.jupiter.api.Assertions.assertNull(store.get("sub_1").graceUntil());
+    }
+
+    @Test
+    void anInvoiceAppliedByTheReconciliationEnqueuesItsPaidEventWithTheStripeAmount() {
+        remote.put("sub_1", remote(RemoteStatus.HEALTHY, "in_9", true));
+
+        service.reconcile(NOW);
+
+        assertEquals(List.of("billing.invoice.paid"), outboxKeys);
+        com.jclinical.core.events.BillingInvoicePaidEvent paid =
+                (com.jclinical.core.events.BillingInvoicePaidEvent) outboxEvents.get(0);
+        assertEquals("stripe-invoice:in_9", paid.sourceEventId());
+        assertEquals(59_900L, paid.amountPaidCents());
+        assertEquals("mxn", paid.currency());
+    }
+
+    @Test
+    void eachSubscriptionIsReconciledInsideItsOwnTransaction() {
+        remote.put("sub_1", remote(RemoteStatus.HEALTHY, "in_9", true));
+
+        service.reconcile(NOW);
+
+        assertEquals(1, transactions);
     }
 }

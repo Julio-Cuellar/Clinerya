@@ -24,7 +24,9 @@ final class RemoteSubscriptionMapper {
                 invoice != null && "paid".equals(invoice.getStatus()),
                 plan(metadata.get("planCode")),
                 (int) Math.max(0L, number(metadata.get("extraUsers"))),
-                Math.max(0L, number(metadata.get("extraStorageBytes"))));
+                Math.max(0L, number(metadata.get("extraStorageBytes"))),
+                invoice != null && invoice.getAmountPaid() != null ? Math.max(0L, invoice.getAmountPaid()) : 0L,
+                invoice != null ? invoice.getCurrency() : null);
     }
 
     private static RemoteStatus status(String stripeStatus) {

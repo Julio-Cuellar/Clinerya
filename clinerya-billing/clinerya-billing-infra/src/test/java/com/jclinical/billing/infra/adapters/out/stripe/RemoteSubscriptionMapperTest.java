@@ -22,7 +22,7 @@ class RemoteSubscriptionMapperTest {
     void anActiveSubscriptionWithAPaidInvoiceCarriesItsPlanMetadata() {
         RemoteSubscription remote = map("""
                 {"id":"sub_1","status":"active",
-                 "latest_invoice":{"id":"in_1","status":"paid"},
+                 "latest_invoice":{"id":"in_1","status":"paid","amount_paid":59900,"currency":"mxn"},
                  "metadata":{"planCode":"PRO","extraUsers":"3","extraStorageBytes":"1024"}}
                 """);
 
@@ -33,6 +33,8 @@ class RemoteSubscriptionMapperTest {
         assertEquals(ClinicPlanCode.PRO, remote.planCode());
         assertEquals(3, remote.extraUsers());
         assertEquals(1024L, remote.extraStorageBytes());
+        assertEquals(59900L, remote.amountPaidCents());
+        assertEquals("mxn", remote.currency());
     }
 
     @Test

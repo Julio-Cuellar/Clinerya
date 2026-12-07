@@ -1,5 +1,7 @@
 package com.jclinical.billing.infra.config;
 
+import com.jclinical.billing.domain.ports.out.BillingOutboxPort;
+import com.jclinical.billing.domain.ports.out.TransactionRunnerPort;
 import com.jclinical.billing.domain.stripe.AppliedInvoicePort;
 import com.jclinical.billing.domain.stripe.PlanAssignmentPort;
 import com.jclinical.billing.domain.stripe.StripeBillingService;
@@ -61,15 +63,16 @@ public class StripeBillingConfig {
 
     @Bean
     public StripeBillingService stripeBillingService(
-            PlanAssignmentPort plans, SubscriptionRepositoryPort subscriptions, AppliedInvoicePort invoices) {
-        return new StripeBillingService(plans, subscriptions, invoices);
+            PlanAssignmentPort plans, SubscriptionRepositoryPort subscriptions, AppliedInvoicePort invoices,
+            BillingOutboxPort outbox, TransactionRunnerPort transactions) {
+        return new StripeBillingService(plans, subscriptions, invoices, outbox, transactions);
     }
 
     @Bean
     public StripeReconciliationService stripeReconciliationService(
             StripeBillingService billing, PlanAssignmentPort plans, SubscriptionRepositoryPort subscriptions,
-            SubscriptionStatePort remoteState) {
-        return new StripeReconciliationService(billing, plans, subscriptions, remoteState);
+            SubscriptionStatePort remoteState, TransactionRunnerPort transactions) {
+        return new StripeReconciliationService(billing, plans, subscriptions, remoteState, transactions);
     }
 
     @Bean

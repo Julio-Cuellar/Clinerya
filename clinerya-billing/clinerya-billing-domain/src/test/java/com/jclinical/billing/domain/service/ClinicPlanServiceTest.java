@@ -35,12 +35,17 @@ class ClinicPlanServiceTest {
     private final FakeRepository repository = new FakeRepository();
     private final List<EntitlementAuditEntry> audit = new ArrayList<>();
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-07T10:00:00Z"));
+    private final List<String> outboxKeys = new ArrayList<>();
+    private final List<Object> outboxEvents = new ArrayList<>();
     private ClinicPlanService service;
 
     @BeforeEach
     void setUp() {
         EntitlementAuditPort auditPort = audit::add;
-        service = new ClinicPlanService(repository, auditPort, clock, Duration.ofSeconds(30));
+        service = new ClinicPlanService(repository, auditPort, (key, event) -> {
+            outboxKeys.add(key);
+            outboxEvents.add(event);
+        }, clock, Duration.ofSeconds(30));
     }
 
     @Test
@@ -125,6 +130,36 @@ class ClinicPlanServiceTest {
     @Test
     void findPlanWithNullClinicReturnsEmpty() {
         assertTrue(service.findPlan(null).isEmpty());
+    }
+
+    @Test
+    void assigningAPlanEnqueuesAnEntitlementChangedEventWithThePreviousState() {
+        service.assignPlan(new AssignPlanCommand(clinicId, ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L, actor, "alta"));
+        service.assignPlan(new AssignPlanCommand(clinicId, ClinicPlanCode.PRO, PlanStatus.GRACE, 2, 10L, null, "cobro"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                List.of("billing.entitlement.changed", "billing.entitlement.changed"), outboxKeys);
+        com.jclinical.core.events.BillingEntitlementChangedEvent first =
+                (com.jclinical.core.events.BillingEntitlementChangedEvent) outboxEvents.get(0);
+        org.junit.jupiter.api.Assertions.assertNull(first.previousStatus());
+        com.jclinical.core.events.BillingEntitlementChangedEvent second =
+                (com.jclinical.core.events.BillingEntitlementChangedEvent) outboxEvents.get(1);
+        org.junit.jupiter.api.Assertions.assertEquals(clinicId, second.clinicId());
+        org.junit.jupiter.api.Assertions.assertEquals("PRO", second.planCode());
+        org.junit.jupiter.api.Assertions.assertEquals("GRACE", second.status());
+        org.junit.jupiter.api.Assertions.assertEquals("PLUS", second.previousPlanCode());
+        org.junit.jupiter.api.Assertions.assertEquals("ACTIVE", second.previousStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(2, second.extraUsers());
+        org.junit.jupiter.api.Assertions.assertEquals(10L, second.extraStorageBytes());
+        org.junit.jupiter.api.Assertions.assertEquals(clock.instant(), second.occurredAt());
+        org.junit.jupiter.api.Assertions.assertNotEquals(first.sourceEventId(), second.sourceEventId());
+    }
+
+    @Test
+    void aRejectedCommandEnqueuesNothing() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> service.assignPlan(null));
+
+        org.junit.jupiter.api.Assertions.assertTrue(outboxKeys.isEmpty());
     }
 
     private static final class FakeRepository implements ClinicEntitlementRepositoryPort {

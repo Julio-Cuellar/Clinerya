@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.domain.ports.out.TransactionRunnerPort;
 import com.jclinical.core.plan.ClinicPlanCode;
 import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.plan.PlanStatus;
@@ -31,6 +32,9 @@ class StripeBillingServiceTest {
     private final List<String> invoiceChecks = new ArrayList<>();
     private PlanSnapshot current;
     private String failingSaveFor;
+    private final List<String> outboxKeys = new ArrayList<>();
+    private final List<Object> outboxEvents = new ArrayList<>();
+    private int transactions;
     private StripeBillingService service;
 
     @BeforeEach
@@ -84,12 +88,21 @@ class StripeBillingServiceTest {
                 store.put(record.subscriptionId(), record);
             }
         };
-        service = new StripeBillingService(plans, subscriptions, invoices);
+        service = new StripeBillingService(plans, subscriptions, invoices, (key, outboxEvent) -> {
+            outboxKeys.add(key);
+            outboxEvents.add(outboxEvent);
+        }, new TransactionRunnerPort() {
+            @Override
+            public <T> T inTransaction(java.util.function.Supplier<T> work) {
+                transactions++;
+                return work.get();
+            }
+        });
     }
 
     private BillingEvent event(BillingEventType type, long secondsAfterT0, String invoiceId, ClinicPlanCode plan) {
         return new BillingEvent("evt_" + type + secondsAfterT0, type, T0.plusSeconds(secondsAfterT0),
-                "sub_1", "cus_1", invoiceId, clinicId, plan, 2, 0L);
+                "sub_1", "cus_1", invoiceId, clinicId, plan, 2, 0L, 59_900L, "mxn");
     }
 
     @Test
@@ -280,5 +293,72 @@ class StripeBillingServiceTest {
         assertEquals(1, result.expired());
         assertEquals(1, result.failed());
         assertNull(store.get("sub_1").graceUntil());
+    }
+
+    @Test
+    void anAppliedInvoiceEnqueuesOnePaidEventKeyedByTheInvoice() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+
+        assertEquals(List.of("billing.invoice.paid"), outboxKeys);
+        com.jclinical.core.events.BillingInvoicePaidEvent paid =
+                (com.jclinical.core.events.BillingInvoicePaidEvent) outboxEvents.get(0);
+        assertEquals("stripe-invoice:in_1", paid.sourceEventId());
+        assertEquals(clinicId, paid.clinicId());
+        assertEquals("sub_1", paid.subscriptionId());
+        assertEquals("in_1", paid.invoiceId());
+        assertEquals("PRO", paid.planCode());
+        assertEquals(59_900L, paid.amountPaidCents());
+        assertEquals("mxn", paid.currency());
+        assertEquals(T0, paid.paidAt());
+    }
+
+    @Test
+    void aDuplicateOrStaleInvoiceEnqueuesNothing() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAID, 5, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 100, null, null));
+        outboxKeys.clear();
+        outboxEvents.clear();
+
+        service.handle(event(BillingEventType.INVOICE_PAID, 50, "in_2", ClinicPlanCode.PRO));
+
+        assertTrue(outboxKeys.isEmpty());
+    }
+
+    @Test
+    void anAppliedPaymentFailureEnqueuesTheFailureWithItsGraceDeadline() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        outboxKeys.clear();
+        outboxEvents.clear();
+
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, "in_2", null));
+
+        assertEquals(List.of("billing.invoice.payment_failed"), outboxKeys);
+        com.jclinical.core.events.BillingPaymentFailedEvent failed =
+                (com.jclinical.core.events.BillingPaymentFailedEvent) outboxEvents.get(0);
+        assertEquals("stripe-event:evt_INVOICE_PAYMENT_FAILED60", failed.sourceEventId());
+        assertEquals(clinicId, failed.clinicId());
+        assertEquals("in_2", failed.invoiceId());
+        assertEquals("PRO", failed.planCode());
+        assertEquals(T0.plusSeconds(60).plus(Duration.ofDays(7)), failed.graceUntil());
+    }
+
+    @Test
+    void aFailureOnAPlanThatCannotEnterGraceEnqueuesNothing() {
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+
+        assertTrue(outboxKeys.isEmpty());
+    }
+
+    @Test
+    void eachExpiredGraceRunsInsideItsOwnTransaction() {
+        service.handle(event(BillingEventType.INVOICE_PAID, 0, "in_1", ClinicPlanCode.PRO));
+        service.handle(event(BillingEventType.INVOICE_PAYMENT_FAILED, 60, null, null));
+        Instant deadline = store.get("sub_1").graceUntil();
+        transactions = 0;
+
+        service.expireGrace(deadline);
+
+        assertEquals(1, transactions);
     }
 }

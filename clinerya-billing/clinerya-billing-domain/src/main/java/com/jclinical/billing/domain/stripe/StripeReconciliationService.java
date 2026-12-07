@@ -1,6 +1,7 @@
 package com.jclinical.billing.domain.stripe;
 
 import com.jclinical.billing.domain.model.AssignPlanCommand;
+import com.jclinical.billing.domain.ports.out.TransactionRunnerPort;
 import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.plan.PlanStatus;
 import java.time.Instant;
@@ -10,7 +11,8 @@ import java.util.Optional;
  * Red de seguridad de los webhooks: compara cada suscripción local con lo que Stripe dice hoy y
  * corrige lo que un evento perdido dejó mal. Reutiliza las reglas de {@link StripeBillingService}
  * emitiendo el mismo evento que Stripe debió mandar, así que el plan solo sube con una factura
- * pagada y una factura nunca se aplica dos veces.
+ * pagada y una factura nunca se aplica dos veces. Cada suscripción se concilia en su propia
+ * transacción, de modo que el cambio de plan y su evento de salida se guardan juntos o no se guardan.
  */
 public class StripeReconciliationService {
 
@@ -18,16 +20,19 @@ public class StripeReconciliationService {
     private final PlanAssignmentPort plans;
     private final SubscriptionRepositoryPort subscriptions;
     private final SubscriptionStatePort remoteState;
+    private final TransactionRunnerPort transactions;
 
     public StripeReconciliationService(
             StripeBillingService billing,
             PlanAssignmentPort plans,
             SubscriptionRepositoryPort subscriptions,
-            SubscriptionStatePort remoteState) {
+            SubscriptionStatePort remoteState,
+            TransactionRunnerPort transactions) {
         this.billing = billing;
         this.plans = plans;
         this.subscriptions = subscriptions;
         this.remoteState = remoteState;
+        this.transactions = transactions;
     }
 
     public ReconcileResult reconcile(Instant now) {
@@ -37,7 +42,7 @@ public class StripeReconciliationService {
         for (SubscriptionRecord record : subscriptions.findAll()) {
             checked++;
             try {
-                if (reconcileOne(record, now)) {
+                if (transactions.inTransaction(() -> reconcileOne(record, now))) {
                     corrected++;
                 }
             } catch (RuntimeException e) {
@@ -96,7 +101,9 @@ public class StripeReconciliationService {
                 record.clinicId(),
                 withPlan ? remote.planCode() : null,
                 withPlan ? remote.extraUsers() : 0,
-                withPlan ? remote.extraStorageBytes() : 0L);
+                withPlan ? remote.extraStorageBytes() : 0L,
+                withPlan ? remote.amountPaidCents() : 0L,
+                withPlan ? remote.currency() : null);
         return billing.handle(event) == HandleOutcome.APPLIED;
     }
 }

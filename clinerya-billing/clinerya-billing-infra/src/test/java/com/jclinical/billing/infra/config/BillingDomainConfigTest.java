@@ -27,7 +27,7 @@ class BillingDomainConfigTest {
 
     @Test
     void createsThePlanServiceWithTheConfiguredCacheTtl() {
-        ClinicPlanService service = config.clinicPlanService(repository, audit, 30);
+        ClinicPlanService service = config.clinicPlanService(repository, audit, (key, event) -> { }, 30);
         UUID clinicId = UUID.randomUUID();
         when(repository.findByClinicId(clinicId))
                 .thenReturn(Optional.of(new ClinicEntitlement(clinicId, ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L)));
