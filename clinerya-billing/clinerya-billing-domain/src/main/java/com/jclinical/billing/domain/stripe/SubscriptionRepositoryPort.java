@@ -14,5 +14,7 @@ public interface SubscriptionRepositoryPort {
     /** Suscripciones cuya gracia terminó en {@code now} o antes. */
     List<SubscriptionRecord> findGraceExpiredBy(Instant now);
 
+    List<SubscriptionRecord> findAll();
+
     void save(SubscriptionRecord record);
 }

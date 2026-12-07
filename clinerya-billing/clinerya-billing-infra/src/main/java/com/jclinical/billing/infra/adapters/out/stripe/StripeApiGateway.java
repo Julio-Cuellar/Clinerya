@@ -1,12 +1,16 @@
 package com.jclinical.billing.infra.adapters.out.stripe;
 
+import com.jclinical.billing.domain.stripe.RemoteSubscription;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Invoice;
+import com.stripe.model.Subscription;
+import com.stripe.param.SubscriptionRetrieveParams;
 import com.stripe.model.billingportal.Session;
 import com.stripe.param.InvoiceListParams;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.billingportal.SessionCreateParams;
 import java.util.List;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,6 +63,20 @@ public class StripeApiGateway implements StripeGateway {
         } catch (StripeException ex) {
             log.error("Stripe rechazo la consulta de facturas: code={}", ex.getCode());
             throw new IllegalStateException("No se pudo consultar el historial de facturacion. Intenta de nuevo.");
+        }
+    }
+
+    @Override
+    public Optional<RemoteSubscription> fetch(String subscriptionId) {
+        try {
+            SubscriptionRetrieveParams params = SubscriptionRetrieveParams.builder().addExpand("latest_invoice").build();
+            return Optional.of(RemoteSubscriptionMapper.from(Subscription.retrieve(subscriptionId, params, options(null))));
+        } catch (StripeException ex) {
+            if ("resource_missing".equals(ex.getCode())) {
+                return Optional.empty();
+            }
+            log.error("Stripe rechazo la consulta de la suscripcion: code={}", ex.getCode());
+            throw new IllegalStateException("No se pudo consultar la suscripcion en Stripe.");
         }
     }
 

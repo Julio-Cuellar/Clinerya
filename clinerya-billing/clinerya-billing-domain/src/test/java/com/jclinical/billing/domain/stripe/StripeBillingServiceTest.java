@@ -72,6 +72,11 @@ class StripeBillingServiceTest {
             }
 
             @Override
+            public List<SubscriptionRecord> findAll() {
+                return List.copyOf(store.values());
+            }
+
+            @Override
             public void save(SubscriptionRecord record) {
                 if (failingSaveFor != null && failingSaveFor.equals(record.subscriptionId())) {
                     throw new IllegalStateException("db down");

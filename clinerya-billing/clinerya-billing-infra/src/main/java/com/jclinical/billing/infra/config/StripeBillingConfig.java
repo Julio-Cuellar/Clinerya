@@ -4,6 +4,8 @@ import com.jclinical.billing.domain.stripe.AppliedInvoicePort;
 import com.jclinical.billing.domain.stripe.PlanAssignmentPort;
 import com.jclinical.billing.domain.stripe.StripeBillingService;
 import com.jclinical.billing.domain.stripe.StripeEventInboxPort;
+import com.jclinical.billing.domain.stripe.StripeReconciliationService;
+import com.jclinical.billing.domain.stripe.SubscriptionStatePort;
 import com.jclinical.billing.domain.stripe.SubscriptionRepositoryPort;
 import com.jclinical.billing.infra.adapters.out.persistence.JdbcAppliedInvoiceRepository;
 import com.jclinical.billing.infra.adapters.out.persistence.JdbcStripeEventInbox;
@@ -61,6 +63,13 @@ public class StripeBillingConfig {
     public StripeBillingService stripeBillingService(
             PlanAssignmentPort plans, SubscriptionRepositoryPort subscriptions, AppliedInvoicePort invoices) {
         return new StripeBillingService(plans, subscriptions, invoices);
+    }
+
+    @Bean
+    public StripeReconciliationService stripeReconciliationService(
+            StripeBillingService billing, PlanAssignmentPort plans, SubscriptionRepositoryPort subscriptions,
+            SubscriptionStatePort remoteState) {
+        return new StripeReconciliationService(billing, plans, subscriptions, remoteState);
     }
 
     @Bean

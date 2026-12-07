@@ -76,4 +76,15 @@ class StripeJdbcAdaptersTest {
 
         assertEquals(List.of(record), repository.findGraceExpiredBy(Instant.now()));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allSubscriptionsAreListedOldestFirst() {
+        JdbcSubscriptionRepository repository = new JdbcSubscriptionRepository(jdbc);
+        SubscriptionRecord record = new SubscriptionRecord("sub_1", UUID.randomUUID(), "cus_1", ClinicPlanCode.PRO, 0,
+                0L, null, null);
+        when(jdbc.query(contains("order by updated_at"), any(RowMapper.class))).thenReturn(List.of(record));
+
+        assertEquals(List.of(record), repository.findAll());
+    }
 }

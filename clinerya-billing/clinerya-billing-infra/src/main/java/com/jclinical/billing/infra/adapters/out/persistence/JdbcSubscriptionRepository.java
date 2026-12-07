@@ -44,6 +44,11 @@ public class JdbcSubscriptionRepository implements SubscriptionRepositoryPort {
     }
 
     @Override
+    public List<SubscriptionRecord> findAll() {
+        return jdbc.query(COLUMNS + "order by updated_at", MAPPER);
+    }
+
+    @Override
     public void save(SubscriptionRecord record) {
         jdbc.update(
                 "INSERT INTO billing.stripe_subscriptions (subscription_id, clinic_id, customer_id, plan_code, "
