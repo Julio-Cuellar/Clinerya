@@ -1,9 +1,12 @@
 package com.jclinical.billing.infra.adapters.out.stripe;
 
 import com.stripe.exception.StripeException;
+import com.stripe.model.Invoice;
 import com.stripe.model.billingportal.Session;
+import com.stripe.param.InvoiceListParams;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.billingportal.SessionCreateParams;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,6 +45,20 @@ public class StripeApiGateway implements StripeGateway {
         } catch (StripeException ex) {
             log.error("Stripe rechazo la sesion del portal: code={}", ex.getCode());
             throw new IllegalStateException("No se pudo abrir el portal de facturacion. Intenta de nuevo.");
+        }
+    }
+
+    @Override
+    public List<InvoiceSummary> listInvoices(String stripeCustomerId) {
+        try {
+            InvoiceListParams params = InvoiceListParams.builder().setCustomer(stripeCustomerId).setLimit(24L).build();
+            return Invoice.list(params, options(null)).getData().stream()
+                    .filter(invoice -> !"draft".equals(invoice.getStatus()))
+                    .map(InvoiceSummary::from)
+                    .toList();
+        } catch (StripeException ex) {
+            log.error("Stripe rechazo la consulta de facturas: code={}", ex.getCode());
+            throw new IllegalStateException("No se pudo consultar el historial de facturacion. Intenta de nuevo.");
         }
     }
 

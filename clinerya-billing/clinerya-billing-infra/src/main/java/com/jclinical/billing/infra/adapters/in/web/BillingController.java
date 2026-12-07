@@ -5,16 +5,19 @@ import com.jclinical.billing.domain.stripe.SubscriptionRepositoryPort;
 import com.jclinical.billing.infra.adapters.in.web.dto.CheckoutRequestBody;
 import com.jclinical.billing.infra.adapters.in.web.dto.UrlResponse;
 import com.jclinical.billing.infra.adapters.out.stripe.CheckoutCommand;
+import com.jclinical.billing.infra.adapters.out.stripe.InvoiceSummary;
 import com.jclinical.billing.infra.adapters.out.stripe.StripeGateway;
 import com.jclinical.core.plan.ClinicOwnerPort;
 import com.jclinical.core.plan.ClinicPlanCode;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.users.domain.model.User;
 import com.jclinical.users.infra.security.CurrentUserResolver;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -71,6 +74,17 @@ public class BillingController {
         String returnUrl = (frontendBaseUrl.endsWith("/") ? frontendBaseUrl.substring(0, frontendBaseUrl.length() - 1) : frontendBaseUrl)
                 + "/configuracion";
         return ResponseEntity.ok(new UrlResponse(gateway.createPortalUrl(customerId, returnUrl)));
+    }
+
+    /** Historial de facturación: solo el titular, y vacío mientras la clínica no tenga cliente en Stripe. */
+    @GetMapping("/invoices")
+    public ResponseEntity<List<InvoiceSummary>> invoices(@PathVariable UUID clinicId) {
+        requireOwner(clinicId);
+        List<InvoiceSummary> history = subscriptions.findByClinicId(clinicId)
+                .map(SubscriptionRecord::customerId)
+                .map(gateway::listInvoices)
+                .orElse(List.of());
+        return ResponseEntity.ok(history);
     }
 
     private void requireOwner(UUID clinicId) {

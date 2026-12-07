@@ -14,7 +14,7 @@ import type {
   UpdateClinicRequest,
   UpdateClinicSpecialtyRequest
 } from "@modules/clinics/types";
-import type { AssignPlanRequest, ClinicPlan, PlanCatalog, PlanUsage } from "@modules/billing/types";
+import type { AssignPlanRequest, ClinicPlan, InvoiceSummary, PlanCatalog, PlanUsage } from "@modules/billing/types";
 import type { PatientResponse, RegisterPatientRequest, UpdatePatientRequest } from "@modules/patients/types";
 import type {
   AttachmentMeta,
@@ -288,6 +288,7 @@ export const planApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body)
     }),
+  invoices: (clinicId: string) => request<InvoiceSummary[]>(`/v1/clinics/${clinicId}/billing/invoices`),
   openBillingPortal: (clinicId: string) =>
     request<{ url: string }>(`/v1/clinics/${clinicId}/billing/portal`, { method: "POST" }),
   assignPlan: (clinicId: string, body: AssignPlanRequest) =>

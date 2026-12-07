@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { AppShell } from "@app/AppShell";
 import { AuthScreen } from "@modules/auth/screens/AuthScreen";
-import { ClinicSetupScreen } from "@modules/clinics/screens/ClinicSetupScreen";
+import { markClinicSetupPending } from "@modules/clinics/lib/pendingClinicSetup";
 import { ConfirmStaffScreen } from "@modules/auth/screens/ConfirmStaffScreen";
 import { PasswordResetScreen } from "@modules/auth/screens/PasswordResetScreen";
 import { AcceptSharingScreen } from "@modules/collaboration/screens/AcceptSharingScreen";
+import { OnboardingGate } from "@modules/billing/screens/OnboardingGate";
 import { PublicPlansScreen } from "@modules/billing/screens/PublicPlansScreen";
 import { ShareViewScreen } from "@modules/collaboration/screens/ShareViewScreen";
 import { authApi, sessionStore } from "@shared/api/api";
@@ -13,7 +14,6 @@ import type { Theme } from "@modules/settings/themeTypes";
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(() => sessionStore.getUser());
-  const [needsClinicSetup, setNeedsClinicSetup] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("medicloud.theme") as Theme) ?? "light");
   const [colorPalette, setColorPalette] = useState<string>(() => localStorage.getItem("medicloud.color-palette") ?? "default");
 
@@ -80,33 +80,24 @@ export default function App() {
       <AuthScreen
         onAuthenticated={setUser}
         onVerifiedAndAuthenticated={(profile) => {
+          // Primero se elige y paga el plan; los datos de la clínica se piden después (ver OnboardingGate).
+          markClinicSetupPending(profile.id);
           setUser(profile);
-          setNeedsClinicSetup(true);
-        }}
-      />
-    );
-  }
-
-  if (needsClinicSetup) {
-    return (
-      <ClinicSetupScreen
-        user={user}
-        onDone={(updatedUser) => {
-          setUser(updatedUser);
-          setNeedsClinicSetup(false);
         }}
       />
     );
   }
 
   return (
-    <AppShell
-      user={user}
-      setUser={setUser}
-      theme={theme}
-      setTheme={setTheme}
-      colorPalette={colorPalette}
-      setColorPalette={setColorPalette}
-    />
+    <OnboardingGate user={user} setUser={setUser}>
+      <AppShell
+        user={user}
+        setUser={setUser}
+        theme={theme}
+        setTheme={setTheme}
+        colorPalette={colorPalette}
+        setColorPalette={setColorPalette}
+      />
+    </OnboardingGate>
   );
 }

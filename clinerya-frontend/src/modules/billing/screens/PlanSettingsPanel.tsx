@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getFriendlyError, planApi } from "@shared/api/api";
+import { InvoiceHistory } from "./InvoiceHistory";
 import { buildAssignPlanRequest } from "../assignPlan";
 import { billingReturnState, newIdempotencyKey } from "../billingReturn";
 import { formatStorage, quotaLevel, quotaPercent, quotaWarnings } from "../planQuota";
@@ -25,7 +26,7 @@ const PLAN_OPTIONS: PlanCode[] = ["PLUS", "PRO", "MAX"];
 const STATUS_OPTIONS: PlanStatus[] = ["ACTIVE", "GRACE", "LAPSED"];
 
 /** Selector de pruebas: cambia el plan de la clinica sin Stripe (solo admin de plataforma, flag encendido). */
-function PlanAdminSelector({ clinicId, current, onChanged }: { clinicId: string; current: ClinicPlan | null; onChanged: () => void }) {
+export function PlanAdminSelector({ clinicId, current, onChanged }: { clinicId: string; current: ClinicPlan | null; onChanged: () => void }) {
   const [planCode, setPlanCode] = useState<PlanCode>(current?.planCode ?? "PLUS");
   const [status, setStatus] = useState<PlanStatus>("ACTIVE");
   const [extraUsers, setExtraUsers] = useState(0);
@@ -232,6 +233,7 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
       <QuotaRow label="Consultorios" used={usage.activeRooms} limit={usage.roomLimit} display={String} />
       <QuotaRow label="Almacenamiento" used={usage.storageBytes} limit={usage.storageLimitBytes} display={formatStorage} />
       <PlanPaymentActions clinicId={clinicId} hasPlan />
+      <InvoiceHistory clinicId={clinicId} />
       {canAssign && <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={reloadPermissions} />}
     </section>
   );

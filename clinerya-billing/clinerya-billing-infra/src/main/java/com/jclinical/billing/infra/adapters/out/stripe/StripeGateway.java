@@ -1,5 +1,7 @@
 package com.jclinical.billing.infra.adapters.out.stripe;
 
+import java.util.List;
+
 /** Salida hacia Stripe. Separada de la implementación para poder probar el flujo sin red. */
 public interface StripeGateway {
 
@@ -8,4 +10,7 @@ public interface StripeGateway {
 
     /** @return la URL del portal del cliente para cambiar tarjeta o cancelar */
     String createPortalUrl(String stripeCustomerId, String returnUrl);
+
+    /** @return las facturas del cliente en Stripe, de la más reciente a la más antigua (sin borradores) */
+    List<InvoiceSummary> listInvoices(String stripeCustomerId);
 }

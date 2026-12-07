@@ -13,12 +13,15 @@ import com.jclinical.billing.domain.stripe.SubscriptionRecord;
 import com.jclinical.billing.domain.stripe.SubscriptionRepositoryPort;
 import com.jclinical.billing.infra.adapters.in.web.dto.CheckoutRequestBody;
 import com.jclinical.billing.infra.adapters.out.stripe.CheckoutCommand;
+import com.jclinical.billing.infra.adapters.out.stripe.InvoiceSummary;
 import com.jclinical.billing.infra.adapters.out.stripe.StripeGateway;
 import com.jclinical.core.plan.ClinicOwnerPort;
 import com.jclinical.core.plan.ClinicPlanCode;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.users.domain.model.User;
 import com.jclinical.users.infra.security.CurrentUserResolver;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -98,5 +101,37 @@ class BillingControllerTest {
         when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.empty());
 
         assertThrows(IllegalStateException.class, () -> controller.portal(clinicId));
+    }
+
+    @Test
+    void ownerSeesTheBillingHistoryOfTheStripeCustomer() {
+        loginAs(ownerId);
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.of(
+                new SubscriptionRecord("sub_1", clinicId, "cus_1", ClinicPlanCode.PRO, 0, 0L, null, null)));
+        InvoiceSummary invoice = new InvoiceSummary("in_1", "ABC-0001", Instant.parse("2026-12-07T16:23:33Z"),
+                59900L, "mxn", "paid", "https://invoice.stripe.com/i/x", "https://pay.stripe.com/invoice/x/pdf");
+        when(gateway.listInvoices("cus_1")).thenReturn(List.of(invoice));
+
+        var response = controller.invoices(clinicId);
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(List.of(invoice), response.getBody());
+    }
+
+    @Test
+    void billingHistoryIsEmptyWhileTheClinicHasNoStripeCustomer() {
+        loginAs(ownerId);
+        when(subscriptions.findByClinicId(clinicId)).thenReturn(Optional.empty());
+
+        assertEquals(List.of(), controller.invoices(clinicId).getBody());
+        verify(gateway, never()).listInvoices(anyString());
+    }
+
+    @Test
+    void onlyTheOwnerSeesTheBillingHistory() {
+        loginAs(UUID.randomUUID());
+
+        assertThrows(ClinicAccessDeniedException.class, () -> controller.invoices(clinicId));
+        verify(gateway, never()).listInvoices(anyString());
     }
 }

@@ -63,3 +63,15 @@ export interface AssignPlanRequest {
   extraStorageBytes: number;
   reason: string;
 }
+
+/** Factura de Stripe tal como la muestra el historial de facturación. */
+export interface InvoiceSummary {
+  id: string;
+  number: string | null;
+  createdAt: string | null;
+  totalCents: number;
+  currency: string | null;
+  status: string | null;
+  hostedInvoiceUrl: string | null;
+  pdfUrl: string | null;
+}

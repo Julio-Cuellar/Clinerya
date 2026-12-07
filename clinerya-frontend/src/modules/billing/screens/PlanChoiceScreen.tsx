@@ -1,0 +1,83 @@
+import { useEffect, useState } from "react";
+import { ApiClientError, getFriendlyError, planApi } from "@shared/api/api";
+import { newIdempotencyKey, type BillingReturnState } from "../billingReturn";
+import { formatStorage } from "../planQuota";
+import type { PlanCatalog, PlanCode } from "../types";
+
+const priceFormat = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+
+/**
+ * Primera pantalla después del registro: se elige y se paga el plan antes de configurar la clínica.
+ * Al pagar se sale a Stripe y se regresa a la misma sesión (el token vive en el navegador).
+ */
+export function PlanChoiceScreen({
+  clinicId,
+  returnState,
+  testTools
+}: {
+  clinicId: string;
+  returnState: BillingReturnState | null;
+  /** Selector de pruebas para administradores de plataforma; no aparece para clientes. */
+  testTools?: React.ReactNode;
+}) {
+  const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
+  const [error, setError] = useState("");
+  const [busyCode, setBusyCode] = useState<PlanCode | null>(null);
+
+  useEffect(() => {
+    planApi.publicCatalog().then(setCatalog).catch((caught) => setError(getFriendlyError(caught)));
+  }, []);
+
+  const choose = async (planCode: PlanCode) => {
+    setError("");
+    setBusyCode(planCode);
+    try {
+      const { url } = await planApi.startCheckout(clinicId, { planCode, extraUsers: 0 }, newIdempotencyKey());
+      window.location.assign(url);
+    } catch (caught) {
+      setBusyCode(null);
+      setError(
+        caught instanceof ApiClientError && caught.status === 403
+          ? "Solo el titular de la clínica puede contratar el plan. Pídele que inicie sesión y lo elija."
+          : getFriendlyError(caught)
+      );
+    }
+  };
+
+  return (
+    <main className="plan-choice">
+      <div className="brand-row">
+        <span className="brand-dot" />
+        <span className="brand-word">Clinerya</span>
+      </div>
+      <h1>Elige tu plan para comenzar</h1>
+      <p className="description">
+        Incluye 14 días de prueba. Registras tu tarjeta ahora y no se te cobra hasta que termine la prueba; puedes cancelar antes.
+        Precios en MXN por mes, sin IVA.
+      </p>
+      {returnState === "cancelled" && <p role="status">Cancelaste el pago. No se hizo ningún cargo. Puedes elegir un plan cuando quieras.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!catalog && !error && <p className="description">Cargando planes...</p>}
+      {catalog && (
+        <div className="public-plans-grid">
+          {catalog.plans.map((plan) => (
+            <article className="public-plan-card" key={plan.code}>
+              <h2>{plan.name}</h2>
+              <p className="public-plan-price">{priceFormat.format(plan.monthlyPriceMxn)} / mes</p>
+              <ul>
+                <li>{plan.includedUsers === null ? "Usuarios ilimitados" : `${plan.includedUsers} usuarios incluidos`}</li>
+                <li>{plan.maxRooms === null ? "Consultorios ilimitados" : `${plan.maxRooms} consultorio(s)`}</li>
+                <li>{plan.includedStorageBytes === null ? "Almacenamiento ilimitado" : `${formatStorage(plan.includedStorageBytes)} de almacenamiento`}</li>
+                {plan.modules.map((module) => <li key={module}>{module}</li>)}
+              </ul>
+              <button className="btn primary" type="button" disabled={busyCode !== null} onClick={() => choose(plan.code)}>
+                {busyCode === plan.code ? "Abriendo Stripe..." : `Empezar prueba de 14 días con ${plan.name}`}
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
+      {testTools}
+    </main>
+  );
+}
