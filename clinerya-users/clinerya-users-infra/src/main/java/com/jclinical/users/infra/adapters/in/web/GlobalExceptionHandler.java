@@ -1,5 +1,6 @@
 package com.jclinical.users.infra.adapters.in.web;
 
+import com.jclinical.core.plan.PlanFeatureNotIncludedException;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.PlatformAccessDeniedException;
 import com.jclinical.core.security.RecipientVerificationRequiredException;
@@ -49,6 +50,19 @@ public class GlobalExceptionHandler {
         body.put("code", "RECIPIENT_VERIFICATION_REQUIRED");
         body.put("message", ex.getMessage());
         return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(body);
+    }
+
+    @ExceptionHandler(PlanFeatureNotIncludedException.class)
+    public ResponseEntity<Map<String, Object>> handlePlanFeatureNotIncluded(PlanFeatureNotIncludedException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("status", HttpStatus.CONFLICT.value());
+        body.put("error", "Conflict");
+        body.put("code", "PLAN_FEATURE_NOT_INCLUDED");
+        body.put("permission", ex.permission().name());
+        body.put("requiredPlan", ex.requiredPlan().name());
+        body.put("message", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

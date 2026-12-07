@@ -136,6 +136,19 @@ class UserSupportingAdaptersTest {
     }
 
     @Test
+    void globalExceptionHandlerReportsAFeatureOutsideThePlanAsConflictWithTheRequiredPlan() {
+        var response = new GlobalExceptionHandler().handlePlanFeatureNotIncluded(
+                new com.jclinical.core.plan.PlanFeatureNotIncludedException(
+                        StaffPermission.MANAGE_ACCOUNTING, com.jclinical.core.plan.ClinicPlanCode.PRO));
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_FEATURE_NOT_INCLUDED", response.getBody().get("code"));
+        assertEquals("PRO", response.getBody().get("requiredPlan"));
+        assertEquals("MANAGE_ACCOUNTING", response.getBody().get("permission"));
+        assertTrue(response.getBody().get("message").toString().contains("Pro"));
+    }
+
+    @Test
     void globalExceptionHandlerMapsExpectedStatusAndDoesNotLeakUnexpectedErrors() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         var clinicDenied = handler.handleClinicAccessDeniedException(new ClinicAccessDeniedException("sin clínica"));

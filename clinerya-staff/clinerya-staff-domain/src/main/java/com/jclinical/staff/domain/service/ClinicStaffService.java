@@ -5,6 +5,10 @@ import com.jclinical.staff.domain.model.ClinicStaffInvitation;
 import com.jclinical.staff.domain.model.DoctorCredentialStatus;
 import com.jclinical.staff.domain.model.DoctorProfile;
 import com.jclinical.staff.domain.model.StaffRole;
+import com.jclinical.core.plan.ClinicPlanCatalog;
+import com.jclinical.core.plan.ClinicPlanEntitlementPort;
+import com.jclinical.core.plan.PlanFeatureNotIncludedException;
+import com.jclinical.core.plan.PlanSnapshot;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.staff.domain.model.StaffPermissionOverride;
 import com.jclinical.staff.domain.model.StaffPermissionOverrideState;
@@ -37,19 +41,22 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
     private final ClinicStaffInvitationRepositoryPort invitationRepository;
     private final StaffPermissionOverrideRepositoryPort permissionOverrideRepository;
     private final StaffInvitationNotifierPort invitationNotifier;
+    private final ClinicPlanEntitlementPort planPort;
 
     public ClinicStaffService(ClinicStaffRepositoryPort clinicStaffRepository,
                                DoctorProfileRepositoryPort doctorProfileRepository,
                                UserDirectoryPort userDirectory,
                                ClinicStaffInvitationRepositoryPort invitationRepository,
                                StaffPermissionOverrideRepositoryPort permissionOverrideRepository,
-                               StaffInvitationNotifierPort invitationNotifier) {
+                               StaffInvitationNotifierPort invitationNotifier,
+                               ClinicPlanEntitlementPort planPort) {
         this.clinicStaffRepository = clinicStaffRepository;
         this.doctorProfileRepository = doctorProfileRepository;
         this.userDirectory = userDirectory;
         this.invitationRepository = invitationRepository;
         this.permissionOverrideRepository = permissionOverrideRepository;
         this.invitationNotifier = invitationNotifier;
+        this.planPort = planPort;
     }
 
     @Override
@@ -215,15 +222,18 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
                 .findByClinicIdAndStaffId(clinicId, staffId).stream()
                 .collect(Collectors.toMap(StaffPermissionOverride::getPermission, StaffPermissionOverride::getState));
         Set<StaffPermission> defaults = defaultPermissions(staff.getRole());
+        Optional<PlanSnapshot> plan = findPlanFailClosed(clinicId);
 
         List<ManageClinicStaffUseCase.PermissionItem> items = List.of(StaffPermission.values()).stream()
                 .map(permission -> {
                     StaffPermissionOverrideState state = superAdmin
                             ? StaffPermissionOverrideState.INHERIT
                             : overrides.getOrDefault(permission, StaffPermissionOverrideState.INHERIT);
-                    boolean enabled = superAdmin || state == StaffPermissionOverrideState.GRANTED
+                    boolean grantedByRole = superAdmin || state == StaffPermissionOverrideState.GRANTED
                             || (state == StaffPermissionOverrideState.INHERIT && defaults.contains(permission));
-                    return new ManageClinicStaffUseCase.PermissionItem(permission, state, enabled);
+                    boolean includedInPlan = plan.map(snapshot -> snapshot.includes(permission)).orElse(false);
+                    return new ManageClinicStaffUseCase.PermissionItem(
+                            permission, state, grantedByRole && includedInPlan, includedInPlan);
                 })
                 .toList();
 
@@ -237,6 +247,7 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
             throw new IllegalStateException("Los permisos del superadministrador no se pueden modificar.");
         }
         if (changes != null) {
+            requireGrantedPermissionsInPlan(clinicId, changes);
             for (PermissionChange change : changes) {
                 if (change == null || change.permission() == null || change.state() == null) {
                     continue;
@@ -273,6 +284,30 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
         staff.setActive(false);
         staff.setUpdatedAt(LocalDateTime.now());
         clinicStaffRepository.save(staff);
+    }
+
+    /** Un plan ausente o un fallo del puerto se tratan como "sin plan": nada queda habilitado. */
+    private Optional<PlanSnapshot> findPlanFailClosed(UUID clinicId) {
+        try {
+            return planPort.findPlan(clinicId);
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private void requireGrantedPermissionsInPlan(UUID clinicId, List<PermissionChange> changes) {
+        Optional<PlanSnapshot> plan = findPlanFailClosed(clinicId);
+        for (PermissionChange change : changes) {
+            if (change == null || change.permission() == null
+                    || change.state() != StaffPermissionOverrideState.GRANTED) {
+                continue;
+            }
+            if (plan.map(snapshot -> snapshot.includes(change.permission())).orElse(false)) {
+                continue;
+            }
+            throw new PlanFeatureNotIncludedException(
+                    change.permission(), ClinicPlanCatalog.minimumPlanFor(change.permission()));
+        }
     }
 
     private ClinicStaff findActiveStaff(UUID clinicId, UUID staffId) {
