@@ -2,6 +2,7 @@ package com.jclinical.integrations.infra.adapters.out.google;
 
 import com.jclinical.integrations.domain.ports.out.GoogleOAuthPort;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -27,6 +28,7 @@ public class GoogleOAuthClient implements GoogleOAuthPort {
     private final String redirectUri;
     private final WebClient webClient;
 
+    @Autowired
     public GoogleOAuthClient(
             @Value("${google.oauth.client-id:}") String clientId,
             @Value("${google.oauth.client-secret:}") String clientSecret,
