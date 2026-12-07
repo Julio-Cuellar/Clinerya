@@ -177,6 +177,19 @@ class PlanControllersTest {
         verify(assigner, never()).assign(any());
     }
 
+    @Test
+    void availabilityProbeIsOnlyOpenToPlatformAdmins() {
+        TransactionalPlanAssigner assigner = mock(TransactionalPlanAssigner.class);
+        PlatformPlanController controller = new PlatformPlanController(assigner, resolver);
+
+        when(resolver.getCurrentUser()).thenReturn(User.builder().id(UUID.randomUUID()).platformAdmin(false).build());
+        assertThrows(PlatformAccessDeniedException.class, () -> controller.availability(clinicId));
+
+        when(resolver.getCurrentUser()).thenReturn(User.builder().id(UUID.randomUUID()).platformAdmin(true).build());
+        assertEquals(204, controller.availability(clinicId).getStatusCode().value());
+        verify(assigner, never()).assign(any());
+    }
+
     private ClinicPlanController controller() {
         return new ClinicPlanController(planPort, usagePort, resolver);
     }

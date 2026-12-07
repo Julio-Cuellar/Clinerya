@@ -53,3 +53,13 @@ export interface QuotaWarning {
   label: string;
   percent: number | null;
 }
+
+export type PlanStatus = "ACTIVE" | "GRACE" | "LAPSED";
+
+export interface AssignPlanRequest {
+  planCode: PlanCode;
+  status: PlanStatus;
+  extraUsers: number;
+  extraStorageBytes: number;
+  reason: string;
+}
