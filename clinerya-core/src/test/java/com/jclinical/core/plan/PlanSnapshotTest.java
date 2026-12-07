@@ -60,4 +60,50 @@ class PlanSnapshotTest {
         assertThat(ex.current()).isEqualTo(5);
         assertThat(ex.getMessage()).isNotBlank();
     }
+
+    @Test
+    void lapsedPlanKeepsReadingAndPatientExportButNothingThatWrites() {
+        PlanSnapshot lapsed = new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.LAPSED, 0, 0);
+
+        assertThat(lapsed.enables(StaffPermission.VIEW_PATIENTS)).isTrue();
+        assertThat(lapsed.enables(StaffPermission.VIEW_MEDICAL_RECORDS)).isTrue();
+        assertThat(lapsed.enables(StaffPermission.VIEW_ACCOUNTING)).isTrue();
+        assertThat(lapsed.enables(StaffPermission.EXPORT_PATIENTS)).isTrue();
+
+        assertThat(lapsed.enables(StaffPermission.CREATE_APPOINTMENTS)).isFalse();
+        assertThat(lapsed.enables(StaffPermission.CREATE_CLINICAL_NOTES)).isFalse();
+        assertThat(lapsed.enables(StaffPermission.MANAGE_CASH)).isFalse();
+        assertThat(lapsed.enables(StaffPermission.MANAGE_STAFF)).isFalse();
+        assertThat(lapsed.enables(StaffPermission.MANAGE_CLINIC)).isFalse();
+    }
+
+    @Test
+    void lapsedNeverEnablesAReadPermissionTheCodedPlanDoesNotInclude() {
+        PlanSnapshot lapsedPlus = new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.LAPSED, 0, 0);
+
+        assertThat(lapsedPlus.enables(StaffPermission.VIEW_PAYROLL)).isFalse();
+        assertThat(lapsedPlus.enables(StaffPermission.VIEW_PATIENTS)).isTrue();
+    }
+
+    @Test
+    void activeAndGraceEnableEveryPermissionTheirPlanIncludes() {
+        for (PlanStatus status : new PlanStatus[] {PlanStatus.ACTIVE, PlanStatus.GRACE}) {
+            PlanSnapshot snapshot = new PlanSnapshot(ClinicPlanCode.PRO, status, 0, 0);
+            for (StaffPermission permission : StaffPermission.values()) {
+                assertThat(snapshot.enables(permission)).isEqualTo(snapshot.includes(permission));
+            }
+        }
+    }
+
+    @Test
+    void onlyReadPermissionsAndPatientExportSurviveALapse() {
+        PlanSnapshot lapsedMax = new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.LAPSED, 0, 0);
+
+        for (StaffPermission permission : StaffPermission.values()) {
+            boolean readOnly = permission.name().startsWith("VIEW_") || permission == StaffPermission.EXPORT_PATIENTS;
+            assertThat(lapsedMax.enables(permission))
+                    .as(permission.name())
+                    .isEqualTo(readOnly && lapsedMax.includes(permission));
+        }
+    }
 }

@@ -4,7 +4,7 @@ import { clearPendingClinicSetup, isClinicSetupPending } from "@modules/clinics/
 import type { UserProfile } from "@modules/auth/types";
 import { planApi } from "@shared/api/api";
 import { billingReturnState } from "../billingReturn";
-import { resolveOnboardingStage } from "../onboarding";
+import { readOnlyNotice, resolveOnboardingStage } from "../onboarding";
 import type { ClinicPlan } from "../types";
 import { PaymentReturnScreen } from "./PaymentReturnScreen";
 import { PlanAdminSelector } from "./PlanSettingsPanel";
@@ -35,6 +35,7 @@ export function OnboardingGate({
   const [setupPending, setSetupPending] = useState(() => isClinicSetupPending(user.id));
   const [canAssign, setCanAssign] = useState(false);
   const [polls, setPolls] = useState(0);
+  const [reactivating, setReactivating] = useState(false);
 
   const clinicId = clinic?.id;
 
@@ -122,5 +123,25 @@ export function OnboardingGate({
     );
   }
 
-  return <>{children}</>;
+  // Plan vencido: la clinica sigue abierta en solo lectura; el titular puede volver a elegir plan.
+  if (reactivating && clinicId) {
+    return <PlanChoiceScreen clinicId={clinicId} returnState={returnState} onBack={() => setReactivating(false)} />;
+  }
+
+  const notice = readOnlyNotice({ isOwner, hasPlan: plan?.hasPlan ?? false, planStatus: plan?.status ?? null });
+  return (
+    <>
+      {notice && (
+        <div className="read-only-banner" role="status">
+          <span>{notice.message}</span>
+          {notice.canReactivate && (
+            <button className="btn primary" type="button" onClick={() => setReactivating(true)}>
+              Reactivar suscripción
+            </button>
+          )}
+        </div>
+      )}
+      {children}
+    </>
+  );
 }

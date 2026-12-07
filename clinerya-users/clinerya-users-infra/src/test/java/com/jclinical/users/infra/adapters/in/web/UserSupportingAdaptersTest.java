@@ -149,6 +149,15 @@ class UserSupportingAdaptersTest {
     }
 
     @Test
+    void globalExceptionHandlerReportsALapsedPlanAsAReadOnlyConflict() {
+        var response = new GlobalExceptionHandler().handlePlanReadOnly(new com.jclinical.core.plan.PlanReadOnlyException());
+
+        assertEquals(409, response.getStatusCode().value());
+        assertEquals("PLAN_LAPSED_READ_ONLY", response.getBody().get("code"));
+        assertTrue(response.getBody().get("message").toString().contains("solo lectura"));
+    }
+
+    @Test
     void globalExceptionHandlerReportsAFeatureOutsideThePlanAsConflictWithTheRequiredPlan() {
         var response = new GlobalExceptionHandler().handlePlanFeatureNotIncluded(
                 new com.jclinical.core.plan.PlanFeatureNotIncludedException(

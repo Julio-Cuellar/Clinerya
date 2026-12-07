@@ -93,4 +93,21 @@ class PlanLimitGuardTest {
         assertThat(broken.findPlanOrEmpty(UUID.randomUUID())).isEmpty();
         assertThat(healthy.findPlanOrEmpty(UUID.randomUUID())).isPresent();
     }
+
+    @Test
+    void aLapsedPlanIsReadOnlyForEveryWrite() {
+        Optional<PlanSnapshot> lapsed = Optional.of(new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.LAPSED, 0, 0));
+
+        assertThatThrownBy(() -> PlanLimitGuard.requireWritable(lapsed)).isInstanceOf(PlanReadOnlyException.class);
+    }
+
+    @Test
+    void activeGraceAndMissingPlansAreNotBlockedByTheReadOnlyGuard() {
+        for (PlanStatus status : new PlanStatus[] {PlanStatus.ACTIVE, PlanStatus.GRACE}) {
+            Optional<PlanSnapshot> open = Optional.of(new PlanSnapshot(ClinicPlanCode.PLUS, status, 0, 0));
+            assertThatCode(() -> PlanLimitGuard.requireWritable(open)).doesNotThrowAnyException();
+        }
+        // Sin plan decide la capa de permisos (falla cerrada): este guard solo habla del vencimiento.
+        assertThatCode(() -> PlanLimitGuard.requireWritable(Optional.empty())).doesNotThrowAnyException();
+    }
 }

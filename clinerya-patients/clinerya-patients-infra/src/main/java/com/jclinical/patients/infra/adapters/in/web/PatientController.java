@@ -1,5 +1,7 @@
 package com.jclinical.patients.infra.adapters.in.web;
 
+import com.jclinical.core.plan.ClinicPlanEntitlementPort;
+import com.jclinical.core.plan.PlanLimitGuard;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.ClinicMembershipPort;
 import com.jclinical.patients.domain.model.Patient;
@@ -40,10 +42,13 @@ public class PatientController {
     private final DeletePatientUseCase deletePatientUseCase;
     private final CurrentUserResolver currentUserResolver;
     private final ClinicMembershipPort clinicMembershipPort;
+    private final ClinicPlanEntitlementPort planPort;
 
     @PostMapping
     public ResponseEntity<PatientResponse> register(@RequestBody RegisterPatientRequest request) {
         requireMembership(request.clinicId());
+        // El interceptor de solo lectura no ve el clinicId del cuerpo: se comprueba aqui.
+        PlanLimitGuard.requireWritable(planPort.findPlanOrEmpty(request.clinicId()));
 
         RegisterPatientCommand command = new RegisterPatientCommand(
                 request.clinicId(),

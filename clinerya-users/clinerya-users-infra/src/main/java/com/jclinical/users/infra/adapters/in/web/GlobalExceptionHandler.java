@@ -2,6 +2,7 @@ package com.jclinical.users.infra.adapters.in.web;
 
 import com.jclinical.core.plan.PlanFeatureNotIncludedException;
 import com.jclinical.core.plan.PlanLimitExceededException;
+import com.jclinical.core.plan.PlanReadOnlyException;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.PlatformAccessDeniedException;
 import com.jclinical.core.security.RecipientVerificationRequiredException;
@@ -63,6 +64,17 @@ public class GlobalExceptionHandler {
         body.put("limitType", ex.limitType().name());
         body.put("limit", ex.limit());
         body.put("current", ex.current());
+        body.put("message", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
+    @ExceptionHandler(PlanReadOnlyException.class)
+    public ResponseEntity<Map<String, Object>> handlePlanReadOnly(PlanReadOnlyException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("status", HttpStatus.CONFLICT.value());
+        body.put("error", "Conflict");
+        body.put("code", "PLAN_LAPSED_READ_ONLY");
         body.put("message", ex.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
     }

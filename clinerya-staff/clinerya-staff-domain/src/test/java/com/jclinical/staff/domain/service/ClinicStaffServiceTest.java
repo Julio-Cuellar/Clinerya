@@ -268,6 +268,41 @@ class ClinicStaffServiceTest {
     }
 
     @Test
+    void aLapsedPlanTurnsOffWritesButKeepsViewsAndPatientExportEvenForAdmin() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.LAPSED, 0, 0L));
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-vencido@clinerya.com", "Admin")), StaffRole.ADMIN);
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.VIEW_PATIENTS));
+        assertTrue(enabled(summary, StaffPermission.VIEW_MEDICAL_RECORDS));
+        assertTrue(enabled(summary, StaffPermission.EXPORT_PATIENTS));
+        assertFalse(enabled(summary, StaffPermission.CREATE_PATIENTS));
+        assertFalse(enabled(summary, StaffPermission.CREATE_APPOINTMENTS));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_CASH));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_STAFF));
+        // El plan sigue incluyendo la funcion: solo esta apagada por el vencimiento, y la pantalla puede decirlo.
+        assertTrue(summary.permissions().stream()
+                .filter(item -> item.permission() == StaffPermission.CREATE_PATIENTS)
+                .allMatch(item -> item.includedInPlan()));
+    }
+
+    @Test
+    void theGracePeriodStillAllowsEverythingThePlanIncludes() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.GRACE, 0, 0L));
+        StaffSummary admin = service.addStaff(
+                clinicId, emailFor(userDirectory.addUser("admin-gracia@clinerya.com", "Admin")), StaffRole.ADMIN);
+
+        PermissionSummary summary = service.getPermissions(clinicId, admin.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.CREATE_PATIENTS));
+        assertTrue(enabled(summary, StaffPermission.MANAGE_CASH));
+    }
+
+    @Test
     void aClinicWithoutPlanHasNoEffectivePermissionsNotEvenForAdmin() {
         UUID clinicId = UUID.randomUUID();
         StaffSummary admin = service.addStaff(

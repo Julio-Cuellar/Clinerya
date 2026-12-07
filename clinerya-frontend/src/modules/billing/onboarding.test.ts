@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveOnboardingStage } from "./onboarding";
+import { readOnlyNotice, resolveOnboardingStage } from "./onboarding";
 
 const owner = { isOwner: true, hasPlan: false, planStatus: null, returnState: null, setupPending: false, paymentAcknowledged: false } as const;
 
@@ -34,8 +34,12 @@ describe("resolveOnboardingStage", () => {
     expect(resolveOnboardingStage({ ...owner, hasPlan: true, planStatus: "ACTIVE", setupPending: true })).toBe("clinic-setup");
   });
 
-  it("sends the owner back to choose a plan when the subscription lapsed", () => {
-    expect(resolveOnboardingStage({ ...owner, hasPlan: true, planStatus: "LAPSED" })).toBe("choose-plan");
+  it("keeps a lapsed clinic in the app in read-only mode instead of locking the owner out", () => {
+    expect(resolveOnboardingStage({ ...owner, hasPlan: true, planStatus: "LAPSED" })).toBe("app");
+  });
+
+  it("still shows the payment confirmation when a lapsed owner pays again", () => {
+    expect(resolveOnboardingStage({ ...owner, hasPlan: true, planStatus: "LAPSED", returnState: "success" })).toBe("confirming");
   });
 
   it("keeps working during the grace period", () => {
@@ -45,5 +49,25 @@ describe("resolveOnboardingStage", () => {
   it("never blocks staff who are not the owner: only the owner can pay", () => {
     expect(resolveOnboardingStage({ ...owner, isOwner: false })).toBe("app");
     expect(resolveOnboardingStage({ ...owner, isOwner: false, returnState: "success" })).toBe("app");
+  });
+});
+
+describe("readOnlyNotice", () => {
+  it("tells the owner the clinic is read-only and lets them reactivate", () => {
+    const notice = readOnlyNotice({ isOwner: true, hasPlan: true, planStatus: "LAPSED" });
+    expect(notice?.canReactivate).toBe(true);
+    expect(notice?.message).toMatch(/solo lectura/i);
+  });
+
+  it("tells staff to ask the owner, without a reactivate button", () => {
+    const notice = readOnlyNotice({ isOwner: false, hasPlan: true, planStatus: "LAPSED" });
+    expect(notice?.canReactivate).toBe(false);
+    expect(notice?.message).toMatch(/titular/i);
+  });
+
+  it("shows nothing while the plan is active or in grace", () => {
+    expect(readOnlyNotice({ isOwner: true, hasPlan: true, planStatus: "ACTIVE" })).toBeNull();
+    expect(readOnlyNotice({ isOwner: true, hasPlan: true, planStatus: "GRACE" })).toBeNull();
+    expect(readOnlyNotice({ isOwner: true, hasPlan: false, planStatus: null })).toBeNull();
   });
 });

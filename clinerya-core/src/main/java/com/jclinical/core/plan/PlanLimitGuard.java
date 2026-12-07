@@ -12,6 +12,16 @@ public final class PlanLimitGuard {
     }
 
     /**
+     * Con el plan vencido (LAPSED) la clínica es de solo lectura. Sin plan no decide: ahí los
+     * permisos efectivos ya cierran todo (falla cerrada).
+     */
+    public static void requireWritable(Optional<PlanSnapshot> plan) {
+        if (plan.isPresent() && !plan.get().allowsWrites()) {
+            throw new PlanReadOnlyException();
+        }
+    }
+
+    /**
      * @param currentUsers colaboradores activos hoy, sin contar al propietario
      */
     public static void requireUserSeat(Optional<PlanSnapshot> plan, long currentUsers) {

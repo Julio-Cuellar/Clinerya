@@ -13,10 +13,13 @@ const priceFormat = new Intl.NumberFormat("es-MX", { style: "currency", currency
 export function PlanChoiceScreen({
   clinicId,
   returnState,
-  testTools
+  testTools,
+  onBack
 }: {
   clinicId: string;
   returnState: BillingReturnState | null;
+  /** Solo al reactivar con la clínica en solo lectura: permite volver sin pagar. */
+  onBack?: () => void;
   /** Selector de pruebas para administradores de plataforma; no aparece para clientes. */
   testTools?: React.ReactNode;
 }) {
@@ -50,7 +53,8 @@ export function PlanChoiceScreen({
         <span className="brand-dot" />
         <span className="brand-word">Clinerya</span>
       </div>
-      <h1>Elige tu plan para comenzar</h1>
+      {onBack && <button className="btn secondary" type="button" onClick={onBack}>Volver a mi clínica</button>}
+      <h1>{onBack ? "Reactiva tu suscripción" : "Elige tu plan para comenzar"}</h1>
       <p className="description">
         Incluye 14 días de prueba. Registras tu tarjeta ahora y no se te cobra hasta que termine la prueba; puedes cancelar antes.
         Precios en MXN por mes, sin IVA.

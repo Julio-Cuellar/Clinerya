@@ -240,8 +240,11 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
                     boolean grantedByRole = superAdmin || state == StaffPermissionOverrideState.GRANTED
                             || (state == StaffPermissionOverrideState.INHERIT && defaults.contains(permission));
                     boolean includedInPlan = plan.map(snapshot -> snapshot.includes(permission)).orElse(false);
+                    // El plan vencido (LAPSED) deja la clinica en solo lectura: includedInPlan sigue
+                    // diciendo que la funcion es del plan, pero deja de estar habilitada.
+                    boolean enabledByPlan = plan.map(snapshot -> snapshot.enables(permission)).orElse(false);
                     return new ManageClinicStaffUseCase.PermissionItem(
-                            permission, state, grantedByRole && includedInPlan, includedInPlan);
+                            permission, state, grantedByRole && enabledByPlan, includedInPlan);
                 })
                 .toList();
 
