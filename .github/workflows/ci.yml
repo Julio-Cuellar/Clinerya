@@ -32,6 +32,13 @@ jobs:
         key: ${{ runner.os }}-sonar
         restore-keys: ${{ runner.os }}-sonar
 
+    - name: Validate Flyway migrations (no version clashes between branches)
+      env:
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        PYTHONPATH=tools/migrations python3 -m unittest discover -s tools/migrations/tests
+        python3 tools/migrations/check_migrations.py ${BASE_REF:+--base-ref "origin/$BASE_REF"}
+
     - name: Build and test Java modules
       run: mvn -B clean verify
 
