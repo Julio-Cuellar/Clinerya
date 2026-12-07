@@ -78,4 +78,60 @@ class CheckoutParamsFactoryTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> new CheckoutCommand(clinicId, ClinicPlanCode.PLUS, -1));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void addsAStoragePackageAsItsOwnLineAndRecordsTheBytesInTheMetadata() {
+        Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 50));
+
+        List<Object> items = (List<Object>) params.get("line_items");
+        assertEquals(2, items.size());
+        Map<String, Object> storage = (Map<String, Object>) items.get(1);
+        assertEquals(1L, ((Number) storage.get("quantity")).longValue());
+        Map<String, Object> priceData = (Map<String, Object>) storage.get("price_data");
+        assertEquals(5500L, ((Number) priceData.get("unit_amount")).longValue());
+        assertEquals("Almacenamiento extra 50 GB",
+                ((Map<String, Object>) priceData.get("product_data")).get("name"));
+        Map<String, Object> subscriptionData = (Map<String, Object>) params.get("subscription_data");
+        assertEquals(String.valueOf(50L * 1024 * 1024 * 1024),
+                ((Map<String, String>) subscriptionData.get("metadata")).get("extraStorageBytes"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void withoutAStoragePackageTheMetadataStatesZeroBytesAndNoExtraLine() {
+        Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.PLUS, 0, 0));
+
+        assertEquals(1, ((List<Object>) params.get("line_items")).size());
+        Map<String, Object> subscriptionData = (Map<String, Object>) params.get("subscription_data");
+        assertEquals("0", ((Map<String, String>) subscriptionData.get("metadata")).get("extraStorageBytes"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void usersAndStorageCanBeBoughtTogether() {
+        Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.PLUS, 2, 20));
+
+        assertEquals(3, ((List<Object>) params.get("line_items")).size());
+    }
+
+    @Test
+    void onlyThePackagesOfTheCatalogCanBeBought() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 30));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, -20));
+    }
+
+    @Test
+    void maxHasUnlimitedStorageSoItCannotBuyAPackage() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new CheckoutCommand(clinicId, ClinicPlanCode.MAX, 0, 20));
+    }
+
+    @Test
+    void theCommandConvertsThePackageToBytes() {
+        assertEquals(100L * 1024 * 1024 * 1024, new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 100).extraStorageBytes());
+        assertEquals(0L, new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0).extraStorageBytes());
+    }
 }

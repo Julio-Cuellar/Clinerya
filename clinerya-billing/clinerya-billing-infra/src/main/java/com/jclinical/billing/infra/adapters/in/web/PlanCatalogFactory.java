@@ -8,6 +8,7 @@ import com.jclinical.core.security.StaffPermission;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 
 /** Arma el catálogo comercial a partir del catálogo en código y los precios vigentes. */
 public final class PlanCatalogFactory {
@@ -26,6 +27,14 @@ public final class PlanCatalogFactory {
 
     public static int extraUserMonthlyMxn() {
         return EXTRA_USER_MONTHLY_MXN;
+    }
+
+    /** Precio mensual en MXN sin IVA de un paquete de almacenamiento, o vacío si no existe en el catálogo. */
+    public static OptionalInt storagePackageMonthlyMxn(int gib) {
+        return STORAGE_PACKAGES.stream()
+                .filter(pack -> pack.gib() == gib)
+                .mapToInt(PlanCatalogResponse.StoragePackage::monthlyMxn)
+                .findFirst();
     }
 
     private static final List<PlanCatalogResponse.StoragePackage> STORAGE_PACKAGES = List.of(

@@ -5,7 +5,7 @@ import com.stripe.param.checkout.SessionCreateParams;
 
 /**
  * Arma la sesión de Checkout con precios definidos en el servidor (price_data en MXN, sin IVA),
- * prueba de 14 días y tarjeta obligatoria. El plan y los extras viajan como metadatos de la
+ * prueba de 14 días y tarjeta obligatoria. El plan, los usuarios extra y el almacenamiento extra viajan como metadatos de la
  * suscripción para que {@code invoice.paid} sepa qué activar.
  */
 public class CheckoutParamsFactory {
@@ -32,6 +32,7 @@ public class CheckoutParamsFactory {
                         .putMetadata("clinicId", command.clinicId().toString())
                         .putMetadata("planCode", command.planCode().name())
                         .putMetadata("extraUsers", Integer.toString(command.extraUsers()))
+                        .putMetadata("extraStorageBytes", Long.toString(command.extraStorageBytes()))
                         .build())
                 .putMetadata("clinicId", command.clinicId().toString())
                 .putMetadata("planCode", command.planCode().name())
@@ -39,6 +40,10 @@ public class CheckoutParamsFactory {
                         PlanCatalogFactory.monthlyPriceMxn(command.planCode()), 1L));
         if (command.extraUsers() > 0) {
             builder.addLineItem(lineItem("Usuario extra", PlanCatalogFactory.extraUserMonthlyMxn(), command.extraUsers()));
+        }
+        if (command.storageGib() > 0) {
+            builder.addLineItem(lineItem("Almacenamiento extra " + command.storageGib() + " GB",
+                    PlanCatalogFactory.storagePackageMonthlyMxn(command.storageGib()).orElseThrow(), 1L));
         }
         return builder.build();
     }

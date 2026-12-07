@@ -134,4 +134,21 @@ class BillingControllerTest {
         assertThrows(ClinicAccessDeniedException.class, () -> controller.invoices(clinicId));
         verify(gateway, never()).listInvoices(anyString());
     }
+
+    @Test
+    void checkoutPassesTheChosenStoragePackageToTheGateway() {
+        loginAs(ownerId);
+        when(gateway.createCheckoutUrl(any(), anyString())).thenReturn("https://checkout.stripe.com/c/pay/cs_test_2");
+
+        controller.checkout(clinicId, new CheckoutRequestBody("PRO", 1, 50), "key-2");
+
+        verify(gateway).createCheckoutUrl(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 1, 50), "key-2");
+    }
+
+    @Test
+    void checkoutRejectsAStoragePackageThatIsNotInTheCatalog() {
+        loginAs(ownerId);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> controller.checkout(clinicId, new CheckoutRequestBody("PRO", 0, 33), "k"));
+    }
 }

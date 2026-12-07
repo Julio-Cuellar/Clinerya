@@ -3,8 +3,9 @@ import { getFriendlyError, planApi } from "@shared/api/api";
 import { InvoiceHistory } from "./InvoiceHistory";
 import { buildAssignPlanRequest } from "../assignPlan";
 import { billingReturnState, newIdempotencyKey } from "../billingReturn";
+import { checkoutStorageFor, storageOptionLabel } from "../checkoutExtras";
 import { formatStorage, quotaLevel, quotaPercent, quotaWarnings } from "../planQuota";
-import type { ClinicPlan, PlanCode, PlanStatus, PlanUsage } from "../types";
+import type { ClinicPlan, PlanCatalog, PlanCode, PlanStatus, PlanUsage } from "../types";
 
 function QuotaRow({ label, used, limit, display }: { label: string; used: number; limit: number | null; display: (value: number) => string }) {
   const percent = quotaPercent(used, limit);
@@ -90,8 +91,17 @@ export function PlanAdminSelector({ clinicId, current, onChanged }: { clinicId: 
 function PlanPaymentActions({ clinicId, hasPlan }: { clinicId: string; hasPlan: boolean }) {
   const [planCode, setPlanCode] = useState<PlanCode>("PRO");
   const [extraUsers, setExtraUsers] = useState(0);
+  const [storageGib, setStorageGib] = useState(0);
+  const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    planApi.publicCatalog().then(setCatalog).catch(() => setCatalog(null));
+  }, []);
+
+  const selectedPlan = catalog?.plans.find((item) => item.code === planCode);
+  const storage = checkoutStorageFor(selectedPlan, storageGib, catalog?.storagePackages ?? []);
 
   const go = async (open: () => Promise<{ url: string }>) => {
     setError("");
@@ -118,11 +128,27 @@ function PlanPaymentActions({ clinicId, hasPlan }: { clinicId: string; hasPlan: 
         Usuarios extra
         <input type="number" min={0} value={extraUsers} onChange={(event) => setExtraUsers(Math.max(0, Math.trunc(Number(event.target.value) || 0)))} />
       </label>
+      {catalog && catalog.storagePackages.length > 0 && (
+        <label>
+          Almacenamiento extra
+          <select
+            value={storage}
+            disabled={selectedPlan?.includedStorageBytes === null}
+            onChange={(event) => setStorageGib(Number(event.target.value))}
+            aria-label="Almacenamiento extra"
+          >
+            <option value={0}>{selectedPlan?.includedStorageBytes === null ? "Incluido (ilimitado)" : "Sin almacenamiento extra"}</option>
+            {catalog.storagePackages.map((pack) => (
+              <option key={pack.gib} value={pack.gib}>{storageOptionLabel(pack)}</option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
         className="btn primary"
         type="button"
         disabled={busy}
-        onClick={() => go(() => planApi.startCheckout(clinicId, { planCode, extraUsers }, newIdempotencyKey()))}
+        onClick={() => go(() => planApi.startCheckout(clinicId, { planCode, extraUsers, storageGib: storage }, newIdempotencyKey()))}
       >
         Pagar con Stripe (14 días de prueba)
       </button>

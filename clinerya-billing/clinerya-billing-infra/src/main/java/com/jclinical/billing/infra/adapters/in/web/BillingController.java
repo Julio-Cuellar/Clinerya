@@ -60,7 +60,7 @@ public class BillingController {
             @RequestBody CheckoutRequestBody body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         requireOwner(clinicId);
-        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers());
+        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers(), body.storageGib());
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? UUID.randomUUID().toString() : idempotencyKey.trim();
         return ResponseEntity.ok(new UrlResponse(gateway.createCheckoutUrl(command, key)));
     }

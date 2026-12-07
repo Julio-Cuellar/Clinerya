@@ -8403,3 +8403,16 @@ h2 {
   color: var(--color-text, #1f2933);
   font-size: 0.9rem;
 }
+
+.plan-storage-choice {
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+  margin: 12px 0;
+  font-weight: 600;
+}
+
+.plan-storage-choice small {
+  font-weight: 400;
+  opacity: 0.75;
+}

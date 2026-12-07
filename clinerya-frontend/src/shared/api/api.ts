@@ -282,7 +282,7 @@ export const planApi = {
   manualAssignmentAvailable: (clinicId: string) =>
     request<void>(`/v1/platform/clinics/${clinicId}/plan/assignment`),
   // Stripe: devuelve la URL de Checkout; el plan solo se activa cuando el servidor recibe invoice.paid.
-  startCheckout: (clinicId: string, body: { planCode: string; extraUsers: number }, idempotencyKey: string) =>
+  startCheckout: (clinicId: string, body: { planCode: string; extraUsers: number; storageGib?: number }, idempotencyKey: string) =>
     request<{ url: string }>(`/v1/clinics/${clinicId}/billing/checkout`, {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
