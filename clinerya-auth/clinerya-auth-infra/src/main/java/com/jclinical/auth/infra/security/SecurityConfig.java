@@ -41,6 +41,8 @@ public class SecurityConfig {
                     "/api/v1/public/shared-history",
                     "/api/v1/public/shared-history/**",
                     "/api/v1/public/plans",
+                    // Webhook de Stripe: sin sesion, lo protege la firma sobre el cuerpo crudo.
+                    "/api/v1/billing/webhook",
                     "/api/v1/integrations/google-calendar/callback",
                     "/api/v1/info",
                     "/actuator/health",

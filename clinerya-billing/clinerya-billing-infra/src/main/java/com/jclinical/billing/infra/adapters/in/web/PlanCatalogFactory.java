@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Arma el catálogo comercial a partir del catálogo en código y los precios vigentes. */
-final class PlanCatalogFactory {
+public final class PlanCatalogFactory {
 
     private static final Map<ClinicPlanCode, Integer> MONTHLY_PRICE_MXN = Map.of(
             ClinicPlanCode.PLUS, 299,
@@ -18,6 +18,15 @@ final class PlanCatalogFactory {
             ClinicPlanCode.MAX, 1199);
 
     private static final int EXTRA_USER_MONTHLY_MXN = 50;
+
+    /** Precio mensual en MXN sin IVA; el servidor es la única fuente de precios del cobro. */
+    public static int monthlyPriceMxn(ClinicPlanCode code) {
+        return MONTHLY_PRICE_MXN.get(code);
+    }
+
+    public static int extraUserMonthlyMxn() {
+        return EXTRA_USER_MONTHLY_MXN;
+    }
 
     private static final List<PlanCatalogResponse.StoragePackage> STORAGE_PACKAGES = List.of(
             new PlanCatalogResponse.StoragePackage(20, 25),

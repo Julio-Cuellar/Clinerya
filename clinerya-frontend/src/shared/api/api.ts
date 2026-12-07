@@ -14,7 +14,7 @@ import type {
   UpdateClinicRequest,
   UpdateClinicSpecialtyRequest
 } from "@modules/clinics/types";
-import type { ClinicPlan, PlanCatalog, PlanUsage } from "@modules/billing/types";
+import type { AssignPlanRequest, ClinicPlan, PlanCatalog, PlanUsage } from "@modules/billing/types";
 import type { PatientResponse, RegisterPatientRequest, UpdatePatientRequest } from "@modules/patients/types";
 import type {
   AttachmentMeta,
@@ -276,7 +276,22 @@ export const planApi = {
   // Catalogo publico: sin sesion, solo informativo (no habilita nada por si mismo).
   publicCatalog: () => request<PlanCatalog>("/v1/public/plans"),
   clinicPlan: (clinicId: string) => request<ClinicPlan>(`/v1/clinics/${clinicId}/plan`),
-  clinicUsage: (clinicId: string) => request<PlanUsage>(`/v1/clinics/${clinicId}/plan/usage`)
+  clinicUsage: (clinicId: string) => request<PlanUsage>(`/v1/clinics/${clinicId}/plan/usage`),
+  // Asignacion manual (sin Stripe): solo administradores de plataforma y con el flag encendido.
+  // El sondeo responde 204 si esta disponible; 403 o 404 en cualquier otro caso.
+  manualAssignmentAvailable: (clinicId: string) =>
+    request<void>(`/v1/platform/clinics/${clinicId}/plan/assignment`),
+  // Stripe: devuelve la URL de Checkout; el plan solo se activa cuando el servidor recibe invoice.paid.
+  startCheckout: (clinicId: string, body: { planCode: string; extraUsers: number }, idempotencyKey: string) =>
+    request<{ url: string }>(`/v1/clinics/${clinicId}/billing/checkout`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(body)
+    }),
+  openBillingPortal: (clinicId: string) =>
+    request<{ url: string }>(`/v1/clinics/${clinicId}/billing/portal`, { method: "POST" }),
+  assignPlan: (clinicId: string, body: AssignPlanRequest) =>
+    request<ClinicPlan>(`/v1/platform/clinics/${clinicId}/plan`, { method: "PUT", body: JSON.stringify(body) })
 };
 
 export const patientsApi = {

@@ -206,6 +206,11 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.stripe</groupId>
+                <artifactId>stripe-java</artifactId>
+                <version>34.2.0</version>
+            </dependency>
+            <dependency>
                 <groupId>com.jclinical</groupId>
                 <artifactId>clinerya-billing-infra</artifactId>
                 <version>${project.version}</version>
