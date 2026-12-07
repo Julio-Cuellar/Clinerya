@@ -33,6 +33,7 @@ import type { PatientResponse } from "@modules/patients/types";
 import type { AppointmentResponse } from "@modules/agenda/types";
 import type { Theme } from "@modules/settings/themeTypes";
 import { getInitials } from "@shared/utils/getInitials";
+import { canWriteModule } from "@shared/utils/permissions";
 
 const modulePathByKey: Record<ModuleKey, string> = {
   dashboard: "/dashboard",
@@ -317,7 +318,7 @@ export function AppShell({
             {theme === "light" ? <IconMoon size={18} /> : <IconSun size={18} />}
           </button>
           {copy.secondary && <button className="btn secondary" type="button">{copy.secondary}</button>}
-          {copy.primary && (
+          {copy.primary && canWriteModule(userPermissions, active) && (
             <button
               className="btn primary"
               type="button"
@@ -361,6 +362,7 @@ export function AppShell({
               patientsLoading={patientsLoading}
               pendingCajaCount={pendingCajaCount}
               allowedModules={allowedModules}
+              userPermissions={userPermissions}
               onNavigateModule={navigateModule}
               onCreatePatient={() => setPatientModalOpen(true)}
               onEditClinic={() => setClinicModal(clinics[0] ? { mode: "edit", clinic: clinics[0] } : { mode: "create" })}
@@ -373,6 +375,7 @@ export function AppShell({
               clinicId={activeClinicId}
               hasClinic={Boolean(activeClinicId)}
               patients={patients}
+              canManage={canWriteModule(userPermissions, "agenda")}
               onStartCare={handleStartCare}
             />
           ) : active === "consultorios" ? (
@@ -432,6 +435,7 @@ export function AppShell({
               patients={patients}
               loading={patientsLoading}
               hasClinic={Boolean(activeClinicId)}
+              canManage={canWriteModule(userPermissions, "pacientes")}
               onPatientUpdated={(updated) =>
                 setPatients((prev) => prev.map((patient) => (patient.id === updated.id ? updated : patient)))
               }

@@ -1600,11 +1600,13 @@ export function AgendaScreen({
   clinicId,
   hasClinic,
   patients,
+  canManage = true,
   onStartCare
 }: {
   clinicId?: string;
   hasClinic: boolean;
   patients: PatientResponse[];
+  canManage?: boolean;
   onStartCare?: (patient: PatientResponse, appointment?: AppointmentResponse) => void;
 }) {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
@@ -1897,15 +1899,19 @@ export function AgendaScreen({
               <IconInbox size={16} />
               Inbox
             </button>
-            <button className="btn secondary" type="button" onClick={() => setShowScheduleModal(true)}>
-              <IconClock size={16} />
-              Horario
-            </button>
+            {canManage && (
+              <button className="btn secondary" type="button" onClick={() => setShowScheduleModal(true)}>
+                <IconClock size={16} />
+                Horario
+              </button>
+            )}
 
-            <button className="btn primary" type="button" onClick={() => setCreatingAt(viewMode === "list" ? listDate : new Date())}>
-              <IconPlus size={16} />
-              Nueva cita
-            </button>
+            {canManage && (
+              <button className="btn primary" type="button" onClick={() => setCreatingAt(viewMode === "list" ? listDate : new Date())}>
+                <IconPlus size={16} />
+                Nueva cita
+              </button>
+            )}
           </div>
         </div>
 
