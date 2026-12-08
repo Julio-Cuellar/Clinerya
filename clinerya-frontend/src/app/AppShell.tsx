@@ -25,6 +25,8 @@ import { ContabilidadScreen } from "@modules/accounting/screens/ContabilidadScre
 import { TratamientosScreen } from "@modules/treatments/screens/TratamientosScreen";
 import { PatientCareScreen } from "@modules/treatments/screens/PatientCareScreen";
 import { SettingsScreen } from "@modules/settings/screens/SettingsScreen";
+import { AppointmentRequestsScreen } from "@modules/automation/screens/AppointmentRequestsScreen";
+import { WhatsAppChatsScreen } from "@modules/automation/screens/WhatsAppChatsScreen";
 import { mobileRestricted, moduleCopy, modules, type ModuleKey } from "@app/constants/modules";
 import { authApi, clinicsApi, getFriendlyError, patientsApi, sessionStore, ticketsApi } from "@shared/api/api";
 import type { UserProfile } from "@modules/auth/types";
@@ -38,6 +40,9 @@ import { canWriteModule } from "@shared/utils/permissions";
 const modulePathByKey: Record<ModuleKey, string> = {
   dashboard: "/dashboard",
   agenda: "/agenda",
+  // El aviso de WhatsApp al medico enlaza a esta ruta (app.automation.doctor-inbox-path).
+  solicitudes: "/solicitudes-de-cita",
+  chats: "/chats-whatsapp",
   consultorios: "/consultorios",
   atencion: "/atencion",
   pacientes: "/pacientes",
@@ -58,7 +63,9 @@ function moduleFromPath(): ModuleKey {
   if (!firstSegment) {
     return "dashboard";
   }
-  const matched = modules.find((item) => item.key === firstSegment);
+  const matched = modules.find(
+    (item) => item.key === firstSegment || modulePathByKey[item.key].split("/").filter(Boolean)[0] === firstSegment
+  );
   return matched?.key ?? "dashboard";
 }
 
@@ -196,22 +203,26 @@ export function AppShell({
     }
   };
 
-  const handleClinicSaved = (saved: ClinicResponse) => {
+  // Rol y permisos por clínica los decide el backend (p. ej. si el titular atiende pacientes);
+  // suponerlos aquí dejaba ver módulos a los que después respondía 403.
+  const refreshProfile = async () => {
+    try {
+      const refreshed = await authApi.me();
+      sessionStore.setUser(refreshed);
+      setUser(refreshed);
+    } catch (caught) {
+      setError(getFriendlyError(caught));
+    }
+  };
+
+  const handleClinicSaved = async (saved: ClinicResponse) => {
     setClinics((prev) => {
       const exists = prev.some((clinic) => clinic.id === saved.id);
       return exists ? prev.map((clinic) => (clinic.id === saved.id ? saved : clinic)) : [...prev, saved];
     });
-    const updatedUser: UserProfile = {
-      ...user,
-      clinics: [
-        ...user.clinics.filter((clinic) => clinic.id !== saved.id),
-        { id: saved.id, name: saved.name, role: "DOCTOR" }
-      ]
-    };
-    sessionStore.setUser(updatedUser);
-    setUser(updatedUser);
     setClinicModal(null);
     setStatus(clinicModal?.mode === "create" ? "Clínica creada correctamente." : "Datos de la clínica actualizados.");
+    await refreshProfile();
   };
 
   useEffect(() => {
@@ -256,6 +267,11 @@ export function AppShell({
   const userRole = activeClinicSummary?.role ?? "DOCTOR";
   const userPermissions = activeClinicSummary?.permissions;
   const allowedModules = getAllowedModulesForUser(userRole, userPermissions);
+  // Sin permisos cargados (sesión vieja) se deja pasar, igual que getAllowedModulesForUser: el
+  // backend responde 403 de todos modos. Un administrador que no atiende pacientes no los tiene.
+  const hasPermission = (permission: string) => !userPermissions || userPermissions.includes(permission);
+  const canAttendPatients = hasPermission("VIEW_PATIENT_CARE");
+  const canSeeMedicalRecords = hasPermission("VIEW_MEDICAL_RECORDS");
   // El alta guiada escribe datos de la clinica, su especialidad y el catalogo. Quien no puede
   // hacer nada de eso no deberia ver el aviso: lo unico que conseguiria es una fila de 403.
   const canConfigureClinic =
@@ -376,11 +392,23 @@ export function AppShell({
               hasClinic={Boolean(activeClinicId)}
               patients={patients}
               canManage={canWriteModule(userPermissions, "agenda")}
-              onStartCare={handleStartCare}
+              onStartCare={canAttendPatients ? handleStartCare : undefined}
+            />
+          ) : active === "solicitudes" ? (
+            <AppointmentRequestsScreen clinicId={activeClinicId} userId={user.id} />
+          ) : active === "chats" ? (
+            <WhatsAppChatsScreen
+              clinicId={activeClinicId}
+              canSeeAccessLog={hasPermission("MANAGE_CLINIC")}
+              onOpenPatients={() => navigateModule("pacientes")}
+              onRegisterPatient={() => {
+                navigateModule("pacientes");
+                setPatientModalOpen(true);
+              }}
             />
           ) : active === "consultorios" ? (
             <ConsultoriosScreen clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} />
-          ) : active === "atencion" ? (
+          ) : active === "atencion" && canAttendPatients ? (
             carePatient && activeClinicId ? (
               <PatientCareScreen
                 clinicId={activeClinicId}
@@ -456,6 +484,7 @@ export function AppShell({
               clinic={clinics[0]}
               hasClinic={Boolean(activeClinicId)}
               patients={patients}
+              canSeeQuotations={canSeeMedicalRecords}
             />
           ) : active === "caja" ? (
             <CajaScreen
@@ -468,7 +497,12 @@ export function AppShell({
         ) : active === "contabilidad" ? (
           <ContabilidadScreen clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} />
         ) : active === "personal" ? (
-          <PersonalScreen userId={user.id} clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} />
+          <PersonalScreen
+            userId={user.id}
+            clinicId={activeClinicId}
+            hasClinic={Boolean(activeClinicId)}
+            onAccessChanged={refreshProfile}
+          />
         ) : active === "configuracion" ? (
           <SettingsScreen
             clinicId={activeClinicId}
@@ -572,6 +606,7 @@ export function AppShell({
         <ClinicModal
           mode={clinicModal.mode}
           clinic={clinicModal.clinic}
+          accountHolderName={user.fullName}
           onClose={() => setClinicModal(null)}
           onSaved={handleClinicSaved}
         />
@@ -590,7 +625,7 @@ export function AppShell({
         />
       )}
 
-      {carePatient && activeClinicId && (
+      {carePatient && activeClinicId && canAttendPatients && (
         <PatientCareScreen
           clinicId={activeClinicId}
           patient={carePatient}

@@ -653,7 +653,9 @@ class AppointmentServiceOperationsTest {
 
         assertEquals(AppointmentStatus.CONFIRMED, result.getStatus());
         assertTrue(result.isMaterialsReserved());
-        verifyNoInteractions(eventPublisher);
+        // Confirmar solo avisa appointment.confirmed (para el chatbot); no libera los materiales.
+        verify(eventPublisher).publish(eq(DomainEventRoutingKeys.APPOINTMENT_CONFIRMED), any());
+        verify(eventPublisher, never()).publish(eq(DomainEventRoutingKeys.MATERIAL_RESERVATION_RELEASED), any());
     }
 
     @Test

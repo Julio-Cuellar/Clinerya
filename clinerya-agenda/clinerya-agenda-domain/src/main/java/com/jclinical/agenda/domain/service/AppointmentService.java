@@ -5,6 +5,10 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.model.ClinicSchedule;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.out.AppointmentRepositoryPort;
+import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort;
+import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort.ServiceSnapshot;
+import com.jclinical.agenda.domain.model.ServicePricing;
+import com.jclinical.agenda.domain.ports.out.SlotHoldRepositoryPort;
 import com.jclinical.agenda.domain.ports.out.PatientValidatorPort;
 import com.jclinical.agenda.domain.ports.out.QuotationValidatorPort;
 import com.jclinical.agenda.domain.ports.out.QuotationValidatorPort.AcceptedQuotationSnapshot;
@@ -13,6 +17,7 @@ import com.jclinical.agenda.domain.ports.out.RoomValidatorPort;
 import com.jclinical.agenda.domain.ports.out.StaffValidatorPort;
 import com.jclinical.agenda.domain.ports.out.StaffValidatorPort.DoctorSnapshot;
 import com.jclinical.core.events.AppointmentCancelledEvent;
+import com.jclinical.core.events.AppointmentConfirmedEvent;
 import com.jclinical.core.events.AppointmentDeletedEvent;
 import com.jclinical.core.events.AppointmentRescheduledEvent;
 import com.jclinical.core.events.AppointmentScheduledEvent;
@@ -25,6 +30,7 @@ import com.jclinical.core.security.StaffPermissionCheckerPort;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public class AppointmentService implements ManageAppointmentsUseCase {
@@ -39,6 +45,8 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     private final RoomBlockRepositoryPort roomBlockRepository;
     private final RoomValidatorPort roomValidator;
     private final StaffPermissionCheckerPort permissionChecker;
+    private final SlotHoldRepositoryPort slotHoldRepository;
+    private ServiceCatalogPort serviceCatalog;
 
     public AppointmentService(
             AppointmentRepositoryPort appointmentRepository,
@@ -64,6 +72,23 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             RoomBlockRepositoryPort roomBlockRepository,
             RoomValidatorPort roomValidator,
             StaffPermissionCheckerPort permissionChecker) {
+        this(appointmentRepository, clinicScheduleService, patientValidator, staffValidator, quotationValidator,
+                materialReservationSchedulingService, eventPublisher, roomBlockRepository, roomValidator, permissionChecker, null);
+    }
+
+    public AppointmentService(
+            AppointmentRepositoryPort appointmentRepository,
+            ClinicScheduleService clinicScheduleService,
+            PatientValidatorPort patientValidator,
+            StaffValidatorPort staffValidator,
+            QuotationValidatorPort quotationValidator,
+            MaterialReservationSchedulingService materialReservationSchedulingService,
+            DomainEventPublisherPort eventPublisher,
+            RoomBlockRepositoryPort roomBlockRepository,
+            RoomValidatorPort roomValidator,
+            StaffPermissionCheckerPort permissionChecker,
+            SlotHoldRepositoryPort slotHoldRepository) {
+        this.slotHoldRepository = slotHoldRepository;
         this.appointmentRepository = appointmentRepository;
         this.clinicScheduleService = clinicScheduleService;
         this.patientValidator = patientValidator;
@@ -90,6 +115,28 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         }
     }
 
+    /** El catalogo de servicios (modulo de tratamientos); sin el, las citas no pueden llevar servicio. */
+    public void setServiceCatalog(ServiceCatalogPort serviceCatalog) {
+        this.serviceCatalog = serviceCatalog;
+    }
+
+    private Optional<ServiceSnapshot> resolveService(UUID clinicId, UUID serviceId) {
+        if (serviceId == null) {
+            return Optional.empty();
+        }
+        if (serviceCatalog == null) {
+            throw new IllegalStateException("El catálogo de servicios no está disponible.");
+        }
+        return Optional.of(serviceCatalog.findActiveService(clinicId, serviceId)
+                .orElseThrow(() -> new IllegalArgumentException("El servicio no existe o no está activo en esta clínica.")));
+    }
+
+    private static CreateAppointmentCommand withEnd(CreateAppointmentCommand command, LocalDateTime scheduledEnd) {
+        return new CreateAppointmentCommand(command.patientId(), command.doctorStaffId(), command.roomId(),
+                command.quotationId(), command.quotationItemId(), command.quotationItemIds(), command.scheduledStart(),
+                scheduledEnd, command.reason(), command.notes(), command.externalImport(), command.serviceId());
+    }
+
     @Override
     public Appointment createAppointment(UUID actingUserId, UUID clinicId, CreateAppointmentCommand command) {
         requirePermission(clinicId, actingUserId, StaffPermission.CREATE_APPOINTMENTS,
@@ -107,6 +154,13 @@ public class AppointmentService implements ManageAppointmentsUseCase {
 
         staffValidator.findActiveDoctor(command.doctorStaffId(), clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El doctor indicado no existe o no está activo en esta clínica."));
+
+        Optional<ServiceSnapshot> chosenService = resolveService(clinicId, command.serviceId());
+        LocalDateTime scheduledEnd = command.scheduledEnd() != null || chosenService.isEmpty()
+                || command.scheduledStart() == null || chosenService.get().durationMinutes() == null
+                ? command.scheduledEnd()
+                : command.scheduledStart().plusMinutes(chosenService.get().durationMinutes());
+        command = withEnd(command, scheduledEnd);
 
         validateTimeRange(command.scheduledStart(), command.scheduledEnd());
         validateFutureStart(command.scheduledStart(), command.externalImport());
@@ -126,6 +180,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
 
         if (!command.externalImport()) {
             validateNoDoctorOverlap(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd(), null);
+            validateNoActiveHold(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd());
             if (command.roomId() != null) {
                 validateActiveRoom(command.roomId(), clinicId);
                 validateNoRoomOverlap(command.roomId(), clinicId, command.scheduledStart(), command.scheduledEnd(), null);
@@ -146,6 +201,11 @@ public class AppointmentService implements ManageAppointmentsUseCase {
                 .scheduledEnd(command.scheduledEnd())
                 .reason(command.reason())
                 .notes(command.notes())
+                .serviceId(chosenService.map(ServiceSnapshot::id).orElse(null))
+                .serviceName(chosenService.map(ServiceSnapshot::name).orElse(null))
+                .servicePricing(chosenService.map(ServiceSnapshot::pricing).orElse(null))
+                .servicePrice(chosenService.filter(found -> found.pricing() == ServicePricing.FIXED)
+                        .map(ServiceSnapshot::price).orElse(null))
                 .status(AppointmentStatus.SCHEDULED)
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
@@ -155,7 +215,9 @@ public class AppointmentService implements ManageAppointmentsUseCase {
 
         eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_SCHEDULED, new AppointmentScheduledEvent(
                 UUID.randomUUID(), clinicId, saved.getId(), saved.getDoctorStaffId(),
-                saved.getScheduledStart(), saved.getScheduledEnd(), LocalDateTime.now()));
+                saved.getScheduledStart(), saved.getScheduledEnd(), LocalDateTime.now(), saved.getPatientId(),
+                saved.getServiceId(), saved.getServiceName(), saved.getServicePrice(),
+                saved.getServicePricing() == null ? null : saved.getServicePricing().name()));
 
         materialReservationSchedulingService.processReservation(saved);
 
@@ -227,17 +289,21 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         if (!externalImport) {
             validateWithinClinicSchedule(clinicId, newStart, newEnd);
             validateNoDoctorOverlap(appointment.getDoctorStaffId(), clinicId, newStart, newEnd, appointmentId);
+            validateNoActiveHold(appointment.getDoctorStaffId(), clinicId, newStart, newEnd);
             if (appointment.getRoomId() != null) {
                 validateActiveRoom(appointment.getRoomId(), clinicId);
                 validateNoRoomOverlap(appointment.getRoomId(), clinicId, newStart, newEnd, appointmentId);
                 validateNoRoomBlockOverlap(appointment.getRoomId(), clinicId, newStart, newEnd);
             }
         }
+        LocalDateTime previousStart = appointment.getScheduledStart();
+        LocalDateTime previousEnd = appointment.getScheduledEnd();
         appointment.reschedule(newStart, newEnd);
         Appointment saved = appointmentRepository.save(appointment);
 
         eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_RESCHEDULED, new AppointmentRescheduledEvent(
-                UUID.randomUUID(), clinicId, appointmentId, newStart, newEnd, LocalDateTime.now()));
+                UUID.randomUUID(), clinicId, appointmentId, newStart, newEnd, LocalDateTime.now(),
+                saved.getPatientId(), saved.getDoctorStaffId(), previousStart, previousEnd));
 
         materialReservationSchedulingService.processReservation(saved);
 
@@ -271,9 +337,16 @@ public class AppointmentService implements ManageAppointmentsUseCase {
                     UUID.randomUUID(), clinicId, appointmentId, LocalDateTime.now()));
         }
 
+        if (targetStatus == AppointmentStatus.CONFIRMED) {
+            eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_CONFIRMED, new AppointmentConfirmedEvent(
+                    UUID.randomUUID(), clinicId, appointmentId, LocalDateTime.now(), saved.getPatientId(),
+                    saved.getDoctorStaffId(), saved.getScheduledStart()));
+        }
+
         if (targetStatus == AppointmentStatus.CANCELLED) {
             eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_CANCELLED, new AppointmentCancelledEvent(
-                    UUID.randomUUID(), clinicId, appointmentId, LocalDateTime.now()));
+                    UUID.randomUUID(), clinicId, appointmentId, LocalDateTime.now(),
+                    saved.getPatientId(), saved.getDoctorStaffId(), saved.getScheduledStart(), cancellationReason));
         }
 
         return saved;
@@ -429,6 +502,20 @@ public class AppointmentService implements ManageAppointmentsUseCase {
                 .anyMatch(a -> a.overlapsWith(start, end));
         if (hasOverlap) {
             throw new IllegalStateException("El doctor ya tiene otra cita agendada en ese horario.");
+        }
+    }
+
+    /**
+     * Un cupo apartado por una solicitud de cita en linea queda bloqueado tambien para el personal
+     * mientras el medico decide (decision de la entrega 3). Vencido o liberado deja de contar.
+     */
+    private void validateNoActiveHold(UUID doctorStaffId, UUID clinicId, LocalDateTime start, LocalDateTime end) {
+        if (slotHoldRepository == null) {
+            return;
+        }
+        if (!slotHoldRepository.findActiveByDoctorAndRange(doctorStaffId, clinicId, start, end, LocalDateTime.now()).isEmpty()) {
+            throw new IllegalStateException(
+                    "Ese horario está apartado por una solicitud de cita en espera de respuesta del médico.");
         }
     }
 
