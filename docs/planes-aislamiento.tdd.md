@@ -1,6 +1,6 @@
 # Evidencia TDD: aislamiento por plan (CLINYA-24 a CLINYA-28)
 
-Fuente: plan de planes Plus/Pro/Max. Las etapas CLINYA-24 a 28 son el aislamiento por plan (sin Stripe); CLINYA-29 agrega Stripe, el registro con plan y el cierre (ver la sección «CLINYA-29»). Consumidores de eventos, Accounting/Notifications y la validación final quedan en CLINYA-30 y 31.
+Fuente: plan de planes Plus/Pro/Max. Las etapas CLINYA-24 a 28 son el aislamiento por plan (sin Stripe); CLINYA-29 agrega Stripe, el registro con plan y el cierre (ver la sección «CLINYA-29»). Los consumidores de eventos en Accounting y Notifications son CLINYA-30 (ver la sección «CLINYA-30»); la validación final queda en CLINYA-31.
 
 | Etapa | Jira | Commit | Qué se garantiza | Pruebas |
 |---|---|---|---|---|
@@ -55,6 +55,40 @@ Se documentaron los tipos y métodos públicos de `clinerya-billing/*` y del paq
 ### Huecos abiertos de CLINYA-29
 - Sin verificar en vivo: la **segunda suscripción sin prueba** (el Checkout de una clínica que ya tuvo suscripción), el **portal de facturación con cambio de plan** y un **paquete de almacenamiento pagado** que llegue a `extra_storage_bytes`. Requieren la sesión del titular de una clínica con suscripción y/o la tarjeta de prueba. Los cubren pruebas unitarias del controlador y de la fábrica de Checkout, no una prueba end to end.
 - No existe aún un evento de gracia o vencimiento en la base de prueba, así que ese tercer evento de la bandeja no se vio publicado.
-- Hay dos bandejas de salida: `billing.event_outbox` (esta rama) y `messaging.outbox_events` (rama de automatización). Su unificación se decide en CLINYA-30.
-- Los consumidores de los eventos (colas, bandeja de entrada, reintentos y DLQ) son CLINYA-30.
+- Hay dos bandejas de salida: `billing.event_outbox` (esta rama) y `messaging.outbox_events` (rama de automatización). Decidido en CLINYA-30: conviven (ver la sección «CLINYA-30»).
+- Los consumidores de los eventos (colas, reintentos y DLQ) se hicieron en CLINYA-30. La «bandeja de entrada» de los consumidores no existe: la idempotencia es por `sourceEventId` en Accounting y por clave estable en Notifications.
 - Ocultar las acciones de escritura en unas 20 pantallas restantes, retirar las tablas heredadas `billing.stripe_*_legacy` y confirmar la clasificación de `MANAGE_CLINIC_BACKUPS` siguen pendientes.
+
+## CLINYA-30 — Accounting y Notifications
+
+Billing ya publicaba tres eventos por su outbox; esta etapa agrega quien los consume. No se tocó Billing.
+
+| Evento | Cola | Consumidor | Resultado |
+|---|---|---|---|
+| `billing.invoice.paid` | `are.billing.invoice.paid` | Accounting, `BillingInvoicePaidListener` → `SubscriptionRevenueService` | Póliza en la clínica de plataforma |
+| `billing.invoice.payment_failed` | `notifications.billing.payment_failed` | Notifications, `BillingPaymentFailedListener` → `BillingNotificationService` | Aviso CRITICAL con la fecha límite de la gracia |
+| `billing.entitlement.changed` | `notifications.billing.entitlement_changed` | Notifications, `BillingEntitlementChangedListener` → `BillingNotificationService` | Aviso según el cambio |
+
+Las tres colas son durables y mandan sus mensajes fallidos a `jclinical.dlx`; de ahí caen en `are.dlq` (Accounting) o `notifications.dlq` (Notifications). Los listeners usan `domainEventListenerContainerFactory`: 3 intentos con espera de 5 s, 30 s y ~2 min, y después el mensaje pasa a la cola de errores.
+
+### Libro de plataforma (Accounting)
+- Asiento de una factura de Plus ($299 + IVA = 34 684 centavos): Debe `11500` Stripe por cobrar 346.84; Haber `41100` Ingresos por suscripciones 299.00; Haber `21400` IVA trasladado 47.84. Se usan códigos libres (`11300` y `21200` ya estaban ocupados). `41100` empieza con 4, así que entra solo al estado de resultados.
+- El evento solo trae el total cobrado: el importe sin IVA se calcula dividiendo entre `1 + app.billing.platform.vat-rate` y se redondea a centavos; el IVA es la diferencia, así que la póliza siempre cuadra.
+- Idempotencia: el diario guarda el origen como UUID y el evento trae `"stripe-invoice:in_..."`; se deriva un UUID determinista del texto (sin migración). Un reenvío se ignora; `source_event_id` es único en la base de datos, así que también lo protege una entrega concurrente.
+- No genera póliza: la factura de $0 (inicio de prueba). Van a la cola de errores: evento sin `sourceEventId`, clínica o fecha, monto negativo, moneda distinta de MXN, o clínica de plataforma sin configurar.
+- Configuración (`application.yml`): `app.billing.platform.clinic-id` (`APP_BILLING_PLATFORM_CLINIC_ID`) y `app.billing.platform.vat-rate` (`APP_BILLING_PLATFORM_VAT_RATE`, 0.16). Sin id la aplicación arranca, pero las facturas con cobro quedan en `are.dlq` y se pueden reprocesar al configurarlo. `journal_entries.clinic_id` no tiene llave foránea, así que la clínica de plataforma no necesita existir como fila para que el asiento se guarde; sí la necesita quien quiera consultar el libro desde la pantalla de contabilidad.
+
+### Avisos (Notifications)
+Son de la clínica, no de una persona (el modelo de notificaciones no tiene destinatario), llevan `sourceModule` `BILLING` y `actionPath` `/configuracion`, y cada uno tiene una clave estable para que un reenvío no lo duplique.
+- Pago fallido: clave `payment-failed:<factura>`; menciona el plan y la fecha límite (zona `America/Mexico_City`); caduca ese día.
+- Primera activación, pago recibido tras gracia o vencimiento, cambio de plan (SUCCESS) y plan vencido (CRITICAL).
+- No avisa de la entrada a gracia (ya la cubre el pago fallido) ni de una renovación ACTIVE → ACTIVE del mismo plan.
+- Sin correo: el plan original lo mencionaba, el ticket no.
+
+### Decisiones
+- Outbox: conviven `billing.event_outbox` y `messaging.outbox_events`; ver `docs/migraciones-billing-v76-v81.md`.
+
+### Huecos abiertos de CLINYA-30
+- `ClinicPlanService.assignPlan` publica `billing.entitlement.changed` en **cada** asignación, también en una renovación sin cambios, y el evento no trae los extras anteriores. Por eso un cambio solo de extras (usuarios o almacenamiento) sobre el mismo plan no genera aviso. Arreglarlo exige que Billing publique solo el cambio efectivo o que el evento incluya los extras anteriores.
+- Los enlaces reales de RabbitMQ (declaración de colas y ruteo por `jclinical.dlx`) no se probaron contra un broker: las pruebas cubren la topología declarada, los listeners y la conversión del JSON de la bandeja a los eventos tipados.
+- Depósitos de Stripe a bancos, reembolsos y el gasto en el libro de la clínica que paga siguen fuera de alcance.

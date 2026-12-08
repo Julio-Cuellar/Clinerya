@@ -28,7 +28,7 @@ Estas migraciones ya están en `main` y son históricas: **no se renumeran ni se
 - Billing reserva **V76 a V81**.
 - La rama `feat/automatizacion-agentica` usa **V55 a V75** (21 migraciones, esquemas de automatización y `messaging`). Ninguna migración de billing referencia sus objetos ni al revés (revisado el 7 de diciembre de 2026).
 - Billing se integró en `main` **antes** que automatización. La regla 3 de 1.7.1 pide lo contrario (primero la de versiones más bajas), así que automatización llegará con versiones menores que las ya aplicadas. Lo cubre `spring.flyway.out-of-order: true` (ver evidencia, escenario C).
-- **Dos outboxes:** `billing.event_outbox` (V81) y `messaging.outbox_events` (V56 de automatización). Son esquemas distintos y no chocan; decidir si se unifican o conviven queda para CLINYA-30.
+- **Dos outboxes:** `billing.event_outbox` (V81) y `messaging.outbox_events` (V56 de automatización). Son esquemas distintos y no chocan. **Decisión de CLINYA-30:** conviven. Billing conserva `billing.event_outbox` (cada cambio de estado y su evento se guardan en la misma transacción SQL de Billing) y `messaging.outbox_events` sigue siendo de la automatización. Unificarlas no aporta nada hoy y obligaría a cambiar el despachador de Billing, ya probado; se puede reabrir si algún día hay un tercer productor.
 
 ## Evidencia (Flyway 11.7.2 real, PostgreSQL 18.6, bases temporales)
 
