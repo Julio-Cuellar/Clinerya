@@ -142,7 +142,7 @@ class CheckoutParamsFactoryTest {
         List<Object> items = (List<Object>) params.get("line_items");
         assertEquals(2, items.size());
         Map<String, Object> plan = (Map<String, Object>) ((Map<String, Object>) items.get(0)).get("price_data");
-        assertEquals(390000L, ((Number) plan.get("unit_amount")).longValue());
+        assertEquals(290000L, ((Number) plan.get("unit_amount")).longValue());
         Map<String, Object> storage = (Map<String, Object>) ((Map<String, Object>) items.get(1)).get("price_data");
         assertEquals(9900L, ((Number) storage.get("unit_amount")).longValue());
     }

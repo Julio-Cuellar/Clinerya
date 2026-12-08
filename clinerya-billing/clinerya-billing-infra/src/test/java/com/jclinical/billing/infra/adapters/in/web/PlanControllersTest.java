@@ -57,7 +57,7 @@ class PlanControllersTest {
         assertFalse(plus.modules().contains("Nómina"));
 
         var max = catalog.plans().get(2);
-        assertEquals(3900, max.monthlyPriceMxn());
+        assertEquals(2900, max.monthlyPriceMxn());
         assertNull(max.maxRooms());
         assertEquals(500 * GIB, max.includedStorageBytes());
         assertTrue(max.modules().contains("Nómina"));
