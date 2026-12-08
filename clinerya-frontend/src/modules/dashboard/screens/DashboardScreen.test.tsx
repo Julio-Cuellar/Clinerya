@@ -93,8 +93,7 @@ describe("DashboardScreen", () => {
 
     await userEvent.click(screen.getAllByRole("button", { name: "Ir a caja" })[0]);
     expect(view.onNavigateModule).toHaveBeenCalledWith("caja");
-    await userEvent.click(screen.getByRole("button", { name: "Actualizar dashboard" }));
-    await waitFor(() => expect(api.agendaApi.listByRange).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Actualizar dashboard" })).toBeNull();
   });
 
   it("shows stale-data errors, falls back to the supplied cash count and retries", async () => {

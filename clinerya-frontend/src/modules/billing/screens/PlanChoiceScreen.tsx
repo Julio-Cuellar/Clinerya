@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiClientError, getFriendlyError, planApi } from "@shared/api/api";
 import { newIdempotencyKey, type BillingReturnState } from "../billingReturn";
-import { checkoutStorageFor, storageOptionLabel } from "../checkoutExtras";
 import { formatStorage } from "../planQuota";
 import { planButtonLabel, trialIntro } from "../trialCopy";
 import type { PlanCatalog, PlanCode } from "../types";
@@ -35,7 +34,6 @@ export function PlanChoiceScreen({
   const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
   const [error, setError] = useState("");
   const [busyCode, setBusyCode] = useState<PlanCode | null>(null);
-  const [storageGib, setStorageGib] = useState(0);
   const trial = useTrialAvailable(clinicId);
 
   useEffect(() => {
@@ -46,9 +44,8 @@ export function PlanChoiceScreen({
     setError("");
     setBusyCode(planCode);
     try {
-      const plan = catalog?.plans.find((item) => item.code === planCode);
-      const storage = checkoutStorageFor(plan, storageGib, catalog?.storagePackages ?? []);
-      const { url } = await planApi.startCheckout(clinicId, { planCode, extraUsers: 0, storageGib: storage }, newIdempotencyKey());
+      // El almacenamiento extra se ofrecerá más adelante: por ahora el Checkout nunca lo incluye.
+      const { url } = await planApi.startCheckout(clinicId, { planCode, extraUsers: 0, storageGib: 0 }, newIdempotencyKey());
       window.location.assign(url);
     } catch (caught) {
       setBusyCode(null);
@@ -82,18 +79,6 @@ export function PlanChoiceScreen({
       {returnState === "cancelled" && <p role="status">Cancelaste el pago. No se hizo ningún cargo. Puedes elegir un plan cuando quieras.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {!catalog && !error && <p className="description">Cargando planes...</p>}
-      {catalog && catalog.storagePackages.length > 0 && (
-        <label className="plan-storage-choice">
-          Almacenamiento extra (opcional)
-          <select value={storageGib} onChange={(event) => setStorageGib(Number(event.target.value))} aria-label="Almacenamiento extra">
-            <option value={0}>Sin almacenamiento extra</option>
-            {catalog.storagePackages.map((pack) => (
-              <option key={pack.gib} value={pack.gib}>{storageOptionLabel(pack)}</option>
-            ))}
-          </select>
-          <small>Se suma al plan Plus o Pro. El plan Max ya incluye almacenamiento ilimitado.</small>
-        </label>
-      )}
       {catalog && (
         <div className="public-plans-grid">
           {catalog.plans.map((plan) => (
