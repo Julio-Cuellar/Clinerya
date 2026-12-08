@@ -34,6 +34,7 @@ public class GraceExpiryScheduler {
     }
 
     @Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1M")
+    /** Cada hora pasa a solo lectura los planes cuya gracia ya terminó. */
     public void run() {
         try {
             GraceExpiryResult result = billing.expireGrace(clock.instant());

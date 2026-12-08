@@ -49,6 +49,17 @@ class CheckoutParamsFactoryTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void leavesOutTheTrialWhenTheClinicAlreadyHadASubscription() {
+        Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.PRO, 0, 0, false));
+
+        Map<String, Object> subscriptionData = (Map<String, Object>) params.get("subscription_data");
+        assertFalse(subscriptionData.containsKey("trial_period_days"));
+        assertEquals("always", params.get("payment_method_collection"));
+        assertEquals("PRO", ((Map<String, String>) subscriptionData.get("metadata")).get("planCode"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void addsExtraUsersAsASeparateLineWithTheirOwnPrice() {
         Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.PLUS, 3));
 

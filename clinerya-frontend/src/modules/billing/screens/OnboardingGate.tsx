@@ -4,6 +4,7 @@ import { clearPendingClinicSetup, isClinicSetupPending } from "@modules/clinics/
 import type { UserProfile } from "@modules/auth/types";
 import { planApi } from "@shared/api/api";
 import { billingReturnState } from "../billingReturn";
+import { clearPendingPlan, pendingPlanFor } from "../pendingPlan";
 import { readOnlyNotice, resolveOnboardingStage } from "../onboarding";
 import type { ClinicPlan } from "../types";
 import { PaymentReturnScreen } from "./PaymentReturnScreen";
@@ -94,6 +95,8 @@ export function OnboardingGate({
       <PlanChoiceScreen
         clinicId={clinicId}
         returnState={returnState}
+        autoPlan={pendingPlanFor(user.id) ?? undefined}
+        onAutoStart={() => clearPendingPlan(user.id)}
         testTools={canAssign ? <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={() => window.location.reload()} /> : undefined}
       />
     );

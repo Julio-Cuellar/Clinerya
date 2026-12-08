@@ -19,10 +19,12 @@ public record PlanSnapshot(ClinicPlanCode planCode, PlanStatus status, int extra
         }
     }
 
+    /** Definición del catálogo que corresponde a este plan. */
     public ClinicPlanDefinition definition() {
         return ClinicPlanCatalog.get(planCode);
     }
 
+    /** Si el plan incluye el permiso, sin considerar el estado; para el permiso efectivo use {@link #enables}. */
     public boolean includes(StaffPermission permission) {
         return definition().includes(permission);
     }
@@ -43,6 +45,7 @@ public record PlanSnapshot(ClinicPlanCode planCode, PlanStatus status, int extra
         return included == null ? null : included + extraStorageBytes;
     }
 
+    /** Falso solo con el plan vencido (LAPSED), que deja la clínica en solo lectura. */
     public boolean allowsWrites() {
         return status != PlanStatus.LAPSED;
     }

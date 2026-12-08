@@ -1,5 +1,6 @@
 package com.jclinical.billing.domain.stripe;
 
+/** Resultado de procesar un evento de facturación en {@link StripeBillingService#handle}. */
 public enum HandleOutcome {
     /** El evento cambió el plan de la clínica. */
     APPLIED,

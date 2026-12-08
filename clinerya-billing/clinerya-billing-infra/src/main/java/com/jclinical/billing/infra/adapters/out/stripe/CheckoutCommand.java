@@ -8,8 +8,11 @@ import java.util.UUID;
 /**
  * Lo único que el cliente decide: plan, usuarios extra y paquete de almacenamiento (en GiB, 0 si
  * ninguno). El precio lo pone el servidor y el paquete debe existir en el catálogo.
+ *
+ * <p>{@code withTrial} dice si el Checkout incluye la prueba de 14 días. Solo aplica a la primera
+ * suscripción de la clínica: la decide el servidor según el historial, nunca el cliente.
  */
-public record CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraUsers, int storageGib) {
+public record CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraUsers, int storageGib, boolean withTrial) {
 
     private static final long GIB = 1024L * 1024L * 1024L;
 
@@ -30,10 +33,17 @@ public record CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraU
         }
     }
 
+    /** Primera suscripción (con prueba) y sin almacenamiento extra. */
     public CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraUsers) {
-        this(clinicId, planCode, extraUsers, 0);
+        this(clinicId, planCode, extraUsers, 0, true);
     }
 
+    /** Primera suscripción (con prueba). */
+    public CheckoutCommand(UUID clinicId, ClinicPlanCode planCode, int extraUsers, int storageGib) {
+        this(clinicId, planCode, extraUsers, storageGib, true);
+    }
+
+    /** Almacenamiento extra pedido, en bytes ({@code storageGib} paquetes de GiB). */
     public long extraStorageBytes() {
         return storageGib * GIB;
     }

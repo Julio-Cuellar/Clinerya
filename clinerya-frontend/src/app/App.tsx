@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@app/AppShell";
 import { AuthScreen } from "@modules/auth/screens/AuthScreen";
 import { markClinicSetupPending } from "@modules/clinics/lib/pendingClinicSetup";
+import { claimPendingPlan, parsePlanParam, rememberPendingPlan } from "@modules/billing/pendingPlan";
 import { ConfirmStaffScreen } from "@modules/auth/screens/ConfirmStaffScreen";
 import { PasswordResetScreen } from "@modules/auth/screens/PasswordResetScreen";
 import { AcceptSharingScreen } from "@modules/collaboration/screens/AcceptSharingScreen";
@@ -40,6 +41,13 @@ export default function App() {
       document.documentElement.dataset.colorPalette = "default";
     }
   }, [colorPalette, user]);
+
+  useEffect(() => {
+    // El plan del enlace de registro (/?register=true&plan=PRO) se guarda para el titular que se registre.
+    if (!user) rememberPendingPlan(parsePlanParam(window.location.search));
+    // Solo al abrir la página: iniciar sesión después no debe recordar ningún plan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!sessionStore.getAccessToken()) return;
@@ -82,6 +90,7 @@ export default function App() {
         onVerifiedAndAuthenticated={(profile) => {
           // Primero se elige y paga el plan; los datos de la clínica se piden después (ver OnboardingGate).
           markClinicSetupPending(profile.id);
+          claimPendingPlan(profile.id);
           setUser(profile);
         }}
       />

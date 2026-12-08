@@ -58,6 +58,13 @@ public class ClinicPlanService implements ClinicPlanEntitlementPort {
         return loaded;
     }
 
+    /**
+     * Fija el plan de una clínica. En una sola operación guarda el plan, deja constancia en la bitácora
+     * ({@link EntitlementAuditPort}), encola el evento {@code billing.entitlement.changed} y descarta la
+     * entrada de caché de la clínica.
+     *
+     * @throws IllegalArgumentException si falta la clínica, el plan o su estado, o si algún extra es negativo
+     */
     public PlanSnapshot assignPlan(AssignPlanCommand command) {
         validate(command);
         Optional<ClinicEntitlement> previous = repository.findByClinicId(command.clinicId());
@@ -92,6 +99,7 @@ public class ClinicPlanService implements ClinicPlanEntitlementPort {
         return saved.toSnapshot();
     }
 
+    /** Descarta el plan en caché de la clínica para que la siguiente consulta lea la base de datos. */
     public void invalidate(UUID clinicId) {
         cache.remove(clinicId);
     }

@@ -15,10 +15,12 @@ public class PlanFeatureNotIncludedException extends RuntimeException {
         this.requiredPlan = requiredPlan;
     }
 
+    /** Permiso que se intentó conceder. */
     public StaffPermission permission() {
         return permission;
     }
 
+    /** Plan más bajo que sí incluye el permiso. */
     public ClinicPlanCode requiredPlan() {
         return requiredPlan;
     }

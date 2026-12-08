@@ -31,6 +31,12 @@ public class StripeWebhookProcessor {
     }
 
     @Transactional
+    /**
+     * Registra el evento en la bandeja de entrada y, si es nuevo y de un tipo soportado, lo aplica, todo en
+     * una transacción. Un evento repetido no vuelve a procesarse.
+     *
+     * @throws IllegalArgumentException si el cuerpo no es un evento válido
+     */
     public WebhookResult process(String payload) {
         JsonNode root = mapper.parse(payload);
         String eventId = root.get("id").asText();
