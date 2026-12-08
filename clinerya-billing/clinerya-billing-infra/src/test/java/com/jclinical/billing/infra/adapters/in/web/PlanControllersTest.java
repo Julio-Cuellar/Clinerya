@@ -57,9 +57,9 @@ class PlanControllersTest {
         assertFalse(plus.modules().contains("Nómina"));
 
         var max = catalog.plans().get(2);
-        assertEquals(1199, max.monthlyPriceMxn());
+        assertEquals(3900, max.monthlyPriceMxn());
         assertNull(max.maxRooms());
-        assertNull(max.includedStorageBytes());
+        assertEquals(500 * GIB, max.includedStorageBytes());
         assertTrue(max.modules().contains("Nómina"));
         assertEquals(50, catalog.extraUserMonthlyMxn());
         assertEquals(4, catalog.storagePackages().size());
@@ -121,7 +121,7 @@ class PlanControllersTest {
     }
 
     @Test
-    void usageOnMaxHasNoCapsForRoomsAndStorage() {
+    void usageOnMaxHasNoRoomCapAndFiveHundredGibOfStorage() {
         when(planPort.findPlanOrEmpty(clinicId))
                 .thenReturn(Optional.of(new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0L)));
         when(usagePort.usageOf(clinicId)).thenReturn(new PlanUsagePort.PlanUsage(3, 9, 99 * GIB));
@@ -129,7 +129,7 @@ class PlanControllersTest {
         PlanUsageResponse response = controller().getUsage(clinicId).getBody();
 
         assertNull(response.roomLimit());
-        assertNull(response.storageLimitBytes());
+        assertEquals(500 * GIB, response.storageLimitBytes());
         assertEquals(10, response.userLimit());
     }
 

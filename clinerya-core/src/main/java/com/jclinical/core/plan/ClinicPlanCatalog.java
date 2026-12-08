@@ -74,7 +74,7 @@ public final class ClinicPlanCatalog {
         plans.put(ClinicPlanCode.PRO, new ClinicPlanDefinition(
                 ClinicPlanCode.PRO, "Pro", new PlanLimits(5, 3, 20 * GIB), pro));
         plans.put(ClinicPlanCode.MAX, new ClinicPlanDefinition(
-                ClinicPlanCode.MAX, "Max", new PlanLimits(10, null, null), max));
+                ClinicPlanCode.MAX, "Max", new PlanLimits(10, null, 500 * GIB), max));
         return plans;
     }
 

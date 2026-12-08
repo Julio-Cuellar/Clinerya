@@ -16,7 +16,7 @@ public final class PlanCatalogFactory {
     private static final Map<ClinicPlanCode, Integer> MONTHLY_PRICE_MXN = Map.of(
             ClinicPlanCode.PLUS, 299,
             ClinicPlanCode.PRO, 599,
-            ClinicPlanCode.MAX, 1199);
+            ClinicPlanCode.MAX, 3900);
 
     private static final int EXTRA_USER_MONTHLY_MXN = 50;
 
