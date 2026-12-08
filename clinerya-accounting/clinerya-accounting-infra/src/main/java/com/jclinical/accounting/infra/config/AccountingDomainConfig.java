@@ -12,6 +12,7 @@ import com.jclinical.accounting.domain.ports.out.OpeningBalanceSetupRepositoryPo
 import com.jclinical.accounting.domain.service.JournalEntryService;
 import com.jclinical.accounting.domain.service.IncomeStatementService;
 import com.jclinical.accounting.domain.service.OpeningBalanceService;
+import com.jclinical.accounting.domain.service.SubscriptionRevenueService;
 import com.jclinical.accounting.infra.adapters.out.persistence.BankAccountEntity;
 import com.jclinical.accounting.infra.adapters.out.persistence.BankAccountMapper;
 import com.jclinical.accounting.infra.adapters.out.persistence.JournalEntryEntity;
@@ -20,12 +21,15 @@ import com.jclinical.accounting.infra.adapters.out.persistence.JournalLineEntity
 import com.jclinical.accounting.infra.adapters.out.persistence.OpeningBalanceSetupEntity;
 import com.jclinical.accounting.infra.adapters.out.persistence.OpeningBalanceSetupMapper;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Configuration
 public class AccountingDomainConfig {
@@ -34,6 +38,19 @@ public class AccountingDomainConfig {
     public JournalEntryService journalEntryService(JournalEntryRepositoryPort repository,
                                                   StaffPermissionCheckerPort permissionChecker) {
         return new JournalEntryService(repository, permissionChecker);
+    }
+
+    /**
+     * Libro de plataforma (CLINYA-30). Sin {@code app.billing.platform.clinic-id} el servicio arranca igual, pero
+     * rechaza las facturas con costo para que queden en la cola de errores y se puedan reprocesar al configurarlo.
+     */
+    @Bean
+    public SubscriptionRevenueService subscriptionRevenueService(
+            JournalEntryRepositoryPort repository,
+            @Value("${app.billing.platform.clinic-id:}") String platformClinicId,
+            @Value("${app.billing.platform.vat-rate:0.16}") BigDecimal vatRate) {
+        UUID clinicId = platformClinicId == null || platformClinicId.isBlank() ? null : UUID.fromString(platformClinicId.trim());
+        return new SubscriptionRevenueService(repository, clinicId, vatRate);
     }
 
     @Bean
