@@ -78,6 +78,19 @@ Las tres colas son durables y mandan sus mensajes fallidos a `jclinical.dlx`; de
 - No genera póliza: la factura de $0 (inicio de prueba). Van a la cola de errores: evento sin `sourceEventId`, clínica o fecha, monto negativo, moneda distinta de MXN, o clínica de plataforma sin configurar.
 - Configuración (`application.yml`): `app.billing.platform.clinic-id` (`APP_BILLING_PLATFORM_CLINIC_ID`) y `app.billing.platform.vat-rate` (`APP_BILLING_PLATFORM_VAT_RATE`, 0.16). Sin id la aplicación arranca, pero las facturas con cobro quedan en `are.dlq` y se pueden reprocesar al configurarlo. `journal_entries.clinic_id` no tiene llave foránea, así que la clínica de plataforma no necesita existir como fila para que el asiento se guarde; sí la necesita quien quiera consultar el libro desde la pantalla de contabilidad.
 
+### Configurar la clínica de plataforma
+Hay que hacerlo una vez por entorno (local, staging, producción), antes de que llegue el primer cobro real.
+1. **Elegir o crear la clínica.** Usa una clínica real de Clinerya, por ejemplo una creada registrándote normalmente como «Clinerya (plataforma)». Así quien entre a ella ve el libro de ingresos por suscripciones en Contabilidad. Cualquier UUID guarda el asiento (no hay llave foránea), pero con uno inventado nadie puede consultarlo desde la pantalla.
+2. **Sacar su UUID** (tabla `core.clinics`, columnas `id`, `name`, `created_at`):
+   ```sql
+   SELECT id, name FROM core.clinics ORDER BY created_at;
+   ```
+3. **Pasarlo al backend** como variable de entorno `APP_BILLING_PLATFORM_CLINIC_ID`:
+   - Local (IDE o `mvn spring-boot:run`): `APP_BILLING_PLATFORM_CLINIC_ID=<uuid> SPRING_PROFILES_ACTIVE=local mvn -pl clinerya-app spring-boot:run`.
+   - Docker o producción: añadirla al `.env` del `docker-compose` (fuera de este repositorio) y reiniciar el contenedor del backend.
+   - Opcional: `APP_BILLING_PLATFORM_VAT_RATE` cambia el IVA (0.16 por defecto).
+4. **Reprocesar lo atrasado.** Las facturas con cobro que llegaron antes de configurar la variable quedaron en `are.dlq`. Para registrarlas, devuélvelas a `are.billing.invoice.paid` (por ejemplo con la función de mover mensajes del panel de RabbitMQ); el asiento es idempotente, así que un mensaje repetido no duplica nada. El repositorio no incluye una herramienta para hacerlo.
+
 ### Avisos (Notifications)
 Son de la clínica, no de una persona (el modelo de notificaciones no tiene destinatario), llevan `sourceModule` `BILLING` y `actionPath` `/configuracion`, y cada uno tiene una clave estable para que un reenvío no lo duplique.
 - Pago fallido: clave `payment-failed:<factura>`; menciona el plan y la fecha límite (zona `America/Mexico_City`); caduca ese día.
