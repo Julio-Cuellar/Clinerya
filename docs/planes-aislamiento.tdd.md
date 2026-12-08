@@ -103,5 +103,47 @@ Son de la clínica, no de una persona (el modelo de notificaciones no tiene dest
 
 ### Huecos abiertos de CLINYA-30
 - `ClinicPlanService.assignPlan` publica `billing.entitlement.changed` en **cada** asignación, también en una renovación sin cambios, y el evento no trae los extras anteriores. Por eso un cambio solo de extras (usuarios o almacenamiento) sobre el mismo plan no genera aviso. Arreglarlo exige que Billing publique solo el cambio efectivo o que el evento incluya los extras anteriores.
-- Los enlaces reales de RabbitMQ (declaración de colas y ruteo por `jclinical.dlx`) no se probaron contra un broker: las pruebas cubren la topología declarada, los listeners y la conversión del JSON de la bandeja a los eventos tipados.
+- ~~Los enlaces reales de RabbitMQ no se probaron contra un broker.~~ Se probaron en CLINYA-31 y destaparon un defecto del ruteo a la cola de errores, ya corregido (ver la sección «CLINYA-31»).
 - Depósitos de Stripe a bancos, reembolsos y el gasto en el libro de la clínica que paga siguen fuera de alcance.
+
+## CLINYA-31 — Validación final de planes y Stripe en modo de prueba (2026-12-07)
+
+### Resultado
+- `mvn -B clean verify`: BUILD SUCCESS. `PermissionEnforcementArchTest`: 2 pruebas en verde.
+- Frontend: `npm run test:coverage` 85 archivos y 385 pruebas en verde; `npm run build` correcto.
+- Cobertura combinada **85.29 %** (backend 87.39 %, frontend 81.98 %). Umbral del CI: 80 % global, 81.30 % backend, 69.48 % frontend. El ticket pedía 85 % y también se cumple.
+- Prueba en vivo con Stripe de pruebas (cuenta *sandbox*, sin cobros reales), backend sobre una base nueva y RabbitMQ real:
+
+| Escenario | Resultado |
+|---|---|
+| Alta con prueba de 14 días | Plan PLUS `ACTIVE`; factura de $0 sin asiento; aviso «Tu plan cambió a Plus» |
+| Cambio de plan | PLUS → PRO; aviso «Tu plan cambió a Pro» |
+| Cobro de $116.00 | Asiento `11500` Debe 116.00, `41100` Haber 100.00, `21400` Haber 16.00; cuadra |
+| Pago fallido | Plan `GRACE` con vencimiento a 7 días; aviso CRITICAL «No pudimos cobrar tu suscripción» |
+| Fin de la gracia | `LAPSED` y aviso «Tu plan de Clinerya venció». Lectura 200; escritura 409 `PLAN_LAPSED_READ_ONLY` |
+| Recuperación | Al pagar la factura vuelve a `ACTIVE`; aviso «Recibimos tu pago» y segundo asiento |
+| Stripe apagado | El plan se consulta; la asignación manual de PLUS (2 usuarios, 1 consultorio, 10 GiB) funciona; con `ACTIVE` se escribe y con `LAPSED` se bloquea |
+| Colas de CLINYA-30 | `are.billing.invoice.paid`, `notifications.billing.payment_failed` y `notifications.billing.entitlement_changed` con 1 consumidor cada una |
+
+Cómo se hizo: las suscripciones se crearon con el CLI de Stripe usando `pm_card_visa` y `pm_card_chargeCustomerFail`, con la misma metadata que arma el Checkout (`clinicId`, `planCode`, `extraUsers`, `extraStorageBytes`). El fin de la gracia se forzó adelantando `grace_until` en la base de pruebas, y el programador (cada hora, primera pasada al minuto de arrancar) hizo el resto. No se ejercitó el botón de Checkout de Stripe (lo cubrió CLINYA-36).
+
+### Defecto encontrado y corregido: la cola de errores perdía los mensajes
+Con la clínica de plataforma sin configurar, la factura cobrada fallaba tres veces (5 s y 30 s de espera) y el mensaje **desaparecía**: `are.dlq` seguía en 0. `RepublishMessageRecoverer` antepone `error.` a la clave de ruteo por defecto y `jclinical.dlx` es un exchange `direct` enlazado con la clave sin prefijo, así que RabbitMQ lo descartaba. Afectaba a todos los consumidores (Accounting, Notifications, Inventory e Integrations), no solo a los de CLINYA-30.
+- Arreglo: `RabbitListenerRetryConfig.deadLetterRecoverer` usa `setErrorRoutingKeyPrefix("")`. Prueba de regresión `RabbitMessagingConfigTest.exhaustedMessageIsRepublishedToTheDeadLetterExchangeWithItsOriginalRoutingKey` (se vio fallar con `error.billing.invoice.paid` antes del arreglo).
+- Comprobado en vivo: tras el arreglo, la misma falla deja 1 mensaje en `are.dlq`.
+- Lo que pasó antes del arreglo no se puede recuperar: esos mensajes ya se habían descartado.
+
+### Pasos de operación
+1. **Claves de Stripe** (solo variables de entorno, nunca en el repositorio): `APP_BILLING_STRIPE_ENABLED=true`, `STRIPE_SECRET_KEY` (`sk_test_...` en pruebas) y `STRIPE_WEBHOOK_SECRET`. Con `APP_BILLING_STRIPE_ENABLED=false` (valor por defecto) los planes funcionan con asignación manual (`APP_BILLING_MANUAL_ASSIGNMENT_ENABLED=true`, solo administrador de plataforma).
+2. **Webhook en local:** `stripe listen --forward-to localhost:8082/api/v1/billing/webhook`; el secreto que imprime es el `STRIPE_WEBHOOK_SECRET`.
+3. **Clínica de plataforma:** definir `APP_BILLING_PLATFORM_CLINIC_ID` (ver «Configurar la clínica de plataforma»).
+4. **Base de datos:** si una base local trae migraciones de una numeración anterior (por ejemplo 55 y 56 de otra rama), Flyway rechaza el arranque con «Detected applied migration not resolved locally». Se resuelve con una base nueva o con `flyway repair`, que decide el dueño de esa base.
+5. **JAR de los módulos:** `mvn -pl clinerya-app spring-boot:run` usa los módulos instalados en `~/.m2`. Tras cambiar un módulo hay que ejecutar `mvn -B -pl clinerya-app -am install -DskipTests`.
+6. **Cola de errores:** los mensajes agotados llegan a `are.dlq` o `notifications.dlq`. Para reprocesarlos hay que devolverlos a la cola de origen (por ejemplo con un *shovel* o desde el panel de RabbitMQ); no hay una herramienta en el repositorio y este paso no se probó.
+7. **Limpieza tras probar con Stripe:** cancelar la suscripción, borrar el cliente y archivar el producto de prueba.
+
+### Huecos abiertos de CLINYA-31
+- El Checkout con Stripe apagado responde 500 genérico; debería ser un error claro (por ejemplo 503 «pagos no disponibles»).
+- El cambio de plan se simuló actualizando el precio y `metadata.planCode` de la suscripción. Falta confirmar que el portal de facturación real actualiza esa metadata; si no, un cambio hecho en el portal no cambiaría el plan en Clinerya.
+- Siguen sin verificarse en vivo la segunda suscripción sin prueba, un paquete de almacenamiento pagado y una renovación con fallo real (con reloj de pruebas de Stripe).
+- Los avisos de renovación y de cambios solo de extras siguen sin generarse (hueco de CLINYA-30).
