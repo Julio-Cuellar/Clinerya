@@ -135,9 +135,16 @@ class CheckoutParamsFactoryTest {
     }
 
     @Test
-    void maxHasUnlimitedStorageSoItCannotBuyAPackage() {
-        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new CheckoutCommand(clinicId, ClinicPlanCode.MAX, 0, 20));
+    @SuppressWarnings("unchecked")
+    void maxIsCappedSoItCanBuyAStoragePackageAtItsMonthlyPrice() {
+        Map<String, Object> params = map(new CheckoutCommand(clinicId, ClinicPlanCode.MAX, 0, 100));
+
+        List<Object> items = (List<Object>) params.get("line_items");
+        assertEquals(2, items.size());
+        Map<String, Object> plan = (Map<String, Object>) ((Map<String, Object>) items.get(0)).get("price_data");
+        assertEquals(290000L, ((Number) plan.get("unit_amount")).longValue());
+        Map<String, Object> storage = (Map<String, Object>) ((Map<String, Object>) items.get(1)).get("price_data");
+        assertEquals(9900L, ((Number) storage.get("unit_amount")).longValue());
     }
 
     @Test

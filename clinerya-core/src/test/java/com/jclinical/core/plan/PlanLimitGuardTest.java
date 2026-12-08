@@ -65,10 +65,17 @@ class PlanLimitGuardTest {
     }
 
     @Test
-    void maxHasNoStorageCap() {
-        assertThatCode(() -> PlanLimitGuard.requireStorage(plan(ClinicPlanCode.MAX, 0, 0), Long.MAX_VALUE / 2, 1))
+    void maxIsCappedAtFiveHundredGibAndExtrasRaiseTheCap() {
+        assertThatCode(() -> PlanLimitGuard.requireStorage(plan(ClinicPlanCode.MAX, 0, 0), 500 * GIB - 100, 100))
                 .doesNotThrowAnyException();
-        assertThat(PlanLimitGuard.hasStorageCap(plan(ClinicPlanCode.MAX, 0, 0))).isFalse();
+        assertThatThrownBy(() -> PlanLimitGuard.requireStorage(plan(ClinicPlanCode.MAX, 0, 0), 500 * GIB - 100, 101))
+                .isInstanceOfSatisfying(PlanLimitExceededException.class, ex -> {
+                    assertThat(ex.limitType()).isEqualTo(PlanLimitType.STORAGE);
+                    assertThat(ex.limit()).isEqualTo(500 * GIB);
+                });
+        assertThatCode(() -> PlanLimitGuard.requireStorage(plan(ClinicPlanCode.MAX, 0, 100 * GIB), 550 * GIB, 1))
+                .doesNotThrowAnyException();
+        assertThat(PlanLimitGuard.hasStorageCap(plan(ClinicPlanCode.MAX, 0, 0))).isTrue();
         assertThat(PlanLimitGuard.hasStorageCap(plan(ClinicPlanCode.PLUS, 0, 0))).isTrue();
     }
 

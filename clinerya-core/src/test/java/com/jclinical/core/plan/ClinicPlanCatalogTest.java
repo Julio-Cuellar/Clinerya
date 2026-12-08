@@ -98,8 +98,8 @@ class ClinicPlanCatalogTest {
 
         assertThat(plus.includedStorageBytes()).isEqualTo(10 * GIB);
         assertThat(pro.includedStorageBytes()).isEqualTo(20 * GIB);
-        assertThat(max.includedStorageBytes()).isNull();
-        assertThat(max.unlimitedStorage()).isTrue();
+        assertThat(max.includedStorageBytes()).isEqualTo(500 * GIB);
+        assertThat(max.unlimitedStorage()).isFalse();
     }
 
     @Test

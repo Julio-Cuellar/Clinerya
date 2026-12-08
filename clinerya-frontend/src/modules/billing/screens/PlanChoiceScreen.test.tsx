@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planApi } from "@shared/api/api";
 import { PlanChoiceScreen } from "./PlanChoiceScreen";
@@ -38,6 +39,15 @@ describe("PlanChoiceScreen with a plan chosen in the registration link", () => {
     expect(vi.mocked(planApi.startCheckout).mock.calls[0][0]).toBe("c1");
     expect(vi.mocked(planApi.startCheckout).mock.calls[0][1]).toEqual({ planCode: "PRO", extraUsers: 0, storageGib: 0 });
     expect(onAutoStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer extra storage even when the catalog has packages", async () => {
+    vi.mocked(planApi.publicCatalog).mockResolvedValue({ ...structuredClone(catalog), storagePackages: [{ gib: 10, monthlyMxn: 99 }] } as never);
+    render(<PlanChoiceScreen clinicId="c1" returnState={null} />);
+    expect(await screen.findByText("Pro")).toBeTruthy();
+    expect(screen.queryByLabelText("Almacenamiento extra")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Pro/ }));
+    expect(vi.mocked(planApi.startCheckout).mock.calls[0][1]).toEqual({ planCode: "PRO", extraUsers: 0, storageGib: 0 });
   });
 
   it("does not start anything when no plan came from the link", async () => {

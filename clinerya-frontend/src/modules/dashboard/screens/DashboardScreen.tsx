@@ -337,16 +337,6 @@ export function DashboardScreen({
           </small>
         </div>
         <div className="dashboard-quick-actions">
-          <button
-            className="icon-btn"
-            type="button"
-            title="Actualizar dashboard"
-            aria-label="Actualizar dashboard"
-            disabled={dashboardLoading}
-            onClick={() => setRefreshVersion((version) => version + 1)}
-          >
-            <IconRefresh className={dashboardLoading ? "is-spinning" : ""} size={18} />
-          </button>
           {allowedModules.has("agenda") && canWriteModule(userPermissions, "agenda") && (
             <button className="btn primary" type="button" onClick={() => onNavigateModule("agenda")}>
               <IconCalendar size={18} /> Nueva cita
