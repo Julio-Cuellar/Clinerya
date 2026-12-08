@@ -1,23 +1,24 @@
 import { useEffect, useState } from "react";
 import { getFriendlyError, planApi } from "@shared/api/api";
 import { InvoiceHistory } from "./InvoiceHistory";
+import { PlanCard, priceFormat } from "./PlanCard";
 import { buildAssignPlanRequest } from "../assignPlan";
 import { billingReturnState, newIdempotencyKey } from "../billingReturn";
-import { checkoutStorageFor, storageOptionLabel } from "../checkoutExtras";
 import { formatStorage, quotaLevel, quotaPercent, quotaWarnings } from "../planQuota";
-import { noPlanIntro, payButtonLabel, type TrialAvailability } from "../trialCopy";
+import { canCheckout, planPhase, statusLabel, statusTone, type PlanPhase } from "../planView";
+import { noPlanIntro, planButtonLabel } from "../trialCopy";
 import type { ClinicPlan, PlanCatalog, PlanCode, PlanStatus, PlanUsage } from "../types";
 import { useTrialAvailable } from "../useTrialAvailable";
 
-function QuotaRow({ label, used, limit, display }: { label: string; used: number; limit: number | null; display: (value: number) => string }) {
+function UsageMeter({ label, used, limit, display }: { label: string; used: number; limit: number | null; display: (value: number) => string }) {
   const percent = quotaPercent(used, limit);
   const level = quotaLevel(used, limit);
   return (
-    <div className="plan-quota-row" data-level={level}>
-      <div className="plan-quota-head">
-        <strong>{label}</strong>
-        <span>{display(used)} de {limit === null ? "ilimitado" : display(limit)}</span>
-      </div>
+    <div className="usage-meter" data-level={level}>
+      <span className="usage-meter-label">{label}</span>
+      <p className="usage-meter-value">
+        <strong>{display(used)}</strong> <span>de {limit === null ? "ilimitado" : display(limit)}</span>
+      </p>
       {percent !== null && (
         <progress value={percent} max={100} aria-label={`Uso de ${label}`} />
       )}
@@ -89,90 +90,50 @@ export function PlanAdminSelector({ clinicId, current, onChanged }: { clinicId: 
   );
 }
 
-/** Pago con Stripe: abre Checkout (con prueba de 14 días solo en la primera suscripción) o el portal del cliente. */
-function PlanPaymentActions({ clinicId, hasPlan, trial }: { clinicId: string; hasPlan: boolean; trial: TrialAvailability }) {
-  const [planCode, setPlanCode] = useState<PlanCode>("PRO");
-  const [extraUsers, setExtraUsers] = useState(0);
-  const [storageGib, setStorageGib] = useState(0);
-  const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+function StatusBadge({ phase }: { phase: PlanPhase }) {
+  return <span className="plan-badge" data-tone={statusTone(phase)}>{statusLabel(phase)}</span>;
+}
 
-  useEffect(() => {
-    planApi.publicCatalog().then(setCatalog).catch(() => setCatalog(null));
-  }, []);
+/** Línea de precio del plan vigente: "$599 al mes, sin IVA · 2 usuarios extra". */
+function priceLine(plan: ClinicPlan, catalog: PlanCatalog | null): string {
+  const base = catalog?.plans.find((item) => item.code === plan.planCode);
+  const parts: string[] = [];
+  if (base) parts.push(`${priceFormat.format(base.monthlyPriceMxn)} al mes, sin IVA`);
+  if (plan.extraUsers) parts.push(`${plan.extraUsers} usuario(s) extra`);
+  if (plan.extraStorageBytes) parts.push(`${formatStorage(plan.extraStorageBytes)} de almacenamiento extra`);
+  return parts.join(" · ");
+}
 
-  const selectedPlan = catalog?.plans.find((item) => item.code === planCode);
-  const storage = checkoutStorageFor(selectedPlan, storageGib, catalog?.storagePackages ?? []);
-
-  const go = async (open: () => Promise<{ url: string }>) => {
-    setError("");
-    setBusy(true);
-    try {
-      const { url } = await open();
-      window.location.assign(url);
-    } catch (caught) {
-      setError(getFriendlyError(caught));
-      setBusy(false);
-    }
-  };
-
+function PlanSkeleton() {
   return (
-    <section className="plan-payment-actions">
-      <h4>Pago de la suscripción</h4>
-      <label>
-        Plan
-        <select value={planCode} onChange={(event) => setPlanCode(event.target.value as PlanCode)} aria-label="Plan a contratar">
-          {PLAN_OPTIONS.map((code) => <option key={code} value={code}>{code}</option>)}
-        </select>
-      </label>
-      <label>
-        Usuarios extra
-        <input type="number" min={0} value={extraUsers} onChange={(event) => setExtraUsers(Math.max(0, Math.trunc(Number(event.target.value) || 0)))} />
-      </label>
-      {catalog && catalog.storagePackages.length > 0 && (
-        <label>
-          Almacenamiento extra
-          <select
-            value={storage}
-            disabled={selectedPlan?.includedStorageBytes === null}
-            onChange={(event) => setStorageGib(Number(event.target.value))}
-            aria-label="Almacenamiento extra"
-          >
-            <option value={0}>{selectedPlan?.includedStorageBytes === null ? "Incluido (ilimitado)" : "Sin almacenamiento extra"}</option>
-            {catalog.storagePackages.map((pack) => (
-              <option key={pack.gib} value={pack.gib}>{storageOptionLabel(pack)}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button
-        className="btn primary"
-        type="button"
-        disabled={busy}
-        onClick={() => go(() => planApi.startCheckout(clinicId, { planCode, extraUsers, storageGib: storage }, newIdempotencyKey()))}
-      >
-        {payButtonLabel(trial)}
-      </button>
-      {hasPlan && (
-        <button className="btn secondary" type="button" disabled={busy} onClick={() => go(() => planApi.openBillingPortal(clinicId))}>
-          Administrar suscripción
-        </button>
-      )}
-      {error && <p className="form-error" role="alert">{error}</p>}
-    </section>
+    <div className="plan-skeleton" role="status" aria-label="Cargando plan" aria-busy="true">
+      <div className="plan-skeleton-block tall" />
+      <div className="plan-skeleton-row">
+        <div className="plan-skeleton-block" />
+        <div className="plan-skeleton-block" />
+        <div className="plan-skeleton-block" />
+      </div>
+    </div>
   );
 }
 
 // Los permisos efectivos viven en la sesion del AppShell: recargar es lo mas simple y fiable.
 const reloadPermissions = () => window.setTimeout(() => window.location.reload(), 600);
 
+/**
+ * Plan y facturación de la clínica: resumen del plan, uso frente a los límites, comparación de planes
+ * e historial de facturas. Con una suscripción vigente solo se ofrece el portal de Stripe; el Checkout
+ * queda para clínicas sin plan o con el plan vencido.
+ */
 export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
   const [plan, setPlan] = useState<ClinicPlan | null>(null);
   const [usage, setUsage] = useState<PlanUsage | null>(null);
+  const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(true);
   const [canAssign, setCanAssign] = useState(false);
+  const [busy, setBusy] = useState<PlanCode | "portal" | null>(null);
   const [returnState] = useState(() => billingReturnState(window.location.search));
   const [reloadTick, setReloadTick] = useState(0);
   const trial = useTrialAvailable(clinicId);
@@ -182,6 +143,10 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
     // 403 (no es admin de plataforma) o 404 (flag apagado): el selector simplemente no aparece.
     planApi.manualAssignmentAvailable(clinicId).then(() => setCanAssign(true)).catch(() => setCanAssign(false));
   }, [clinicId]);
+
+  useEffect(() => {
+    planApi.publicCatalog().then(setCatalog).catch(() => setCatalog(null));
+  }, []);
 
   useEffect(() => {
     if (!clinicId) {
@@ -222,45 +187,119 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
   }, [returnState, plan?.hasPlan]);
 
   if (!clinicId) return <p className="description">Selecciona una clínica para ver su plan.</p>;
-  if (loading) return <p className="description">Cargando plan...</p>;
+  if (loading) return <PlanSkeleton />;
   if (error) return <p className="form-error" role="alert">{error}</p>;
+
+  const phase = planPhase(plan);
+  const live = phase === "active" || phase === "grace";
+
+  const go = async (key: PlanCode | "portal", open: () => Promise<{ url: string }>) => {
+    setActionError("");
+    setBusy(key);
+    try {
+      const { url } = await open();
+      window.location.assign(url);
+    } catch (caught) {
+      setActionError(getFriendlyError(caught));
+      setBusy(null);
+    }
+  };
+  const openPortal = () => go("portal", () => planApi.openBillingPortal(clinicId));
+  // El almacenamiento extra se ofrecerá más adelante: por ahora el Checkout nunca lo incluye.
+  const subscribe = (planCode: PlanCode) =>
+    go(planCode, () => planApi.startCheckout(clinicId, { planCode, extraUsers: 0, storageGib: 0 }, newIdempotencyKey()));
+
   const returnBanner = returnState === "success"
     ? (plan?.hasPlan
-      ? <p role="status">Pago confirmado. Tu plan ya está activo.</p>
-      : <p role="status">Estamos confirmando tu pago con Stripe. Tu plan se activa en cuanto se confirme; no cierres esta pantalla.</p>)
+      ? <p className="plan-notice" data-tone="success" role="status">Pago confirmado. Tu plan ya está activo.</p>
+      : <p className="plan-notice" data-tone="info" role="status">Estamos confirmando tu pago con Stripe. Tu plan se activa en cuanto se confirme; no cierres esta pantalla.</p>)
     : returnState === "cancelled"
-      ? <p role="status">Cancelaste el pago. No se hizo ningún cargo ni cambio en tu plan.</p>
+      ? <p className="plan-notice" data-tone="info" role="status">Cancelaste el pago. No se hizo ningún cargo ni cambio en tu plan.</p>
       : null;
 
-  if (!plan?.hasPlan || !usage) {
-    return (
-      <>
-        {returnBanner}
-        <p className="description">{noPlanIntro(trial)}</p>
-        {clinicId && <PlanPaymentActions clinicId={clinicId} hasPlan={false} trial={trial} />}
-        {canAssign && clinicId && <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={reloadPermissions} />}
-      </>
-    );
-  }
+  const warnings = usage && live ? quotaWarnings(usage) : [];
 
-  const warnings = quotaWarnings(usage);
+  const plans = catalog?.plans ?? [];
+  const checkoutAllowed = canCheckout(phase);
+
   return (
     <section className="plan-settings-panel">
       {returnBanner}
-      <h3>Plan {plan.planName}</h3>
-      <p className="description">Estado: {plan.status}</p>
+
+      {phase === "none" && <p className="plan-notice" data-tone="info">{noPlanIntro(trial)}</p>}
+
+      {plan?.hasPlan && (
+        <div className="plan-summary">
+          <div className="plan-summary-main">
+            <div className="plan-summary-title">
+              <h4>Plan {plan.planName}</h4>
+              <StatusBadge phase={phase} />
+            </div>
+            {priceLine(plan, catalog) && <p className="description">{priceLine(plan, catalog)}</p>}
+          </div>
+          {live && (
+            <div className="plan-summary-actions">
+              <button className="btn primary" type="button" disabled={busy !== null} onClick={openPortal}>
+                {busy === "portal" ? "Abriendo Stripe..." : "Administrar suscripción"}
+              </button>
+              <small>Cambio de plan, tarjeta y cancelación en Stripe.</small>
+            </div>
+          )}
+        </div>
+      )}
+
+      {phase === "grace" && (
+        <p className="plan-notice" data-tone="warning" role="status">
+          No pudimos cobrar tu suscripción. Actualiza tu método de pago en Administrar suscripción para no perder el acceso.
+        </p>
+      )}
+      {phase === "lapsed" && (
+        <p className="plan-notice" data-tone="danger" role="status">
+          Tu plan venció y la clínica está en modo solo lectura. Suscríbete de nuevo para volver a trabajar.
+        </p>
+      )}
       {warnings.map((warning) => (
-        <p className={`plan-quota-warning ${warning.level}`} role="status" key={warning.type}>
+        <p className="plan-notice" data-tone={warning.level === "exceeded" ? "danger" : "warning"} role="status" key={warning.type}>
           {warning.level === "exceeded"
             ? `${warning.label}: alcanzaste el límite de tu plan. No podrás agregar más hasta ampliarlo.`
             : `${warning.label}: estás cerca del límite de tu plan (${warning.percent}%).`}
         </p>
       ))}
-      <QuotaRow label="Usuarios" used={usage.collaborators} limit={usage.userLimit} display={String} />
-      <QuotaRow label="Consultorios" used={usage.activeRooms} limit={usage.roomLimit} display={String} />
-      <QuotaRow label="Almacenamiento" used={usage.storageBytes} limit={usage.storageLimitBytes} display={formatStorage} />
-      <PlanPaymentActions clinicId={clinicId} hasPlan trial={trial} />
-      <InvoiceHistory clinicId={clinicId} />
+
+      {plan?.hasPlan && usage && (
+        <div className="usage-meters">
+          <UsageMeter label="Usuarios" used={usage.collaborators} limit={usage.userLimit} display={String} />
+          <UsageMeter label="Consultorios" used={usage.activeRooms} limit={usage.roomLimit} display={String} />
+          <UsageMeter label="Almacenamiento" used={usage.storageBytes} limit={usage.storageLimitBytes} display={formatStorage} />
+        </div>
+      )}
+
+      {actionError && <p className="form-error" role="alert">{actionError}</p>}
+
+      {plans.length > 0 && (
+        <section className="plan-compare" aria-labelledby="plan-compare-title">
+          <h4 id="plan-compare-title">{live ? "Compara los planes" : "Elige un plan"}</h4>
+          {live && <p className="description">Para cambiar de plan usa Administrar suscripción.</p>}
+          <div className="plan-card-grid">
+            {plans.map((item) => (
+              <PlanCard
+                key={item.code}
+                plan={item}
+                current={live && item.code === plan?.planCode}
+                action={checkoutAllowed
+                  ? {
+                    label: busy === item.code ? "Abriendo Stripe..." : planButtonLabel(trial, item.name),
+                    onClick: () => subscribe(item.code),
+                    busy: busy !== null
+                  }
+                  : undefined}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {plan?.hasPlan && <InvoiceHistory clinicId={clinicId} />}
       {canAssign && <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={reloadPermissions} />}
     </section>
   );

@@ -8257,33 +8257,9 @@ h2 {
   gap: var(--space-3, 0.75rem);
 }
 
-.plan-choice .public-plans-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: var(--space-4, 1rem);
-}
 
-.plan-choice .public-plan-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2, 0.5rem);
-  padding: var(--space-4, 1rem);
-  border: 1px solid var(--color-border, #d9dde3);
-  border-radius: 12px;
-  background: var(--color-surface, #fff);
-}
 
-.plan-choice .public-plan-card ul {
-  flex: 1;
-  margin: 0;
-  padding-left: 1.1rem;
-}
 
-.plan-choice .public-plan-price {
-  font-size: 1.4rem;
-  font-weight: 700;
-  margin: 0;
-}
 
 .payment-return {
   max-width: 560px;
@@ -8404,15 +8380,254 @@ h2 {
   font-size: 0.9rem;
 }
 
-.plan-storage-choice {
+/* --- Plan y facturacion: tarjetas de plan, resumen, uso y avisos --- */
+.plan-card-grid {
   display: grid;
-  gap: 6px;
-  max-width: 360px;
-  margin: 12px 0;
-  font-weight: 600;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--space-4);
 }
 
-.plan-storage-choice small {
-  font-weight: 400;
-  opacity: 0.75;
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+}
+
+.plan-card.is-current {
+  border: 2px solid var(--color-primary);
+  padding: calc(var(--space-4) - 1px);
+}
+
+.plan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.plan-card-head h2,
+.plan-card-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.plan-card-price {
+  margin: 0;
+  color: var(--color-text-2);
+}
+
+.plan-card-price strong {
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.plan-card-features {
+  flex: 1;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--color-text-2);
+  line-height: 1.7;
+}
+
+.plan-card-modules summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  font-size: 13px;
+}
+
+.plan-card-modules ul {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.1rem;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.plan-card-action {
+  margin-top: var(--space-2);
+  text-align: center;
+  text-decoration: none;
+}
+
+.plan-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--color-surface);
+  color: var(--color-text-2);
+}
+
+.plan-badge[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
+.plan-badge[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
+.plan-badge[data-tone="danger"] { background: var(--color-error-bg); color: var(--color-error); }
+.plan-badge[data-tone="accent"] { background: var(--color-progress-bg); color: var(--color-progress); }
+
+.plan-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.plan-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+}
+
+.plan-summary-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.plan-summary-title h4 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.plan-summary-main .description {
+  margin: var(--space-1) 0 0;
+}
+
+.plan-summary-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.plan-summary-actions small {
+  color: var(--color-text-3);
+  font-size: 12px;
+}
+
+.plan-notice {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--color-progress-bg);
+  color: var(--color-progress);
+}
+
+.plan-notice[data-tone="success"] { background: var(--color-success-bg); color: var(--color-success); }
+.plan-notice[data-tone="warning"] { background: var(--color-warning-bg); color: var(--color-warning); }
+.plan-notice[data-tone="danger"] { background: var(--color-error-bg); color: var(--color-error); }
+
+.usage-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+
+.usage-meter {
+  padding: var(--space-3) var(--space-4);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.usage-meter-label {
+  font-size: 13px;
+  color: var(--color-text-2);
+}
+
+.usage-meter-value {
+  margin: 2px 0 var(--space-2);
+  color: var(--color-text-2);
+  font-size: 13px;
+}
+
+.usage-meter-value strong {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.usage-meter progress {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  appearance: none;
+  background: var(--color-border);
+  --meter-color: var(--color-primary);
+}
+
+.usage-meter progress::-webkit-progress-bar { background: var(--color-border); }
+.usage-meter progress::-webkit-progress-value { background: var(--meter-color); border-radius: 3px; }
+.usage-meter progress::-moz-progress-bar { background: var(--meter-color); border-radius: 3px; }
+
+.usage-meter[data-level="warning"] progress { --meter-color: var(--color-warning); }
+.usage-meter[data-level="exceeded"] progress { --meter-color: var(--color-error); }
+
+.plan-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.plan-compare h4,
+.invoice-history h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.plan-compare .description {
+  margin: calc(var(--space-2) * -1) 0 0;
+}
+
+.plan-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.plan-skeleton-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+}
+
+.plan-skeleton-block {
+  height: 72px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  animation: planSkeletonPulse 1.4s ease-in-out infinite;
+}
+
+.plan-skeleton-block.tall {
+  height: 88px;
+}
+
+@keyframes planSkeletonPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-skeleton-block { animation: none; }
+}
+
+.public-plans {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
