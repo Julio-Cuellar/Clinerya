@@ -36,8 +36,21 @@ public class RabbitListenerRetryConfig {
 
         return org.springframework.amqp.rabbit.config.RetryInterceptorBuilder.stateless()
                 .retryOperations(retryTemplate)
-                .recoverer(new RepublishMessageRecoverer(rabbitTemplate, com.jclinical.core.events.DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE))
+                .recoverer(deadLetterRecoverer(rabbitTemplate))
                 .build();
+    }
+
+    /**
+     * Re-publica el mensaje agotado en {@code jclinical.dlx}. El exchange es {@code direct} y las colas de errores
+     * se enlazan con la clave de ruteo original del evento.
+     */
+    public static RepublishMessageRecoverer deadLetterRecoverer(RabbitTemplate rabbitTemplate) {
+        RepublishMessageRecoverer recoverer = new RepublishMessageRecoverer(
+                rabbitTemplate, com.jclinical.core.events.DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE);
+        // Por defecto antepone "error." a la clave; en un exchange direct eso no coincide con ningun binding y el
+        // mensaje se descarta sin avisar.
+        recoverer.setErrorRoutingKeyPrefix("");
+        return recoverer;
     }
 
     @Bean
