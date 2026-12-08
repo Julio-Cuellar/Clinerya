@@ -120,7 +120,9 @@ describe("SettingsScreen workflows", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
     await userEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     await userEvent.click(screen.getByRole("button", { name: /Solo citas próximas/ }));
-    expect(await screen.findByText("Ocurrió un error inesperado.")).toBeTruthy();
+    // El panel de WhatsApp (sin mocks aqui) tambien muestra el mensaje generico: se busca la alerta de Google.
+    const messages = await screen.findAllByText("Ocurrió un error inesperado.");
+    expect(messages.some((node) => node.classList.contains("alert"))).toBe(true);
     expect(api.integrationsApi.getGoogleCalendarAuthorizationUrl).toHaveBeenCalledWith("c1", "s1", false);
   });
 });

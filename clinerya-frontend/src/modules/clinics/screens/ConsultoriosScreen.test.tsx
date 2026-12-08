@@ -22,7 +22,7 @@ const room = (id: string, active = true) => ({
   id, clinicId: "clinic-1", name: `Consultorio ${id}`, code: id.toUpperCase(), description: "Atención general",
   colorHex: "#123456", active, createdAt: "2026-06-01T10:00:00Z", updatedAt: "2026-06-02T10:00:00Z"
 }) as never;
-const doctor = (staffId: string, fullName: string) => ({ staffId, fullName, role: "DOCTOR" }) as never;
+const doctor = (staffId: string, fullName: string) => ({ staffId, fullName, role: "DOCTOR", practitioner: true }) as never;
 const assignment = (id: string, staffId: string) => ({ id, staffId, clinicId: "clinic-1", roomId: "room-1" }) as never;
 
 describe("ConsultoriosScreen", () => {
@@ -49,7 +49,7 @@ describe("ConsultoriosScreen", () => {
     expect(await screen.findByRole("heading", { name: "Consultorio room-1" })).toBeTruthy();
     expect(screen.getByText("Dra. Una")).toBeTruthy();
     expect(api.clinicRoomsApi.getRooms).toHaveBeenCalledWith("clinic-1");
-    expect(api.staffApi.list).toHaveBeenCalledWith("clinic-1", "DOCTOR");
+    expect(api.staffApi.list).toHaveBeenCalledWith("clinic-1");
 
     await userEvent.selectOptions(screen.getByRole("combobox"), "doctor-2");
     await userEvent.click(screen.getByRole("button", { name: "Asignar medico" }));
