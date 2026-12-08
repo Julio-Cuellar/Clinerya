@@ -1,6 +1,7 @@
 package com.jclinical.clinics.domain.service;
 
 import com.jclinical.clinics.domain.model.Clinic;
+import com.jclinical.clinics.domain.model.ResponsibleDoctorSetup;
 import com.jclinical.clinics.domain.ports.in.GetClinicSettingsUseCase.ClinicSettings;
 import com.jclinical.clinics.domain.ports.out.ClinicRepositoryPort;
 import com.jclinical.core.domain.ClinicSpecialty;
@@ -50,7 +51,7 @@ class ManageClinicServiceTest {
     @BeforeEach
     void setUp() {
         service = new ManageClinicService(clinicRepository, clinicStaffRepository, doctorProfileRepository,
-                permissionChecker);
+                permissionChecker, null);
     }
 
     private Clinic clinic() {
@@ -64,9 +65,9 @@ class ManageClinicServiceTest {
     @Test
     void createClinicRequiresName() {
         assertThrows(IllegalArgumentException.class, () -> service.createClinic(ownerId, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
         assertThrows(IllegalArgumentException.class, () -> service.createClinic(ownerId, "   ", null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null));
 
         verify(clinicRepository, never()).save(any());
     }
@@ -75,7 +76,7 @@ class ManageClinicServiceTest {
     void createClinicTrimsFieldsAndCreatesActiveClinicWithAdminAndDoctorProfile() {
         Clinic created = service.createClinic(ownerId, "  Clinica Sol ", " sol@clinerya.test ", " America/Monterrey ",
                 " Sol SA ", " SOL010101AAA ", " 601 ", " Calle 1 ", " Centro ", " Monterrey ", " NL ", " 64000 ",
-                " 555 ", " COF-1 ", " Dr. Perez ", " CED-9 ");
+                " 555 ", " COF-1 ", ownerIsResponsible(" Dr. Perez ", " 1234567 "));
 
         assertEquals("Clinica Sol", created.getName());
         assertEquals("sol@clinerya.test", created.getEmail());
@@ -91,7 +92,7 @@ class ManageClinicServiceTest {
         assertEquals("555", created.getPhone());
         assertEquals("COF-1", created.getCofeprisPermitNumber());
         assertEquals("Dr. Perez", created.getResponsibleDoctorName());
-        assertEquals("CED-9", created.getResponsibleDoctorProfessionalLicense());
+        assertEquals("1234567", created.getResponsibleDoctorProfessionalLicense());
         assertEquals(ClinicSpecialty.SIN_CONFIGURAR, created.getSpecialty());
         assertTrue(created.isActive());
         assertEquals(ownerId, created.getOwnerUserId());
@@ -114,12 +115,18 @@ class ManageClinicServiceTest {
     @Test
     void createClinicUsesDefaultTimezoneAndLeavesOptionalFieldsEmpty() {
         Clinic created = service.createClinic(ownerId, "Clinica Sol", null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null,
+                ownerIsResponsible("Dr. Perez", "1234567"));
 
         assertEquals("America/Mexico_City", created.getTimezone());
         assertNull(created.getEmail());
         assertNull(created.getRfc());
-        assertNull(created.getResponsibleDoctorName());
+        assertEquals("Dr. Perez", created.getResponsibleDoctorName());
+    }
+
+    /** El titular es el medico responsable: atiende pacientes con la cedula del responsable. */
+    private static ResponsibleDoctorSetup ownerIsResponsible(String name, String cedula) {
+        return new ResponsibleDoctorSetup(true, name, cedula, null, null);
     }
 
     // ---------- updateClinic ----------

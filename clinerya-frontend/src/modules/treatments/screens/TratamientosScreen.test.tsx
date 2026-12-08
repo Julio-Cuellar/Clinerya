@@ -28,7 +28,7 @@ describe("TratamientosScreen", () => {
   afterEach(cleanup);
 
   it("shows the catalog first and switches to the no-clinic prerequisite", async () => {
-    render(<TratamientosScreen hasClinic={false} patients={[]} />);
+    render(<TratamientosScreen hasClinic={false} patients={[]} canSeeQuotations />);
     expect(screen.getByText(/Catálogo clínico: false/)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Cotizaciones" }));
     expect(screen.getByRole("heading", { name: "Selecciona un paciente" })).toBeTruthy();
@@ -36,7 +36,7 @@ describe("TratamientosScreen", () => {
   });
 
   it("filters patients by name or CURP, shows empty matches, and opens quotations", async () => {
-    render(<TratamientosScreen clinicId="c1" hasClinic patients={patients} />);
+    render(<TratamientosScreen clinicId="c1" hasClinic patients={patients} canSeeQuotations />);
     await userEvent.click(screen.getByRole("button", { name: "Cotizaciones" }));
     const search = screen.getByPlaceholderText("Buscar paciente por nombre o CURP");
     await userEvent.type(search, "mosl900101");
@@ -54,7 +54,7 @@ describe("TratamientosScreen", () => {
   });
 
   it("explains that a patient is needed when the clinic has none", async () => {
-    render(<TratamientosScreen clinicId="c1" hasClinic patients={[]} />);
+    render(<TratamientosScreen clinicId="c1" hasClinic patients={[]} canSeeQuotations />);
     await userEvent.click(screen.getByRole("button", { name: "Cotizaciones" }));
     expect(screen.getByText("Sin pacientes registrados")).toBeTruthy();
   });

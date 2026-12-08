@@ -57,7 +57,7 @@ class TreatmentCatalogControllerTest {
     void createsAndMapsCatalogItemIncludingMaterialCommand() {
         when(catalog.createCatalogItem(eq(actorId), eq(clinicId), any(CreateCatalogItemCommand.class))).thenReturn(item);
         var request = new CreateTreatmentCatalogItemRequest("Cleaning", "PREVENTIVE", "Routine cleaning",
-                new BigDecimal("500.00"), 45, List.of(new CatalogMaterialRequest(materialId, new BigDecimal("2"))));
+                new BigDecimal("500.00"), 45, List.of(new CatalogMaterialRequest(materialId, new BigDecimal("2"))), null, null);
 
         var response = controller.createItem(clinicId, request);
 
@@ -104,7 +104,7 @@ class TreatmentCatalogControllerTest {
         when(catalog.updateCatalogItem(eq(actorId), eq(itemId), eq(clinicId), any())).thenReturn(noMaterials);
 
         var updated = controller.updateItem(clinicId, itemId, new UpdateTreatmentCatalogItemRequest(
-                "Cleaning", "PREVENTIVE", null, BigDecimal.TEN, 30, null, false));
+                "Cleaning", "PREVENTIVE", null, BigDecimal.TEN, 30, null, false, null, null));
         var deleted = controller.deactivateItem(clinicId, itemId);
 
         assertTrue(updated.getBody().materials().isEmpty());

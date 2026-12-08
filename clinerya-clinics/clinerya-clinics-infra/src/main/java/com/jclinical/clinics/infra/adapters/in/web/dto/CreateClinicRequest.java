@@ -15,5 +15,8 @@ public record CreateClinicRequest(
     String phone,
     String cofeprisPermitNumber,
     String responsibleDoctorName,
-    String responsibleDoctorProfessionalLicense
+    String responsibleDoctorProfessionalLicense,
+    Boolean ownerIsResponsibleDoctor,
+    Boolean ownerAttendsPatients,
+    String ownerCedulaProfesional
 ) {}

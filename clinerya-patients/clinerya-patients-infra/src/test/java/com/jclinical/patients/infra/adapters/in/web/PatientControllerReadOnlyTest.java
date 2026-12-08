@@ -35,10 +35,11 @@ class PatientControllerReadOnlyTest {
     private final ClinicMembershipPort membership = mock(ClinicMembershipPort.class);
     private final PatientController controller = new PatientController(
             register, mock(GetPatientUseCase.class), mock(UpdatePatientUseCase.class), mock(DeletePatientUseCase.class),
-            currentUser, membership, plans);
+            mock(com.jclinical.patients.domain.ports.in.RecordContactConsentUseCase.class), currentUser, membership, plans);
 
     private RegisterPatientRequest request() {
-        return new RegisterPatientRequest(clinicId, "Ana", "Lopez", null, null, null, null, null, null, null, null, null, null, null, null);
+        return new RegisterPatientRequest(clinicId, "Ana", "Lopez", null, null, null, null, null, null, null, null, null, null, null, null,
+                new com.jclinical.patients.infra.adapters.in.web.dto.ContactConsentRequest(false, null));
     }
 
     private void planIs(PlanStatus status) {
@@ -58,7 +59,9 @@ class PatientControllerReadOnlyTest {
     @Test
     void registeringAPatientInAnActiveClinicStillWorks() {
         planIs(PlanStatus.ACTIVE);
-        when(register.registerPatient(any())).thenReturn(mock(Patient.class));
+        Patient registered = mock(Patient.class);
+        when(registered.getContactConsent()).thenReturn(com.jclinical.patients.domain.model.ContactConsent.notRecorded());
+        when(register.registerPatient(any())).thenReturn(registered);
 
         assertEquals(201, controller.register(request()).getStatusCode().value());
     }

@@ -13,7 +13,7 @@
 
     <groupId>com.jclinical</groupId>
     <artifactId>clinerya-parent</artifactId>
-    <version>0.9.0-beta.2</version>
+    <version>0.10.0-beta.1</version>
     <packaging>pom</packaging>
 
     <name>clinerya-parent</name>
@@ -52,6 +52,7 @@
         <module>clinerya-accounting</module>
         <module>clinerya-billing</module>
         <module>clinerya-notifications</module>
+        <module>clinerya-automation</module>
         <module>clinerya-collaboration</module>
         <module>clinerya-app</module>
         <module>clinerya-coverage</module>
@@ -63,6 +64,16 @@
             <dependency>
                 <groupId>com.jclinical</groupId>
                 <artifactId>clinerya-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jclinical</groupId>
+                <artifactId>clinerya-automation-domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jclinical</groupId>
+                <artifactId>clinerya-automation-infra</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

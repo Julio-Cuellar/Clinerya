@@ -59,7 +59,7 @@ class AppointmentControllerTest {
     @Test
     void createsAppointmentAndMapsItsResponse() {
         var request = new CreateAppointmentRequest(patientId, null, null, null, null,
-                List.of(), start, end, "checkup", "notes");
+                List.of(), start, end, "checkup", "notes", null);
         when(appointments.createAppointment(eq(actorId), eq(clinicId), any(CreateAppointmentCommand.class)))
                 .thenReturn(appointment);
 

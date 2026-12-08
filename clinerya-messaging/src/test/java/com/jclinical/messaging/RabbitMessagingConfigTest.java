@@ -1,7 +1,7 @@
 package com.jclinical.messaging;
 
 import com.jclinical.core.events.DomainEventRoutingKeys;
-import com.jclinical.messaging.adapters.RabbitDomainEventPublisher;
+import com.jclinical.messaging.adapters.RabbitOutboxEventSender;
 import com.jclinical.messaging.config.RabbitListenerRetryConfig;
 import com.jclinical.messaging.config.RabbitTopologyConfig;
 import org.junit.jupiter.api.Test;
@@ -34,10 +34,10 @@ class RabbitMessagingConfigTest {
     @Test
     void publishesPayloadToDomainExchangeAndRoutingKey() {
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
-        RabbitDomainEventPublisher publisher = new RabbitDomainEventPublisher(rabbit);
+        RabbitOutboxEventSender sender = new RabbitOutboxEventSender(rabbit);
         Object payload = new Object();
 
-        publisher.publish("agenda.appointment.created", payload);
+        sender.send("agenda.appointment.created", payload);
 
         verify(rabbit).convertAndSend(DomainEventRoutingKeys.DOMAIN_EVENTS_EXCHANGE,
                 "agenda.appointment.created", payload);

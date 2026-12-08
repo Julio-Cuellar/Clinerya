@@ -42,6 +42,10 @@ export default function App() {
     }
   }, [colorPalette, user]);
 
+  // Si el token no pudo renovarse (cookie vencida o revocada), vuelve al login en vez de dejar
+  // la pantalla abierta sin sesion.
+  useEffect(() => sessionStore.onSessionExpired(() => setUser(null)), []);
+
   useEffect(() => {
     // El plan del enlace de registro (/?register=true&plan=PRO) se guarda para el titular que se registre.
     if (!user) rememberPendingPlan(parsePlanParam(window.location.search));

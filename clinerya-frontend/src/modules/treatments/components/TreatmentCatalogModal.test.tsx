@@ -48,7 +48,8 @@ describe("TreatmentCatalogModal", () => {
 
     await waitFor(() => expect(api.treatmentCatalogApi.create).toHaveBeenCalledWith("c1", {
       name: "Limpieza dental", category: "Preventiva", description: "Profilaxis y pulido", defaultPrice: 950,
-      estimatedDurationMinutes: 40, materials: [{ materialId: "m1", typicalQuantity: 1.5 }]
+      estimatedDurationMinutes: 40, materials: [{ materialId: "m1", typicalQuantity: 1.5 }],
+      pricingType: "FIXED", availableInAssistant: false
     }));
     expect(onSaved).toHaveBeenCalledOnce();
   });

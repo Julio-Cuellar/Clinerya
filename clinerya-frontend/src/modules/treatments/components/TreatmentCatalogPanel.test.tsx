@@ -22,7 +22,7 @@ vi.mock("@modules/treatments/components/TreatmentCatalogModal", () => ({
 
 const service = {
   id: "service-1", clinicId: "c1", name: "Profilaxis", category: "Preventiva", description: "Limpieza dental",
-  defaultPrice: 800, estimatedDurationMinutes: 30, active: true, materials: [], createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00"
+  defaultPrice: 800, estimatedDurationMinutes: 30, active: true, materials: [], pricingType: "FIXED" as const, availableInAssistant: false, createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00"
 } as TreatmentCatalogItemResponse;
 const inactiveService = { ...service, id: "service-2", name: "Resina", category: "Restaurativa", active: false };
 
