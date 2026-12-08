@@ -63,6 +63,11 @@ app:
       enabled: ${APP_BILLING_STRIPE_ENABLED:false}
       secret-key: ${STRIPE_SECRET_KEY:}
       webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    # Libro de plataforma (CLINYA-30): clinica interna de Clinerya donde se asienta el ingreso por
+    # suscripciones. Sin id, las facturas con cobro quedan en la cola de errores hasta configurarlo.
+    platform:
+      clinic-id: ${APP_BILLING_PLATFORM_CLINIC_ID:}
+      vat-rate: ${APP_BILLING_PLATFORM_VAT_RATE:0.16}
   frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
   email:
     from: ${APP_EMAIL_FROM:no-reply@clinerya.local}

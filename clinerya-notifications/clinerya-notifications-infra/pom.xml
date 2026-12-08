@@ -16,6 +16,11 @@
             <groupId>com.jclinical</groupId>
             <artifactId>clinerya-notifications-domain</artifactId>
         </dependency>
+        <!-- Exchanges, convertidor JSON y reintentos con cola de errores de los eventos de dominio -->
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-messaging</artifactId>
+        </dependency>
         <!-- Resolución del usuario autenticado para el control de acceso en el controlador -->
         <dependency>
             <groupId>com.jclinical</groupId>
