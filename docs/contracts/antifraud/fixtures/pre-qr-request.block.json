@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0",
+  "requestId": "11111111-1111-4111-8111-111111111103",
+  "stage": "PRE_QR",
+  "clinicId": "2c8e1a40-1111-4444-8888-1234567890ab",
+  "paymentIntentId": "7f3c9d10-2222-4444-8888-1234567890cd",
+  "channel": "PUSH",
+  "amountCents": 15000,
+  "expectedAmountCents": 50000,
+  "currency": "MXN",
+  "attemptNumber": 1,
+  "maxReissues": 2,
+  "patientHmac": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "signals": {
+    "patientUnpaidIntents24h": 0,
+    "patientExpiredHolds7d": 1,
+    "patientPaidIntents30d": 2,
+    "clinicActiveIntents10m": 3,
+    "clinicAvgDepositCents": 45000,
+    "isNewPatient": false
+  },
+  "requestedAt": "2026-12-09T15:00:00Z"
+}

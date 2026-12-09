@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "eventId": "aaaa1111-1111-4111-8111-111111111103",
+  "occurredAt": "2026-12-09T15:35:10Z",
+  "stage": "POST_WEBHOOK",
+  "clinicId": "2c8e1a40-1111-4444-8888-1234567890ab",
+  "paymentIntentId": "7f3c9d10-2222-4444-8888-1234567890cd",
+  "peyTransactionId": "01JEXYZ1234567890ABCDEFGHJ",
+  "webhookId": "msg_2pK9xL",
+  "channel": "PUSH",
+  "expectedAmountCents": 15000,
+  "paidAmountCents": 10000,
+  "currency": "MXN",
+  "intentStatusAtWebhook": "ISSUED",
+  "intentExpiresAt": "2026-12-09T15:30:00Z",
+  "paidAt": "2026-12-09T15:29:05Z",
+  "holdStillValid": true,
+  "patientHmac": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "signals": {
+    "previousWebhooksForIntent": 0,
+    "patientPaidIntents24h": 1,
+    "clinicAvgDepositCents": 45000
+  }
+}

@@ -1,0 +1,75 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://clinerya.internal/contracts/antifraud/v1.0/pre-qr-response.schema.json",
+    "title": "AntifraudPreQrResponse",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "schemaVersion",
+        "assessmentId",
+        "requestId",
+        "paymentIntentId",
+        "stage",
+        "decision",
+        "score",
+        "policyVersion",
+        "reasonCodes",
+        "evaluatedAt"
+    ],
+    "properties": {
+        "schemaVersion": {
+            "const": "1.0"
+        },
+        "assessmentId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "requestId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "paymentIntentId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "stage": {
+            "const": "PRE_QR"
+        },
+        "decision": {
+            "type": "string",
+            "enum": [
+                "ALLOW",
+                "REVIEW",
+                "BLOCK"
+            ]
+        },
+        "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+        },
+        "policyVersion": {
+            "const": "v1.0.0"
+        },
+        "reasonCodes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+                "type": "string",
+                "enum": [
+                    "AMOUNT_MISMATCH_PRE_QR",
+                    "MAX_REISSUES_EXCEEDED",
+                    "EXCESSIVE_UNPAID_INTENTS_24H",
+                    "EXCESSIVE_EXPIRED_HOLDS_7D",
+                    "CLINIC_VELOCITY_SPIKE",
+                    "AMOUNT_OUTLIER_HIGH",
+                    "NEW_PATIENT_HIGH_AMOUNT"
+                ]
+            }
+        },
+        "evaluatedAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    }
+}
