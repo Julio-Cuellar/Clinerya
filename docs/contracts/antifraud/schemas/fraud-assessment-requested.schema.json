@@ -1,0 +1,125 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://clinerya.internal/contracts/antifraud/v1.0/fraud-assessment-requested.schema.json",
+    "title": "FraudAssessmentRequestedEvent",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "schemaVersion",
+        "eventId",
+        "occurredAt",
+        "stage",
+        "clinicId",
+        "paymentIntentId",
+        "peyTransactionId",
+        "webhookId",
+        "channel",
+        "expectedAmountCents",
+        "paidAmountCents",
+        "currency",
+        "intentStatusAtWebhook",
+        "intentExpiresAt",
+        "paidAt",
+        "holdStillValid",
+        "patientHmac",
+        "signals"
+    ],
+    "properties": {
+        "schemaVersion": {
+            "const": "1.0"
+        },
+        "eventId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "stage": {
+            "const": "POST_WEBHOOK"
+        },
+        "clinicId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "paymentIntentId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "peyTransactionId": {
+            "type": "string",
+            "minLength": 1
+        },
+        "webhookId": {
+            "type": "string",
+            "minLength": 1
+        },
+        "channel": {
+            "type": "string",
+            "enum": [
+                "PUSH",
+                "QR"
+            ]
+        },
+        "expectedAmountCents": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "paidAmountCents": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "currency": {
+            "const": "MXN"
+        },
+        "intentStatusAtWebhook": {
+            "type": "string",
+            "enum": [
+                "ISSUED",
+                "RISK_PENDING",
+                "PAID",
+                "EXPIRED",
+                "CANCELLED"
+            ]
+        },
+        "intentExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "paidAt": {
+            "type": "string",
+            "format": "date-time"
+        },
+        "holdStillValid": {
+            "type": "boolean"
+        },
+        "patientHmac": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+        },
+        "signals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "previousWebhooksForIntent",
+                "patientPaidIntents24h",
+                "clinicAvgDepositCents"
+            ],
+            "properties": {
+                "previousWebhooksForIntent": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "patientPaidIntents24h": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "clinicAvgDepositCents": {
+                    "type": "integer",
+                    "minimum": 0
+                }
+            }
+        }
+    }
+}
