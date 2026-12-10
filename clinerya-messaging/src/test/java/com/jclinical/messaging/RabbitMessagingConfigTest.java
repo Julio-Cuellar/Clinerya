@@ -37,7 +37,7 @@ class RabbitMessagingConfigTest {
         RabbitOutboxEventSender sender = new RabbitOutboxEventSender(rabbit);
         Object payload = new Object();
 
-        sender.send("agenda.appointment.created", payload);
+        sender.send(java.util.UUID.randomUUID(), "agenda.appointment.created", payload);
 
         verify(rabbit).convertAndSend(DomainEventRoutingKeys.DOMAIN_EVENTS_EXCHANGE,
                 "agenda.appointment.created", payload);

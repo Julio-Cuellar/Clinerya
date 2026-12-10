@@ -101,7 +101,7 @@ class OutboxRelayTest {
         boolean failNext;
 
         @Override
-        public void send(String routingKey, Object payload) {
+        public void send(java.util.UUID eventId, String routingKey, Object payload) {
             if (failNext) {
                 failNext = false;
                 throw new IllegalStateException("broker no disponible");
