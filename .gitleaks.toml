@@ -1,0 +1,16 @@
+# Configuracion de gitleaks (workflow "Secret scan").
+# Se conservan todas las reglas por defecto; solo se agrega la excepcion de abajo.
+title = "Clinerya"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vector de prueba publico de la especificacion Standard Webhooks"
+# Es el secreto de ejemplo que publica la especificacion (https://www.standardwebhooks.com),
+# junto con su id, timestamp y firma. No es una credencial: lo usan las pruebas de
+# StandardWebhookSignatureTest y PeyWebhookServiceTest para comprobar el algoritmo de firma.
+# La excepcion es exactamente ese valor; cualquier otro secreto sigue detectandose.
+regexes = [
+    '''whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw''',
+]
