@@ -32,6 +32,13 @@ public class TransactionalOnlineBookingUseCase implements OnlineBookingUseCase {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<BookableSlot> findAvailableSlots(UUID clinicId, UUID doctorStaffId, LocalDate from, int days, int limit,
+                                                 Integer durationMinutes) {
+        return onlineBookingService.findAvailableSlots(clinicId, doctorStaffId, from, days, limit, durationMinutes);
+    }
+
+    @Override
     @Transactional
     public SlotHold holdSlot(HoldSlotCommand command) {
         return onlineBookingService.holdSlot(command);
