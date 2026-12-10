@@ -20,11 +20,10 @@ public interface OnlineBookingUseCase {
     /**
      * Cupos donde cabe un servicio de {@code durationMinutes}: el inicio sigue la rejilla de la clinica y
      * el cupo dura lo que el servicio. Sin duracion, el largo del cupo de la clinica.
+     * Sin implementacion por defecto: una envoltura que olvide sobrescribirla no debe descartar la duracion.
      */
-    default List<BookableSlot> findAvailableSlots(UUID clinicId, UUID doctorStaffId, LocalDate from, int days, int limit,
-                                                  Integer durationMinutes) {
-        return findAvailableSlots(clinicId, doctorStaffId, from, days, limit);
-    }
+    List<BookableSlot> findAvailableSlots(UUID clinicId, UUID doctorStaffId, LocalDate from, int days, int limit,
+                                          Integer durationMinutes);
 
     /** @throws SlotUnavailableException si el cupo ya no cumple las reglas o se ocupo. */
     SlotHold holdSlot(HoldSlotCommand command);
