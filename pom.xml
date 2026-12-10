@@ -51,6 +51,7 @@
         <module>clinerya-cash</module>
         <module>clinerya-accounting</module>
         <module>clinerya-billing</module>
+        <module>clinerya-payments</module>
         <module>clinerya-notifications</module>
         <module>clinerya-automation</module>
         <module>clinerya-collaboration</module>
@@ -224,6 +225,16 @@
             <dependency>
                 <groupId>com.jclinical</groupId>
                 <artifactId>clinerya-billing-infra</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jclinical</groupId>
+                <artifactId>clinerya-payments-domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.jclinical</groupId>
+                <artifactId>clinerya-payments-infra</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
