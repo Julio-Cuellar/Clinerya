@@ -68,6 +68,13 @@ app:
     platform:
       clinic-id: ${APP_BILLING_PLATFORM_CLINIC_ID:}
       vat-rate: ${APP_BILLING_PLATFORM_VAT_RATE:0.16}
+  payments:
+    pey:
+      # Webhook publico de Pey (Standard Webhooks). Sin secreto se rechaza toda notificacion (503).
+      # El secreto sale solo de variables de entorno (formato whsec_<base64>).
+      webhook:
+        secret: ${PEY_WEBHOOK_SECRET:}
+        tolerance-seconds: ${PEY_WEBHOOK_TOLERANCE_SECONDS:300}
   frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
   email:
     from: ${APP_EMAIL_FROM:no-reply@clinerya.local}
