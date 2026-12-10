@@ -81,6 +81,10 @@
         </dependency>
         <dependency>
             <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-payments-infra</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.jclinical</groupId>
             <artifactId>clinerya-notifications-infra</artifactId>
         </dependency>
         <dependency>

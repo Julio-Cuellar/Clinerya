@@ -24,6 +24,8 @@
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-attachments</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-billing-domain</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-billing-infra</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-payments-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-payments-infra</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-auth-domain</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-auth-infra</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-cash-domain</artifactId></dependency>
