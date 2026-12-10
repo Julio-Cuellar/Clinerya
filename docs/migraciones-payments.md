@@ -113,3 +113,43 @@ Se ejecutó sobre **PostgreSQL 18.7** en un clúster temporal, creado solo para 
 ### Revisión del DDL
 
 Según el ticket, **Osmar** (dueño del servicio antifraude) revisa el DDL de `fraud_reviews` en el PR. En particular, que los campos y valores coincidan con `pre-qr-response` y `fraud-assessment-completed` v1.0.
+
+## M3 · `V20261209_2200__payments_pey_webhook_inbox` (CLINYA-60, B7)
+
+**Objetivo:** guardar cada notificación del webhook público de Pey tal como llegó (cuerpo crudo) y los campos mínimos que se leen de ella: tipo, `transactionId`, id del cobro y monto pagado en centavos. Responder 200 depende solo de este INSERT; el procesamiento lo hace B8 después.
+
+**Objetos:**
+
+| Objeto | Para qué |
+|---|---|
+| `payments.pey_webhook_inbox` | Bandeja de entrada. Su clave primaria es `webhook_id`: un reintento de Pey con el mismo id no se guarda dos veces. |
+| `ux_pey_webhook_inbox_transaction` | Índice único parcial sobre `(transaction_id, event_type)` para las filas que no son `DUPLICATE`. Una segunda notificación de la misma transacción con otro `webhook_id` se guarda como `DUPLICATE`, y `duplicate_of` apunta a la original, para que B14 abra el caso. |
+| `idx_pey_webhook_inbox_pending` | Índice parcial sobre `status = 'RECEIVED'`: la cola pendiente del despachador (B8). |
+
+**Restricciones `CHECK`:**
+- `status` es `RECEIVED`, `UNPARSEABLE`, `DUPLICATE`, `PROCESSED` o `FAILED`;
+- el monto pagado es mayor o igual a 0;
+- toda fila que no sea `UNPARSEABLE` tiene `transaction_id` y `event_type`.
+
+**Orden y dependencias:** se aplica después de M2 (usa el esquema `payments`). Sin llaves foráneas.
+
+**Alcance:** M3 contiene **solo la bandeja**. La tabla de casos de revisión (`DUPLICATE`, `LATE`, `AMOUNT_MISMATCH`, `SLOT_LOST`, `CANCELLED` y `FRAUD_*`) se crea con su propia migración con marca de tiempo en B14 (CLINYA-75). Las filas `UNPARSEABLE` conservan el cuerpo crudo, así que se pueden reprocesar cuando B3 (CLINYA-64) confirme las rutas JSON reales de Pey.
+
+**Compatibilidad:** es aditiva. Solo agrega una tabla.
+
+**Reversión:**
+```sql
+BEGIN;
+DROP TABLE payments.pey_webhook_inbox;
+DELETE FROM flyway_schema_history WHERE version = '20261209.2200';
+COMMIT;
+```
+Se pierden las notificaciones guardadas. Con cobros reales se exportan antes.
+
+**Evidencia (9 dic 2026, mismo clúster temporal de PostgreSQL 16.15 y Flyway 11.7.2):**
+
+| Escenario | Resultado |
+|---|---|
+| Base vacía con M2 y luego M3 | 78 migraciones; `validate` válido. |
+| Base con datos (la del escenario B de M2) | M3 aplicada; las filas de billing y de payments quedan intactas; `validate` válido. |
+| `JdbcPeyWebhookInboxIT` contra esa base (`PAYMENTS_IT_JDBC_URL=...`) | 3/3: nuevo, reintento y duplicado de transacción con `duplicate_of`; cuerpo crudo intacto; los cuerpos no legibles se guardan una vez por `webhook_id`; con 8 entregas concurrentes de la misma transacción queda exactamente 1 `RECEIVED` y 7 `DUPLICATE`. |
