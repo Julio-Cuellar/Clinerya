@@ -70,8 +70,15 @@ public class Appointment {
     }
 
     public void transitionTo(AppointmentStatus target) {
-        if (status == AppointmentStatus.COMPLETED || status == AppointmentStatus.CANCELLED || status == AppointmentStatus.NO_SHOW) {
+        if (target == null) {
+            throw new IllegalArgumentException("El estado destino de la cita es obligatorio.");
+        }
+        if (status.isTerminal()) {
             throw new IllegalStateException("No se puede cambiar el estado de una cita en estado terminal (" + status + ").");
+        }
+        if (!status.canTransitionTo(target)) {
+            throw new IllegalStateException("No se puede pasar una cita de «" + status.label() + "» a «" + target.label()
+                    + "». Desde «" + status.label() + "» solo se puede pasar a: " + status.allowedTargetsLabels() + ".");
         }
         this.status = target;
         this.updatedAt = LocalDateTime.now();

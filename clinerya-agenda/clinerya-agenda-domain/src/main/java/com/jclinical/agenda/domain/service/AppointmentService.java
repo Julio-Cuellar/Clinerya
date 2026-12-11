@@ -393,6 +393,10 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         requirePermission(clinicId, actingUserId, StaffPermission.CANCEL_APPOINTMENTS,
                 "No tienes permiso para eliminar citas en esta clinica.");
         Appointment appointment = getAppointment(appointmentId, clinicId);
+        if (appointment.getStatus() != null && appointment.getStatus().isAttended()) {
+            throw new IllegalStateException(
+                    "No se puede eliminar una cita atendida: forma parte del historial clínico y de cobro.");
+        }
         appointmentRepository.delete(appointment);
 
         eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_DELETED, new AppointmentDeletedEvent(
