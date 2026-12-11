@@ -2,6 +2,7 @@ package com.jclinical.users.infra.adapters.in.web;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.sql.SQLException;
 import java.util.Map;
@@ -47,6 +49,17 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").isNotEmpty());
+    }
+
+    // Hallado al probar con la aplicacion real: una ruta inexistente respondia 500 en vez de 404.
+    @Test
+    void rutaInexistenteDevuelve404ConElFormatoDeErrorDeLaApi() throws Exception {
+        mvc.perform(get("/errores/no-recurso"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
                 .andExpect(jsonPath("$.message").isNotEmpty());
     }
 
@@ -113,6 +126,11 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/json")
         Map<String, Object> json(@RequestBody Map<String, Object> body) {
             return body;
+        }
+
+        @GetMapping("/no-recurso")
+        String noRecurso() throws NoResourceFoundException {
+            throw new NoResourceFoundException(HttpMethod.GET, "/no-existe");
         }
 
         @GetMapping("/uuid/{id}")
