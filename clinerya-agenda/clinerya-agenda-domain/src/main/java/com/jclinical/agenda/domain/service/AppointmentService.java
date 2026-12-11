@@ -5,6 +5,7 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.model.ClinicSchedule;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.out.AppointmentRepositoryPort;
+import com.jclinical.agenda.domain.ports.out.AppointmentSlotLock;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort.ServiceSnapshot;
 import com.jclinical.agenda.domain.model.ServicePricing;
@@ -46,6 +47,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     private final RoomValidatorPort roomValidator;
     private final StaffPermissionCheckerPort permissionChecker;
     private final SlotHoldRepositoryPort slotHoldRepository;
+    private final AppointmentSlotLock slotLock;
     private ServiceCatalogPort serviceCatalog;
 
     public AppointmentService(
@@ -88,6 +90,25 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             RoomValidatorPort roomValidator,
             StaffPermissionCheckerPort permissionChecker,
             SlotHoldRepositoryPort slotHoldRepository) {
+        this(appointmentRepository, clinicScheduleService, patientValidator, staffValidator, quotationValidator,
+                materialReservationSchedulingService, eventPublisher, roomBlockRepository, roomValidator, permissionChecker,
+                slotHoldRepository, null);
+    }
+
+    public AppointmentService(
+            AppointmentRepositoryPort appointmentRepository,
+            ClinicScheduleService clinicScheduleService,
+            PatientValidatorPort patientValidator,
+            StaffValidatorPort staffValidator,
+            QuotationValidatorPort quotationValidator,
+            MaterialReservationSchedulingService materialReservationSchedulingService,
+            DomainEventPublisherPort eventPublisher,
+            RoomBlockRepositoryPort roomBlockRepository,
+            RoomValidatorPort roomValidator,
+            StaffPermissionCheckerPort permissionChecker,
+            SlotHoldRepositoryPort slotHoldRepository,
+            AppointmentSlotLock slotLock) {
+        this.slotLock = slotLock;
         this.slotHoldRepository = slotHoldRepository;
         this.appointmentRepository = appointmentRepository;
         this.clinicScheduleService = clinicScheduleService;
