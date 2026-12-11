@@ -5,6 +5,7 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.model.ClinicSchedule;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.out.AppointmentRepositoryPort;
+import com.jclinical.agenda.domain.ports.out.AppointmentSlotLock;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort.ServiceSnapshot;
 import com.jclinical.agenda.domain.model.ServicePricing;
@@ -46,6 +47,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     private final RoomValidatorPort roomValidator;
     private final StaffPermissionCheckerPort permissionChecker;
     private final SlotHoldRepositoryPort slotHoldRepository;
+    private final AppointmentSlotLock slotLock;
     private ServiceCatalogPort serviceCatalog;
 
     public AppointmentService(
@@ -88,6 +90,25 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             RoomValidatorPort roomValidator,
             StaffPermissionCheckerPort permissionChecker,
             SlotHoldRepositoryPort slotHoldRepository) {
+        this(appointmentRepository, clinicScheduleService, patientValidator, staffValidator, quotationValidator,
+                materialReservationSchedulingService, eventPublisher, roomBlockRepository, roomValidator, permissionChecker,
+                slotHoldRepository, null);
+    }
+
+    public AppointmentService(
+            AppointmentRepositoryPort appointmentRepository,
+            ClinicScheduleService clinicScheduleService,
+            PatientValidatorPort patientValidator,
+            StaffValidatorPort staffValidator,
+            QuotationValidatorPort quotationValidator,
+            MaterialReservationSchedulingService materialReservationSchedulingService,
+            DomainEventPublisherPort eventPublisher,
+            RoomBlockRepositoryPort roomBlockRepository,
+            RoomValidatorPort roomValidator,
+            StaffPermissionCheckerPort permissionChecker,
+            SlotHoldRepositoryPort slotHoldRepository,
+            AppointmentSlotLock slotLock) {
+        this.slotLock = slotLock;
         this.slotHoldRepository = slotHoldRepository;
         this.appointmentRepository = appointmentRepository;
         this.clinicScheduleService = clinicScheduleService;
@@ -179,6 +200,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         }
 
         if (!command.externalImport()) {
+            lockSlot(clinicId, command.doctorStaffId(), command.roomId());
             validateNoDoctorOverlap(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd(), null);
             validateNoActiveHold(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd());
             if (command.roomId() != null) {
@@ -288,6 +310,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         validateFutureStart(newStart, externalImport);
         if (!externalImport) {
             validateWithinClinicSchedule(clinicId, newStart, newEnd);
+            lockSlot(clinicId, appointment.getDoctorStaffId(), appointment.getRoomId());
             validateNoDoctorOverlap(appointment.getDoctorStaffId(), clinicId, newStart, newEnd, appointmentId);
             validateNoActiveHold(appointment.getDoctorStaffId(), clinicId, newStart, newEnd);
             if (appointment.getRoomId() != null) {
@@ -493,6 +516,21 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             normalized.add(legacyQuotationItemId);
         }
         return List.copyOf(normalized);
+    }
+
+    /**
+     * Verificar el solape y luego guardar no es atomico: sin exclusion, peticiones simultaneas ven la
+     * agenda libre y todas insertan (CLINYA-87). El bloqueo se toma ANTES de comprobar los solapes y
+     * dura lo que la transaccion del caso de uso. Orden fijo doctor -> consultorio para no interbloquear.
+     */
+    private void lockSlot(UUID clinicId, UUID doctorStaffId, UUID roomId) {
+        if (slotLock == null) {
+            return;
+        }
+        slotLock.lockDoctor(clinicId, doctorStaffId);
+        if (roomId != null) {
+            slotLock.lockRoom(clinicId, roomId);
+        }
     }
 
     private void validateNoDoctorOverlap(UUID doctorStaffId, UUID clinicId, LocalDateTime start, LocalDateTime end, UUID excludeAppointmentId) {
