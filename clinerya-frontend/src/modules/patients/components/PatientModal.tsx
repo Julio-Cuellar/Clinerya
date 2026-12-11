@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { IconArrowRight, IconX } from "@tabler/icons-react";
 import { getFriendlyError, patientsApi } from "@shared/api/api";
 import type { Address, BloodType, EmergencyContact, Gender, MaritalStatus, PatientResponse } from "@modules/patients/types";
@@ -21,9 +21,12 @@ export function PatientModal({
   const [draft, setDraft] = useState<PatientDraft | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const formSubmittingRef = useRef(false);
+  const savingRef = useRef(false);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (formSubmittingRef.current) return;
     setError("");
     const form = new FormData(event.currentTarget);
     const value = (name: string) => String(form.get(name) ?? "").trim();
@@ -45,6 +48,7 @@ export function PatientModal({
     const hasAddress = Object.values(address).some(Boolean);
     const hasEmergencyContact = Object.values(emergencyContact).some(Boolean);
 
+    formSubmittingRef.current = true;
     setDraft({
       firstName: value("firstName"),
       lastNamePaterno: value("lastNamePaterno"),
@@ -69,7 +73,8 @@ export function PatientModal({
   };
 
   const confirmSave = async () => {
-    if (!draft) return;
+    if (!draft || savingRef.current) return;
+    savingRef.current = true;
     setLoading(true);
     setError("");
     try {
@@ -83,6 +88,7 @@ export function PatientModal({
     } catch (caught) {
       setError(getFriendlyError(caught));
     } finally {
+      savingRef.current = false;
       setLoading(false);
     }
   };
@@ -118,6 +124,7 @@ export function PatientModal({
           error={error}
           onConfirm={confirmSave}
           onEdit={() => {
+            formSubmittingRef.current = false;
             setDraft(null);
             setError("");
           }}

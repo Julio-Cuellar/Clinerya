@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { IconCheck, IconPencil } from "@tabler/icons-react";
 import type { Address, BloodType, ContactConsentRequest, EmergencyContact, Gender, MaritalStatus } from "@modules/patients/types";
 import { PatientSummaryList } from "@modules/patients/components/PatientSummaryList";
@@ -35,6 +36,18 @@ export function PatientConfirmModal({
   onConfirm: () => void;
   onEdit: () => void;
 }) {
+  const confirmingRef = useRef(false);
+
+  const confirm = async () => {
+    if (loading || confirmingRef.current) return;
+    confirmingRef.current = true;
+    try {
+      await onConfirm();
+    } finally {
+      confirmingRef.current = false;
+    }
+  };
+
   return (
     <div className="modal-overlay" onClick={onEdit}>
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
@@ -65,7 +78,7 @@ export function PatientConfirmModal({
             <IconPencil size={18} aria-hidden="true" />
             Editar
           </button>
-          <button className="btn primary" type="button" onClick={onConfirm} disabled={loading}>
+          <button className="btn primary" type="button" onClick={confirm} disabled={loading}>
             <IconCheck size={18} aria-hidden="true" />
             {loading ? "Guardando" : "Confirmar"}
           </button>
