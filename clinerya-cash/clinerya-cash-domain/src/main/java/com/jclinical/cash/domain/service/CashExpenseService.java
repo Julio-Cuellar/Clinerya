@@ -15,11 +15,15 @@ import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
 public class CashExpenseService implements ManageCashExpensesUseCase {
+
+    private static final BigDecimal MAX_EXPENSE_AMOUNT = new BigDecimal("999999999999.99");
+    private static final int MAX_CONCEPT_LENGTH = 255;
 
     private final CashExpenseRepositoryPort expenseRepository;
     private final CashSessionRepositoryPort cashSessionRepository;
@@ -50,9 +54,15 @@ public class CashExpenseService implements ManageCashExpensesUseCase {
         if (command.concept() == null || command.concept().isBlank()) {
             throw new IllegalArgumentException("El concepto del egreso es obligatorio.");
         }
+        if (command.concept().length() > MAX_CONCEPT_LENGTH) {
+            throw new IllegalArgumentException("El concepto del egreso no puede exceder 255 caracteres.");
+        }
 
         if (command.amount() == null || command.amount().signum() <= 0) {
             throw new IllegalArgumentException("El monto del egreso debe ser mayor a cero.");
+        }
+        if (command.amount().compareTo(MAX_EXPENSE_AMOUNT) > 0 || command.amount().scale() > 2) {
+            throw new IllegalArgumentException("El monto del egreso no puede exceder 999999999999.99 ni tener más de dos decimales.");
         }
 
         CashSession session = cashSessionRepository.findOpenByClinicId(clinicId)
