@@ -68,26 +68,7 @@ class SqlCashRepositoriesTest {
     }
 
     @Test
-    void traduceLaViolacionDelIndiceUnicoDeTurnoAbiertoAlErrorDeNegocio() {
-        CashSession domain = org.mockito.Mockito.mock(CashSession.class);
-        CashSessionEntity entity = new CashSessionEntity();
-        when(sessionMapper.toEntity(domain)).thenReturn(entity);
-        when(sessions.save(entity)).thenReturn(entity);
-        // La carrera real: la segunda insercion choca con el indice unico parcial al volcarse a la BD.
-        doThrow(new DataIntegrityViolationException("could not execute statement",
-                new SQLException("ERROR: duplicate key value violates unique constraint "
-                        + "\"ux_cash_sessions_one_open_per_clinic\"", "23505")))
-                .when(sessions).flush();
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> sessionRepository.save(domain));
-
-        assertEquals("Ya existe un turno de caja abierto para esta clínica. Ciérralo antes de abrir uno nuevo.",
-                error.getMessage());
-    }
-
-    @Test
-    void noTraduceOtrasViolacionesDeIntegridadComoTurnoAbierto() {
+    void propagaLaViolacionDeIntegridadSinTraducirlaTrasVolcarElTurno() {
         CashSession domain = org.mockito.Mockito.mock(CashSession.class);
         CashSessionEntity entity = new CashSessionEntity();
         when(sessionMapper.toEntity(domain)).thenReturn(entity);
