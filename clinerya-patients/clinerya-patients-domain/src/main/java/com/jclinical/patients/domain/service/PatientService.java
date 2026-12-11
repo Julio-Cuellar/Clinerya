@@ -39,14 +39,15 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
 
     @Override
     public Patient registerPatient(RegisterPatientCommand command) {
-        validatePatientFields(command.firstName(), command.lastNamePaterno(), command.lastNameMaterno(), command.curp(),
+        String normalizedCurp = normalizeCurp(command.curp());
+        validatePatientFields(command.firstName(), command.lastNamePaterno(), command.lastNameMaterno(), normalizedCurp,
                 command.dateOfBirth(), command.phone(), command.email(), command.occupation(), command.nationality(),
                 command.address(), command.emergencyContact());
         ContactConsent consent = command.contactConsent() == null
                 ? ContactConsent.notRecorded()
                 : toConsent(command.contactConsent(), ConsentSource.CLINIC_REGISTRATION, command.phone(), command.email());
-        if (command.curp() != null && !command.curp().trim().isEmpty()) {
-            if (patientRepository.existsByCurpAndClinicId(command.curp().trim(), command.clinicId())) {
+        if (normalizedCurp != null && !normalizedCurp.isEmpty()) {
+            if (patientRepository.existsByCurpAndClinicId(normalizedCurp, command.clinicId())) {
                 throw new IllegalArgumentException("Ya existe un paciente registrado con el mismo CURP en esta clínica");
             }
         }
@@ -57,7 +58,7 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
                 .firstName(command.firstName())
                 .lastNamePaterno(command.lastNamePaterno())
                 .lastNameMaterno(command.lastNameMaterno())
-                .curp(command.curp() != null ? command.curp().trim().toUpperCase() : null)
+                .curp(normalizedCurp)
                 .dateOfBirth(command.dateOfBirth())
                 .gender(command.gender())
                 .phone(command.phone())
@@ -88,11 +89,11 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
 
     @Override
     public Optional<Patient> updatePatient(UpdatePatientCommand command) {
-        validatePatientFields(command.firstName(), command.lastNamePaterno(), command.lastNameMaterno(), command.curp(),
+        String normalizedCurp = normalizeCurp(command.curp());
+        validatePatientFields(command.firstName(), command.lastNamePaterno(), command.lastNameMaterno(), normalizedCurp,
                 command.dateOfBirth(), command.phone(), command.email(), command.occupation(), command.nationality(),
                 command.address(), command.emergencyContact());
         return patientRepository.findById(command.id()).map(existing -> {
-            String normalizedCurp = command.curp() != null ? command.curp().trim().toUpperCase() : null;
             if (normalizedCurp != null && !normalizedCurp.isEmpty() && !normalizedCurp.equals(existing.getCurp())) {
                 if (patientRepository.existsByCurpAndClinicId(normalizedCurp, existing.getClinicId())) {
                     throw new IllegalArgumentException("Ya existe un paciente registrado con el mismo CURP en esta clínica");
@@ -227,6 +228,10 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
         if (value != null && value.length() > MAX_TEXT_LENGTH) {
             throw new IllegalArgumentException(field + " no puede exceder 255 caracteres.");
         }
+    }
+
+    private String normalizeCurp(String curp) {
+        return curp == null ? null : curp.trim().toUpperCase();
     }
 
     private static boolean isBlank(String value) {

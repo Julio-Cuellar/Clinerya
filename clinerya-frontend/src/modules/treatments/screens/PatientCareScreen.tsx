@@ -1078,7 +1078,7 @@ export function PatientCareScreen({
                           <IconClipboardCheck size={20} style={{ color: "var(--color-primary)" }} /> Tratamiento programado para esta consulta
                         </h3>
                         <span style={{ fontSize: "12px", color: "var(--color-text-2)" }}>
-                          Verifica lo estimado en la cotizaciÃ³n contra lo utilizado durante la atenciÃ³n.
+                          Verifica lo estimado en la cotización contra lo utilizado durante la atención.
                         </span>
                       </div>
                       <span className={`badge ${plannedQuotationItem.progressStatus === "COMPLETED" ? "success" : "neutral"}`}>

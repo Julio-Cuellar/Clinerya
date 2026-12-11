@@ -486,7 +486,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
 
     private void validateFutureStart(LocalDateTime start, boolean externalImport) {
         if (!externalImport && !start.isAfter(LocalDateTime.now())) {
-            throw new IllegalArgumentException("No se puede agendar una cita en un horario que ya pasÃ³.");
+            throw new IllegalArgumentException("No se puede agendar una cita en un horario que ya pasó.");
         }
     }
 
