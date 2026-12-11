@@ -16,6 +16,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -141,6 +142,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleHttpRequestMethodNotSupported(
             HttpRequestMethodNotSupportedException ex) {
         return errorResponse(HttpStatus.METHOD_NOT_ALLOWED, "El método HTTP no está permitido para este recurso.");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleNoResourceFound(NoResourceFoundException ex) {
+        return errorResponse(HttpStatus.NOT_FOUND, "El recurso solicitado no existe.");
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
