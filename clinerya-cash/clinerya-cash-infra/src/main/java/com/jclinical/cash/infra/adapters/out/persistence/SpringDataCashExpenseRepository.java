@@ -18,6 +18,10 @@ public interface SpringDataCashExpenseRepository extends JpaRepository<CashExpen
 
     Optional<CashExpenseEntity> findByIdAndClinicId(UUID id, UUID clinicId);
 
+    @Query("select e.cashSessionId from CashExpenseEntity e where e.id = :id and e.clinicId = :clinicId")
+    Optional<UUID> findCashSessionIdByIdAndClinicId(
+            @Param("id") UUID id, @Param("clinicId") UUID clinicId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select e from CashExpenseEntity e where e.id = :id and e.clinicId = :clinicId")
     Optional<CashExpenseEntity> findByIdAndClinicIdForUpdate(

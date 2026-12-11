@@ -19,6 +19,8 @@ import java.util.UUID;
 
 public class CashSessionService implements ManageCashSessionUseCase {
 
+    private static final BigDecimal MAX_CASH_AMOUNT = new BigDecimal("999999999999.99");
+
     private final CashSessionRepositoryPort cashSessionRepository;
     private final TicketRepositoryPort ticketRepository;
     private final CashStaffValidatorPort staffValidator;
@@ -45,8 +47,11 @@ public class CashSessionService implements ManageCashSessionUseCase {
         if (command.openingAmount() == null || command.openingAmount().signum() < 0) {
             throw new IllegalArgumentException("El monto de apertura no puede ser negativo.");
         }
-        if (command.openingAmount().scale() > 2) {
+        if (command.openingAmount().stripTrailingZeros().scale() > 2) {
             throw new IllegalArgumentException("El monto de apertura no puede tener más de dos decimales.");
+        }
+        if (command.openingAmount().compareTo(MAX_CASH_AMOUNT) > 0) {
+            throw new IllegalArgumentException("El monto de apertura no puede exceder 999999999999.99.");
         }
 
         staffValidator.findActiveStaff(command.openedByStaffId(), clinicId)
@@ -82,8 +87,11 @@ public class CashSessionService implements ManageCashSessionUseCase {
         if (command.countedCashAmount() == null || command.countedCashAmount().signum() < 0) {
             throw new IllegalArgumentException("El monto contado no puede ser negativo.");
         }
-        if (command.countedCashAmount().scale() > 2) {
+        if (command.countedCashAmount().stripTrailingZeros().scale() > 2) {
             throw new IllegalArgumentException("El monto contado no puede tener más de dos decimales.");
+        }
+        if (command.countedCashAmount().compareTo(MAX_CASH_AMOUNT) > 0) {
+            throw new IllegalArgumentException("El monto contado no puede exceder 999999999999.99.");
         }
 
         BigDecimal expectedCashAmount = session.getOpeningAmount()

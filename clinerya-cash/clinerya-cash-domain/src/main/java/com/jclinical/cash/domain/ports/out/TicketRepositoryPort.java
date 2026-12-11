@@ -14,6 +14,8 @@ public interface TicketRepositoryPort {
 
     Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId);
 
+    Optional<UUID> findCashSessionIdByIdAndClinicId(UUID ticketId, UUID clinicId);
+
     Optional<Ticket> findByIdAndClinicIdForUpdate(UUID ticketId, UUID clinicId);
 
     List<Ticket> findByCashSessionId(UUID cashSessionId, UUID clinicId);

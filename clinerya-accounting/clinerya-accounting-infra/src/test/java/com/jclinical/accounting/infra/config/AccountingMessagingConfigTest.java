@@ -7,11 +7,8 @@ import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 
 import java.util.List;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccountingMessagingConfigTest {
@@ -74,28 +71,20 @@ class AccountingMessagingConfigTest {
     }
 
     @Test
-    void declaresTicketVoidedQueueBindingAndDeadLetterRoute() throws Exception {
-        Field routingKeyField = assertDoesNotThrow(() -> DomainEventRoutingKeys.class.getField("TICKET_VOIDED"));
-        assertEquals("cash.ticket.voided", routingKeyField.get(null));
-        Field queueField = assertDoesNotThrow(() -> AccountingRabbitConfig.class.getField("TICKET_VOIDED_QUEUE"));
-        String queueName = (String) queueField.get(null);
+    void declaresTicketVoidedQueueBindingAndDeadLetterRoute() {
+        assertEquals("cash.ticket.voided", DomainEventRoutingKeys.TICKET_VOIDED);
+        String queueName = AccountingRabbitConfig.TICKET_VOIDED_QUEUE;
         assertEquals("are.ticket.voided", queueName);
 
-        Method queueMethod = assertDoesNotThrow(() -> AccountingRabbitConfig.class.getMethod("ticketVoidedQueue"));
-        Queue queue = (Queue) queueMethod.invoke(config);
+        Queue queue = config.ticketVoidedQueue();
         assertEquals(queueName, queue.getName());
         assertTrue(queue.isDurable());
         assertEquals("cash.ticket.voided", queue.getArguments().get("x-dead-letter-routing-key"));
 
         TopicExchange events = new TopicExchange("domain.events");
         DirectExchange deadLetters = new DirectExchange(DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE);
-        Method liveBindingMethod = assertDoesNotThrow(() -> AccountingRabbitConfig.class
-                .getMethod("ticketVoidedBinding", Queue.class, TopicExchange.class));
-        assertEquals("cash.ticket.voided", ((org.springframework.amqp.core.Binding) liveBindingMethod
-                .invoke(config, queue, events)).getRoutingKey());
-        Method deadLetterBindingMethod = assertDoesNotThrow(() -> AccountingRabbitConfig.class
-                .getMethod("areDeadLetterTicketVoidedBinding", Queue.class, DirectExchange.class));
-        assertEquals("cash.ticket.voided", ((org.springframework.amqp.core.Binding) deadLetterBindingMethod
-                .invoke(config, config.areDeadLetterQueue(), deadLetters)).getRoutingKey());
+        assertEquals("cash.ticket.voided", config.ticketVoidedBinding(queue, events).getRoutingKey());
+        assertEquals("cash.ticket.voided",
+                config.areDeadLetterTicketVoidedBinding(config.areDeadLetterQueue(), deadLetters).getRoutingKey());
     }
 }

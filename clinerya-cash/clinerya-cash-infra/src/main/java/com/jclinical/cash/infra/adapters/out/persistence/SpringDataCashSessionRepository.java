@@ -24,5 +24,10 @@ public interface SpringDataCashSessionRepository extends JpaRepository<CashSessi
 
     Optional<CashSessionEntity> findByIdAndClinicId(UUID id, UUID clinicId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from CashSessionEntity s where s.id = :id and s.clinicId = :clinicId")
+    Optional<CashSessionEntity> findByIdAndClinicIdForUpdate(
+            @Param("id") UUID id, @Param("clinicId") UUID clinicId);
+
     List<CashSessionEntity> findByClinicIdOrderByOpenedAtDesc(UUID clinicId);
 }

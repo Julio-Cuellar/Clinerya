@@ -13,6 +13,8 @@ public interface CashExpenseRepositoryPort {
 
     Optional<CashExpense> findByIdAndClinicId(UUID expenseId, UUID clinicId);
 
+    Optional<UUID> findCashSessionIdByIdAndClinicId(UUID expenseId, UUID clinicId);
+
     Optional<CashExpense> findByIdAndClinicIdForUpdate(UUID expenseId, UUID clinicId);
 
     List<CashExpense> findByCashSessionId(UUID cashSessionId, UUID clinicId);

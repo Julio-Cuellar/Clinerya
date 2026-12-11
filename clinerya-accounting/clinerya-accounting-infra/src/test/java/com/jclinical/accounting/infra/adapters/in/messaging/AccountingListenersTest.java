@@ -2,6 +2,8 @@ package com.jclinical.accounting.infra.adapters.in.messaging;
 
 import com.jclinical.accounting.domain.model.JournalEntry;
 import com.jclinical.accounting.domain.ports.in.ManageJournalUseCase;
+import com.jclinical.accounting.infra.config.AccountingRabbitConfig;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.events.CashExpenseRegisteredEvent;
 import com.jclinical.core.events.CashExpenseVoidedEvent;
 import com.jclinical.core.events.ConsumoConciliadoEvent;
@@ -14,13 +16,11 @@ import java.util.List;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
-import java.lang.reflect.Method;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 
 class AccountingListenersTest {
@@ -100,25 +100,19 @@ class AccountingListenersTest {
     }
 
     @Test
-    void ticketVoidedListenerIsBoundAndDelegatesTheReversal() throws Exception {
-        Class<?> eventType = assertDoesNotThrow(() -> Class.forName("com.jclinical.core.events.TicketVoidedEvent"));
-        Class<?> listenerType = assertDoesNotThrow(() ->
-                Class.forName("com.jclinical.accounting.infra.adapters.in.messaging.TicketVoidedListener"));
-        Method useCaseMethod = assertDoesNotThrow(() -> ManageJournalUseCase.class
-                .getMethod("recordTicketVoided", eventType));
-        Object event = eventType.getConstructor(UUID.class, UUID.class, UUID.class, UUID.class,
-                        java.math.BigDecimal.class, java.math.BigDecimal.class, List.class, boolean.class, LocalDateTime.class)
-                .newInstance(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
-                        java.math.BigDecimal.TEN, java.math.BigDecimal.ZERO, List.of(), true, LocalDateTime.now());
-        Object journalUseCase = org.mockito.Mockito.mock(ManageJournalUseCase.class);
-        org.mockito.Mockito.when((Optional<?>) useCaseMethod.invoke(journalUseCase, event)).thenReturn(Optional.empty());
-        Object listener = assertDoesNotThrow(() -> listenerType
-                .getConstructor(ManageJournalUseCase.class).newInstance(journalUseCase));
-        Method listenerMethod = assertDoesNotThrow(() -> listenerType.getMethod("onTicketVoided", eventType));
+    void ticketVoidedListenerIsBoundToItsQueueAndDelegatesTheReversal() throws NoSuchMethodException {
+        TicketVoidedEvent event = new TicketVoidedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), java.math.BigDecimal.TEN, java.math.BigDecimal.ZERO, List.of(), true, LocalDateTime.now());
+        ManageJournalUseCase journalUseCase = org.mockito.Mockito.mock(ManageJournalUseCase.class);
+        org.mockito.Mockito.when(journalUseCase.recordTicketVoided(event)).thenReturn(Optional.empty());
+        TicketVoidedListener listener = new TicketVoidedListener(journalUseCase);
 
-        RabbitListener annotation = listenerMethod.getAnnotation(RabbitListener.class);
+        RabbitListener annotation = TicketVoidedListener.class
+                .getMethod("onTicketVoided", TicketVoidedEvent.class).getAnnotation(RabbitListener.class);
         assertNotNull(annotation);
-        listenerMethod.invoke(listener, event);
-        useCaseMethod.invoke(org.mockito.Mockito.verify(journalUseCase), event);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                new String[] {AccountingRabbitConfig.TICKET_VOIDED_QUEUE}, annotation.queues());
+        listener.onTicketVoided(event);
+        org.mockito.Mockito.verify(journalUseCase).recordTicketVoided(event);
     }
 }

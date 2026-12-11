@@ -43,6 +43,11 @@ public class SqlCashSessionRepository implements CashSessionRepositoryPort {
     }
 
     @Override
+    public Optional<CashSession> findByIdAndClinicIdForUpdate(UUID sessionId, UUID clinicId) {
+        return springRepository.findByIdAndClinicIdForUpdate(sessionId, clinicId).map(mapper::toDomain);
+    }
+
+    @Override
     public List<CashSession> findByClinicId(UUID clinicId) {
         return springRepository.findByClinicIdOrderByOpenedAtDesc(clinicId).stream().map(mapper::toDomain).toList();
     }

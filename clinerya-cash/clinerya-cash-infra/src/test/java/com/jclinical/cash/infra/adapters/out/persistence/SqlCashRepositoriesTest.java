@@ -67,12 +67,15 @@ class SqlCashRepositoriesTest {
         when(sessions.findByClinicIdAndStatus(clinicId, CashSessionStatus.OPEN)).thenReturn(Optional.of(entity));
         when(sessions.findByClinicIdAndStatusForUpdate(clinicId, CashSessionStatus.OPEN)).thenReturn(Optional.of(entity));
         when(sessions.findByIdAndClinicId(sessionId, clinicId)).thenReturn(Optional.of(entity));
+        when(sessions.findByIdAndClinicIdForUpdate(sessionId, clinicId)).thenReturn(Optional.of(entity));
         when(sessions.findByClinicIdOrderByOpenedAtDesc(clinicId)).thenReturn(List.of(entity));
         assertEquals(Optional.of(domain), sessionRepository.findOpenByClinicId(clinicId));
         assertEquals(Optional.of(domain), sessionRepository.findOpenByClinicIdForUpdate(clinicId));
         assertEquals(Optional.of(domain), sessionRepository.findByIdAndClinicId(sessionId, clinicId));
+        assertEquals(Optional.of(domain), sessionRepository.findByIdAndClinicIdForUpdate(sessionId, clinicId));
         assertEquals(List.of(domain), sessionRepository.findByClinicId(clinicId));
         verify(sessions).findByClinicIdAndStatusForUpdate(clinicId, CashSessionStatus.OPEN);
+        verify(sessions).findByIdAndClinicIdForUpdate(sessionId, clinicId);
     }
 
     @Test
@@ -103,8 +106,11 @@ class SqlCashRepositoriesTest {
         when(expenseMapper.toDomain(entity)).thenReturn(domain);
         assertSame(domain, expenseRepository.save(domain));
         when(expenses.findByIdAndClinicId(expenseId, clinicId)).thenReturn(Optional.of(entity));
+        UUID cashSessionId = UUID.randomUUID();
+        when(expenses.findCashSessionIdByIdAndClinicId(expenseId, clinicId)).thenReturn(Optional.of(cashSessionId));
         when(expenses.findByCashSessionIdAndClinicId(sessionId, clinicId)).thenReturn(List.of(entity));
         assertEquals(Optional.of(domain), expenseRepository.findByIdAndClinicId(expenseId, clinicId));
+        assertEquals(Optional.of(cashSessionId), expenseRepository.findCashSessionIdByIdAndClinicId(expenseId, clinicId));
         assertEquals(List.of(domain), expenseRepository.findByCashSessionId(sessionId, clinicId));
         when(expenses.sumActiveAmountBySession(sessionId, com.jclinical.cash.domain.model.CashExpenseStatus.ACTIVE)).thenReturn(null);
         assertEquals(BigDecimal.ZERO, expenseRepository.sumActiveAmountBySession(sessionId));
@@ -126,11 +132,14 @@ class SqlCashRepositoriesTest {
         when(ticketMapper.toDomain(entity)).thenReturn(domain);
         assertSame(domain, ticketRepository.save(domain));
         when(tickets.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(entity));
+        UUID cashSessionId = UUID.randomUUID();
+        when(tickets.findCashSessionIdByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(cashSessionId));
         when(tickets.findByCashSessionIdAndClinicId(sessionId, clinicId)).thenReturn(List.of(entity));
         when(tickets.findByClinicIdAndRange(clinicId, from, to)).thenReturn(List.of(entity));
         when(tickets.findByQuotationIdAndClinicId(quotationId, clinicId)).thenReturn(List.of(entity));
         when(tickets.findByPatientIdAndClinicIdOrderByCreatedAtDesc(patientId, clinicId)).thenReturn(List.of(entity));
         assertEquals(Optional.of(domain), ticketRepository.findByIdAndClinicId(ticketId, clinicId));
+        assertEquals(Optional.of(cashSessionId), ticketRepository.findCashSessionIdByIdAndClinicId(ticketId, clinicId));
         assertEquals(List.of(domain), ticketRepository.findByCashSessionId(sessionId, clinicId));
         assertEquals(List.of(domain), ticketRepository.findByClinicIdAndRange(clinicId, from, to));
         assertEquals(List.of(domain), ticketRepository.findByQuotationIdAndClinicId(quotationId, clinicId));
@@ -161,14 +170,33 @@ class SqlCashRepositoriesTest {
     void expenseAndTicketAnulacionesHavePessimisticWriteLookups() {
         assertForUpdateLock(SpringDataCashExpenseRepository.class);
         assertForUpdateLock(SpringDataTicketRepository.class);
+        assertForUpdateLock(SpringDataCashSessionRepository.class);
         assertNotNull(assertDoesNotThrow(() -> CashExpenseRepositoryPort.class
                 .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
         assertNotNull(assertDoesNotThrow(() -> TicketRepositoryPort.class
+                .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
+        assertNotNull(assertDoesNotThrow(() -> com.jclinical.cash.domain.ports.out.CashSessionRepositoryPort.class
                 .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
         assertNotNull(assertDoesNotThrow(() -> SqlCashExpenseRepository.class
                 .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
         assertNotNull(assertDoesNotThrow(() -> SqlTicketRepository.class
                 .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
+        assertNotNull(assertDoesNotThrow(() -> SqlCashSessionRepository.class
+                .getMethod("findByIdAndClinicIdForUpdate", UUID.class, UUID.class)));
+    }
+
+    @Test
+    void expenseAndTicketRepositoriesExposeCashSessionIdProjectionsForLockOrdering() {
+        assertSessionIdProjection(SpringDataCashExpenseRepository.class);
+        assertSessionIdProjection(SpringDataTicketRepository.class);
+        assertNotNull(assertDoesNotThrow(() -> CashExpenseRepositoryPort.class
+                .getMethod("findCashSessionIdByIdAndClinicId", UUID.class, UUID.class)));
+        assertNotNull(assertDoesNotThrow(() -> TicketRepositoryPort.class
+                .getMethod("findCashSessionIdByIdAndClinicId", UUID.class, UUID.class)));
+        assertNotNull(assertDoesNotThrow(() -> SqlCashExpenseRepository.class
+                .getMethod("findCashSessionIdByIdAndClinicId", UUID.class, UUID.class)));
+        assertNotNull(assertDoesNotThrow(() -> SqlTicketRepository.class
+                .getMethod("findCashSessionIdByIdAndClinicId", UUID.class, UUID.class)));
     }
 
     private static void assertForUpdateLock(Class<?> repositoryType) {
@@ -181,5 +209,16 @@ class SqlCashRepositoriesTest {
         assertNotNull(query, "La consulta debe restringir por id y clínica");
         assertTrue(query.value().contains(":id") && query.value().contains(":clinicId"),
                 "La búsqueda bloqueada debe mantener el alcance de la clínica");
+    }
+
+    private static void assertSessionIdProjection(Class<?> repositoryType) {
+        var method = assertDoesNotThrow(() -> repositoryType
+                .getMethod("findCashSessionIdByIdAndClinicId", UUID.class, UUID.class));
+        Query query = method.getAnnotation(Query.class);
+        assertNotNull(query, "La búsqueda inicial debe proyectar solo el identificador de sesión");
+        assertTrue(query.value().contains("cashSessionId")
+                        && query.value().contains(":id")
+                        && query.value().contains(":clinicId"),
+                "La proyección debe limitarse por id y clínica");
     }
 }

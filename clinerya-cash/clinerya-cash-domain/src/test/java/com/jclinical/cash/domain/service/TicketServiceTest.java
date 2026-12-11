@@ -22,12 +22,14 @@ import com.jclinical.cash.domain.ports.out.TicketRepositoryPort;
 import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.events.PaymentRegisteredEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -48,6 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -108,7 +112,7 @@ class TicketServiceTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.registerTicket(actingUserId, clinicId, cashCommand("100.00")));
 
-        assertEquals("El paciente no existe en esta clinica.", ex.getMessage());
+        assertEquals("El paciente no existe en esta clínica.", ex.getMessage());
         verify(ticketRepository, never()).save(any());
     }
 
@@ -187,9 +191,10 @@ class TicketServiceTest {
     void registerTicketRejectsPaymentLineAboveSupportedMaximum() {
         givenValidContext();
 
-        assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
                 command(staffId, null, List.of(cash("1000000000000.00")), null, null, null)));
 
+        assertEquals("El monto de cada línea de pago no puede exceder 999999999999.99.", error.getMessage());
         verify(ticketRepository, never()).save(any());
     }
 
@@ -208,10 +213,39 @@ class TicketServiceTest {
     void registerTicketRejectsPaymentLineWithMoreThanTwoDecimals() {
         givenValidContext();
 
-        assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
-                command(staffId, null, List.of(cash("10.001")), null, null, null)));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("10.501")), null, null, null)));
 
+        assertEquals("El monto de cada línea de pago no puede tener más de dos decimales.", error.getMessage());
         verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    void registerTicketAcceptsTrailingZeroDecimalsAndRejectsMeaningfulThirdDecimal() {
+        givenValidContext();
+        givenSaveAndFolio(5);
+
+        Ticket saved = service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("10.500")), null, null, null));
+
+        assertEquals(0, new BigDecimal("10.50").compareTo(saved.getTotalAmount()));
+        assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("10.501")), null, null, null)));
+    }
+
+    @Test
+    void registerTicketRejectsTotalPaymentLinesAboveMaximumButAcceptsTheBoundary() {
+        givenValidContext();
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.registerTicket(actingUserId, clinicId, command(staffId, null,
+                        List.of(cash("600000000000.00"), cash("600000000000.00")), null, null, null)));
+        assertEquals("El monto total del ticket no puede exceder 999999999999.99.", error.getMessage());
+
+        givenSaveAndFolio(6);
+        Ticket saved = service.registerTicket(actingUserId, clinicId, command(staffId, null,
+                List.of(cash("499999999999.99"), cash("500000000000.00")), null, null, null));
+        assertEquals(new BigDecimal("999999999999.99"), saved.getTotalAmount());
     }
 
     @Test
@@ -264,6 +298,33 @@ class TicketServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
                 command(staffId, null, List.of(cash("100.00")), new BigDecimal("-1.00"), null, null)));
+    }
+
+    @Test
+    void registerTicketValidatesDiscountDecimalsAndMaximum() {
+        givenValidContext();
+        givenSaveAndFolio(7);
+        UUID authorizerId = staffId;
+        RegisterTicketCommand tooPrecise = command(staffId, null, List.of(cash("1.00")),
+                new BigDecimal("10.501"), authorizerId, "Cortesia");
+        IllegalArgumentException decimalError = assertThrows(IllegalArgumentException.class,
+                () -> service.registerTicket(actingUserId, clinicId, tooPrecise));
+        assertEquals("El monto del descuento no puede tener más de dos decimales.", decimalError.getMessage());
+
+        RegisterTicketCommand tooLarge = command(staffId, null, List.of(cash("1.00")),
+                new BigDecimal("1000000000000.00"), authorizerId, "Cortesia");
+        IllegalArgumentException maximumError = assertThrows(IllegalArgumentException.class,
+                () -> service.registerTicket(actingUserId, clinicId, tooLarge));
+        assertEquals("El monto del descuento no puede exceder 999999999999.99.", maximumError.getMessage());
+
+        Ticket trailingZeros = service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("1.00")), new BigDecimal("10.500"), authorizerId, "Cortesia"));
+        assertEquals(0, new BigDecimal("10.50").compareTo(trailingZeros.getDiscountAmount()));
+
+        Ticket maximumDiscount = service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("1.00")), new BigDecimal("999999999999.99"),
+                        authorizerId, "Cortesia"));
+        assertEquals(new BigDecimal("999999999999.99"), maximumDiscount.getDiscountAmount());
     }
 
     @Test
@@ -562,8 +623,7 @@ class TicketServiceTest {
     void voidTicketRejectsInactiveStaff() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId))
-                .thenReturn(Optional.of(ticket(ticketId, TicketStatus.ACTIVE)));
+        givenTicketForVoid(ticket(ticketId, TicketStatus.ACTIVE));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.empty());
 
         assertThrows(IllegalArgumentException.class, () -> service.voidTicket(
@@ -577,7 +637,7 @@ class TicketServiceTest {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(ticketId, TicketStatus.ACTIVE);
-        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        givenTicketForVoid(ticket);
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
 
@@ -594,13 +654,17 @@ class TicketServiceTest {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(ticketId, TicketStatus.ACTIVE);
-        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        ticket.setCashSessionId(sessionId);
+        givenTicketForVoid(ticket);
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
 
         service.voidTicket(actingUserId, ticketId, clinicId, new VoidTicketCommand(staffId, "Error"));
 
-        verify(ticketRepository).findByIdAndClinicIdForUpdate(ticketId, clinicId);
+        InOrder order = inOrder(ticketRepository, cashSessionRepository);
+        order.verify(ticketRepository).findCashSessionIdByIdAndClinicId(ticketId, clinicId);
+        order.verify(cashSessionRepository).findByIdAndClinicIdForUpdate(sessionId, clinicId);
+        order.verify(ticketRepository).findByIdAndClinicIdForUpdate(ticketId, clinicId);
     }
 
     @Test
@@ -614,12 +678,13 @@ class TicketServiceTest {
                 .quotationId(null)
                 .totalAmount(new BigDecimal("100.00"))
                 .status(TicketStatus.ACTIVE)
+                .fullyPaid(false)
                 .paymentLines(List.of(
                         PaymentLine.builder().method(PaymentMethod.CASH).amount(new BigDecimal("40.00")).build(),
                         PaymentLine.builder().method(PaymentMethod.CARD).amount(new BigDecimal("60.00"))
                                 .bankAccountId(bankAccountId).reference("AUTH-7").build()))
                 .build();
-        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        givenTicketForVoid(ticket);
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
 
@@ -627,26 +692,24 @@ class TicketServiceTest {
 
         ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publish(eq("cash.ticket.voided"), payload.capture());
-        Object event = payload.getValue();
-        assertEquals("TicketVoidedEvent", event.getClass().getSimpleName());
+        TicketVoidedEvent event = (TicketVoidedEvent) payload.getValue();
         assertEquals(UUID.nameUUIDFromBytes(("cash-ticket-voided:" + ticketId).getBytes(StandardCharsets.UTF_8)),
-                eventProperty(event, "eventId"));
-        assertEquals(clinicId, eventProperty(event, "clinicId"));
-        assertEquals(ticketId, eventProperty(event, "ticketId"));
-        assertEquals(sessionId, eventProperty(event, "cashSessionId"));
-        assertEquals(new BigDecimal("40.00"), eventProperty(event, "cashAmount"));
-        assertEquals(new BigDecimal("60.00"), eventProperty(event, "nonCashAmount"));
-        assertTrue((Boolean) eventProperty(event, "fullyPaid"));
+                event.eventId());
+        assertEquals(clinicId, event.clinicId());
+        assertEquals(ticketId, event.ticketId());
+        assertEquals(sessionId, event.cashSessionId());
+        assertEquals(new BigDecimal("40.00"), event.cashAmount());
+        assertEquals(new BigDecimal("60.00"), event.nonCashAmount());
+        assertFalse(event.fullyPaid());
         assertEquals(List.of(new PaymentRegisteredEvent.NonCashPaymentLine(
-                bankAccountId, new BigDecimal("60.00"), "CARD", "AUTH-7")), eventProperty(event, "nonCashLines"));
+                bankAccountId, new BigDecimal("60.00"), "CARD", "AUTH-7")), event.nonCashLines());
     }
 
     @Test
     void voidTicketRejectsAlreadyVoidedTicketWithoutSaving() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId))
-                .thenReturn(Optional.of(ticket(ticketId, TicketStatus.VOIDED)));
+        givenTicketForVoid(ticket(ticketId, TicketStatus.VOIDED));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
 
         assertThrows(IllegalStateException.class, () -> service.voidTicket(
@@ -706,6 +769,17 @@ class TicketServiceTest {
         when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
+    private void givenTicketForVoid(Ticket ticket) {
+        lenient().when(ticketRepository.findCashSessionIdByIdAndClinicId(ticket.getId(), clinicId))
+                .thenReturn(Optional.ofNullable(ticket.getCashSessionId()));
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticket.getId(), clinicId)).thenReturn(Optional.of(ticket));
+        if (ticket.getCashSessionId() != null) {
+            lenient().when(cashSessionRepository.findByIdAndClinicIdForUpdate(ticket.getCashSessionId(), clinicId))
+                    .thenReturn(Optional.of(CashSession.builder()
+                            .id(ticket.getCashSessionId()).clinicId(clinicId).status(CashSessionStatus.OPEN).build()));
+        }
+    }
+
     private void givenQuotation(String grandTotal, boolean accepted) {
         when(quotationValidator.findQuotation(quotationId, patientId, clinicId)).thenReturn(Optional.of(
                 new QuotationSnapshot(quotationId, new BigDecimal(grandTotal), accepted, List.of())));
@@ -715,14 +789,6 @@ class TicketServiceTest {
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publish(eq(DomainEventRoutingKeys.PAYMENT_REGISTERED), captor.capture());
         return (PaymentRegisteredEvent) captor.getValue();
-    }
-
-    private static Object eventProperty(Object event, String property) {
-        try {
-            return event.getClass().getMethod(property).invoke(event);
-        } catch (ReflectiveOperationException exception) {
-            throw new AssertionError("El evento debe exponer el campo " + property, exception);
-        }
     }
 
     private RegisterTicketCommand cashCommand(String amount) {

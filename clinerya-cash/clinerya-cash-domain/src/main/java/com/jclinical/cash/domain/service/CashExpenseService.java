@@ -52,7 +52,7 @@ public class CashExpenseService implements ManageCashExpensesUseCase {
     @Override
     public CashExpense registerExpense(UUID actingUserId, UUID clinicId, RegisterExpenseCommand command) {
         requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_EXPENSES,
-                "No tienes permiso para registrar egresos de caja en esta clinica.");
+                "No tienes permiso para registrar egresos de caja en esta clínica.");
         staffValidator.findActiveStaff(command.createdByStaffId(), clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no está activo en esta clínica."));
 
@@ -66,7 +66,7 @@ public class CashExpenseService implements ManageCashExpensesUseCase {
         if (command.amount() == null || command.amount().signum() <= 0) {
             throw new IllegalArgumentException("El monto del egreso debe ser mayor a cero.");
         }
-        if (command.amount().scale() > 2) {
+        if (command.amount().stripTrailingZeros().scale() > 2) {
             throw new IllegalArgumentException("El monto del egreso no puede tener más de dos decimales.");
         }
         if (command.amount().compareTo(MAX_EXPENSE_AMOUNT) > 0) {
@@ -112,7 +112,7 @@ public class CashExpenseService implements ManageCashExpensesUseCase {
     @Override
     public CashExpense getExpense(UUID actingUserId, UUID expenseId, UUID clinicId) {
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
-                "No tienes permiso para consultar la caja de esta clinica.");
+                "No tienes permiso para consultar la caja de esta clínica.");
         return expenseRepository.findByIdAndClinicId(expenseId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El egreso no existe en esta clínica."));
     }
@@ -120,14 +120,16 @@ public class CashExpenseService implements ManageCashExpensesUseCase {
     @Override
     public List<CashExpense> listBySession(UUID actingUserId, UUID cashSessionId, UUID clinicId) {
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
-                "No tienes permiso para consultar la caja de esta clinica.");
+                "No tienes permiso para consultar la caja de esta clínica.");
         return expenseRepository.findByCashSessionId(cashSessionId, clinicId);
     }
 
     @Override
     public CashExpense voidExpense(UUID actingUserId, UUID expenseId, UUID clinicId, VoidExpenseCommand command) {
         requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_EXPENSES,
-                "No tienes permiso para cancelar egresos de caja en esta clinica.");
+                "No tienes permiso para cancelar egresos de caja en esta clínica.");
+        expenseRepository.findCashSessionIdByIdAndClinicId(expenseId, clinicId)
+                .ifPresent(sessionId -> cashSessionRepository.findByIdAndClinicIdForUpdate(sessionId, clinicId));
         CashExpense expense = expenseRepository.findByIdAndClinicIdForUpdate(expenseId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El egreso no existe en esta clínica."));
 

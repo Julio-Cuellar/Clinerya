@@ -31,9 +31,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CashSessionAndExpenseServiceTest {
 
-    private final InMemoryCashSessionRepository sessionRepository = new InMemoryCashSessionRepository();
+    private final List<String> voidLookupOrder = new ArrayList<>();
+    private final InMemoryCashSessionRepository sessionRepository = new InMemoryCashSessionRepository(voidLookupOrder);
     private final InMemoryTicketRepository ticketRepository = new InMemoryTicketRepository();
-    private final InMemoryCashExpenseRepository expenseRepository = new InMemoryCashExpenseRepository();
+    private final InMemoryCashExpenseRepository expenseRepository = new InMemoryCashExpenseRepository(voidLookupOrder);
     private final StubStaffValidator staffValidator = new StubStaffValidator();
     private final RecordingPublisher publisher = new RecordingPublisher();
 
@@ -127,6 +128,86 @@ class CashSessionAndExpenseServiceTest {
                         new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("10.001"))));
 
         assertTrue(error.getMessage().contains("decimales"));
+    }
+
+    @Test
+    void acceptsAmountsWithOnlyTrailingZeroDecimalsAndRejectsMeaningfulThirdDecimal() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+
+        CashSession opened = sessionService.openSession(actingUserId, clinicId,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("10.500")));
+        assertEquals(new BigDecimal("10.500"), opened.getOpeningAmount());
+
+        CashSession closed = sessionService.closeSession(actingUserId, clinicId,
+                new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("10.500")));
+        assertEquals(new BigDecimal("10.500"), closed.getCountedCashAmount());
+
+        UUID otherClinic = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> sessionService.openSession(actingUserId, otherClinic,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("10.501"))));
+
+        UUID thirdClinic = UUID.randomUUID();
+        sessionService.openSession(actingUserId, thirdClinic,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("10.00")));
+        assertThrows(IllegalArgumentException.class, () -> sessionService.closeSession(actingUserId, thirdClinic,
+                new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("10.501"))));
+    }
+
+    @Test
+    void rejectsOpeningAndClosingAmountsAboveSupportedMaximumWithSpecificMessages() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+
+        IllegalArgumentException openingError = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.openSession(actingUserId, clinicId,
+                        new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("1000000000000.00"))));
+        assertEquals("El monto de apertura no puede exceder 999999999999.99.", openingError.getMessage());
+
+        UUID otherClinic = UUID.randomUUID();
+        sessionService.openSession(actingUserId, otherClinic,
+                new CashSessionService.OpenSessionCommand(staffId, BigDecimal.ZERO));
+        IllegalArgumentException closingError = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.closeSession(actingUserId, otherClinic,
+                        new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("1000000000000.00"))));
+        assertEquals("El monto contado no puede exceder 999999999999.99.", closingError.getMessage());
+
+        UUID maxClinic = UUID.randomUUID();
+        CashSession maxOpening = sessionService.openSession(actingUserId, maxClinic,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("999999999999.99")));
+        assertEquals(new BigDecimal("999999999999.99"), maxOpening.getOpeningAmount());
+        CashSession maxClosing = sessionService.closeSession(actingUserId, maxClinic,
+                new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("999999999999.99")));
+        assertEquals(new BigDecimal("999999999999.99"), maxClosing.getCountedCashAmount());
+    }
+
+    @Test
+    void rejectsNullAndNegativeOpeningAndClosingAmounts() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+
+        IllegalArgumentException nullOpening = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.openSession(actingUserId, clinicId,
+                        new CashSessionService.OpenSessionCommand(staffId, null)));
+        IllegalArgumentException negativeOpening = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.openSession(actingUserId, clinicId,
+                        new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("-0.01"))));
+        assertEquals("El monto de apertura no puede ser negativo.", nullOpening.getMessage());
+        assertEquals("El monto de apertura no puede ser negativo.", negativeOpening.getMessage());
+
+        sessionService.openSession(actingUserId, clinicId,
+                new CashSessionService.OpenSessionCommand(staffId, BigDecimal.ZERO));
+        IllegalArgumentException nullClosing = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.closeSession(actingUserId, clinicId,
+                        new CashSessionService.CloseSessionCommand(staffId, null)));
+        IllegalArgumentException negativeClosing = assertThrows(IllegalArgumentException.class,
+                () -> sessionService.closeSession(actingUserId, clinicId,
+                        new CashSessionService.CloseSessionCommand(staffId, new BigDecimal("-0.01"))));
+        assertEquals("El monto contado no puede ser negativo.", nullClosing.getMessage());
+        assertEquals("El monto contado no puede ser negativo.", negativeClosing.getMessage());
     }
 
     @Test
@@ -230,11 +311,30 @@ class CashSessionAndExpenseServiceTest {
                 new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("10.00")));
         CashExpense expense = expenseService.registerExpense(actingUserId, clinicId,
                 new CashExpenseService.RegisterExpenseCommand("Compra", BigDecimal.ONE, staffId));
+        voidLookupOrder.clear();
 
         expenseService.voidExpense(actingUserId, expense.getId(), clinicId,
                 new CashExpenseService.VoidExpenseCommand(staffId, "Duplicado"));
 
         assertEquals(1, expenseRepository.forUpdateLookups);
+        assertEquals(List.of("expense-read", "session-lock", "expense-lock"), voidLookupOrder);
+    }
+
+    @Test
+    void voidsHistoricalExpenseWithoutCashSession() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+        CashExpense historical = CashExpense.builder().id(UUID.randomUUID()).clinicId(clinicId)
+                .concept("Histórico").amount(BigDecimal.ONE).createdByStaffId(staffId)
+                .status(CashExpenseStatus.ACTIVE).build();
+        expenseRepository.save(historical);
+
+        CashExpense voided = expenseService.voidExpense(actingUserId, historical.getId(), clinicId,
+                new CashExpenseService.VoidExpenseCommand(staffId, "Ajuste histórico"));
+
+        assertEquals(CashExpenseStatus.VOIDED, voided.getStatus());
+        assertEquals(List.of("expense-read", "expense-lock"), voidLookupOrder);
     }
 
     @Test
@@ -255,9 +355,28 @@ class CashSessionAndExpenseServiceTest {
         assertEquals(1, sessionRepository.forUpdateLookups);
     }
 
+    @Test
+    void allowsExpenseEqualToExpectedCash() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+        sessionService.openSession(actingUserId, clinicId,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("10.00")));
+
+        CashExpense expense = expenseService.registerExpense(actingUserId, clinicId,
+                new CashExpenseService.RegisterExpenseCommand("Compra", new BigDecimal("10.00"), staffId));
+
+        assertEquals(new BigDecimal("10.00"), expense.getAmount());
+    }
+
     private static final class InMemoryCashSessionRepository implements CashSessionRepositoryPort {
         private final List<CashSession> sessions = new ArrayList<>();
+        private final List<String> voidLookupOrder;
         private int forUpdateLookups;
+
+        private InMemoryCashSessionRepository(List<String> voidLookupOrder) {
+            this.voidLookupOrder = voidLookupOrder;
+        }
 
         @Override
         public CashSession save(CashSession session) {
@@ -288,6 +407,12 @@ class CashSessionAndExpenseServiceTest {
         }
 
         @Override
+        public Optional<CashSession> findByIdAndClinicIdForUpdate(UUID sessionId, UUID clinicId) {
+            voidLookupOrder.add("session-lock");
+            return findByIdAndClinicId(sessionId, clinicId);
+        }
+
+        @Override
         public List<CashSession> findByClinicId(UUID clinicId) {
             return sessions.stream().filter(session -> clinicId.equals(session.getClinicId())).toList();
         }
@@ -295,8 +420,13 @@ class CashSessionAndExpenseServiceTest {
 
     private static final class InMemoryCashExpenseRepository implements CashExpenseRepositoryPort {
         private final List<CashExpense> expenses = new ArrayList<>();
+        private final List<String> voidLookupOrder;
         private BigDecimal activeAmountBySession = BigDecimal.ZERO;
         private int forUpdateLookups;
+
+        private InMemoryCashExpenseRepository(List<String> voidLookupOrder) {
+            this.voidLookupOrder = voidLookupOrder;
+        }
 
         @Override
         public CashExpense save(CashExpense expense) {
@@ -307,15 +437,29 @@ class CashSessionAndExpenseServiceTest {
 
         @Override
         public Optional<CashExpense> findByIdAndClinicId(UUID expenseId, UUID clinicId) {
+            voidLookupOrder.add("expense-read");
             return expenses.stream()
                     .filter(expense -> expenseId.equals(expense.getId()) && clinicId.equals(expense.getClinicId()))
                     .findFirst();
         }
 
         @Override
+        public Optional<UUID> findCashSessionIdByIdAndClinicId(UUID expenseId, UUID clinicId) {
+            voidLookupOrder.add("expense-read");
+            return expenses.stream()
+                    .filter(expense -> expenseId.equals(expense.getId()) && clinicId.equals(expense.getClinicId()))
+                    .map(CashExpense::getCashSessionId)
+                    .filter(sessionId -> sessionId != null)
+                    .findFirst();
+        }
+
+        @Override
         public Optional<CashExpense> findByIdAndClinicIdForUpdate(UUID expenseId, UUID clinicId) {
             forUpdateLookups++;
-            return findByIdAndClinicId(expenseId, clinicId);
+            voidLookupOrder.add("expense-lock");
+            return expenses.stream()
+                    .filter(expense -> expenseId.equals(expense.getId()) && clinicId.equals(expense.getClinicId()))
+                    .findFirst();
         }
 
         @Override
@@ -341,6 +485,11 @@ class CashSessionAndExpenseServiceTest {
 
         @Override
         public Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<UUID> findCashSessionIdByIdAndClinicId(UUID ticketId, UUID clinicId) {
             return Optional.empty();
         }
 
