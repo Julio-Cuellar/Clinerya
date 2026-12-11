@@ -1,5 +1,6 @@
 package com.jclinical.users.infra.adapters.in.web;
 
+import com.jclinical.core.security.TooManyLoginAttemptsException;
 import org.junit.jupiter.api.Test;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -150,6 +151,17 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message", not(containsString("23503"))));
     }
 
+    // CLINYA-97: demasiados intentos fallidos de login para una cuenta.
+    @Test
+    void demasiadosIntentosDeLoginDevuelve429ConElFormatoDeErrorDeLaApi() throws Exception {
+        mvc.perform(post("/errores/login-limitado"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.error").value("Too Many Requests"))
+                .andExpect(jsonPath("$.message").value("Demasiados intentos. Intenta de nuevo en unos minutos."));
+    }
+
     @RestController
     @RequestMapping("/errores")
     static class ExceptionTriggerController {
@@ -177,6 +189,11 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/metodo")
         String metodo() {
             return "ok";
+        }
+
+        @PostMapping("/login-limitado")
+        void loginLimitado() {
+            throw new TooManyLoginAttemptsException();
         }
 
         @PostMapping("/integridad/longitud")
