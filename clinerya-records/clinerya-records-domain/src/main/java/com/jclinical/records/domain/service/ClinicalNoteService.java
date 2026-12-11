@@ -21,6 +21,7 @@ import com.jclinical.core.security.PatientAccessAuthorizationPort;
 import com.jclinical.core.security.PatientAccessAuthorizationPort.AccessDecision;
 import com.jclinical.core.security.PatientAccessAuthorizationPort.AccessLevel;
 import com.jclinical.records.domain.ports.out.PatientValidatorPort;
+import com.jclinical.records.domain.ports.out.StaffDirectoryPort;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -41,6 +42,7 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
     private final ClinicalNoteAddendumRepositoryPort addendumRepository;
     private final ClinicalNoteDiagnosisRepositoryPort diagnosisRepository;
     private final Icd10CatalogRepositoryPort icd10CatalogRepository;
+    private final StaffDirectoryPort staffDirectory;
 
     public ClinicalNoteService(ClinicalNoteRepositoryPort noteRepository,
                                PatientValidatorPort patientValidator,
@@ -48,7 +50,8 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
                                DocumentSignatureRepositoryPort signatureRepository,
                                ClinicalNoteAddendumRepositoryPort addendumRepository,
                                ClinicalNoteDiagnosisRepositoryPort diagnosisRepository,
-                               Icd10CatalogRepositoryPort icd10CatalogRepository) {
+                               Icd10CatalogRepositoryPort icd10CatalogRepository,
+                               StaffDirectoryPort staffDirectory) {
         this.noteRepository = noteRepository;
         this.patientValidator = patientValidator;
         this.accessAuthorizationPort = accessAuthorizationPort;
@@ -56,6 +59,7 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
         this.addendumRepository = addendumRepository;
         this.diagnosisRepository = diagnosisRepository;
         this.icd10CatalogRepository = icd10CatalogRepository;
+        this.staffDirectory = staffDirectory;
     }
 
     @Override

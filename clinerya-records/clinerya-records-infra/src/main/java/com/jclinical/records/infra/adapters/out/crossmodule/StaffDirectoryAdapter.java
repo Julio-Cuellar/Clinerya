@@ -34,4 +34,10 @@ public class StaffDirectoryAdapter implements StaffDirectoryPort {
                 .map(StaffSummary::fullName)
                 .filter(name -> name != null && !name.isBlank());
     }
+
+    @Override
+    public boolean isActiveStaff(UUID staffId, UUID clinicId) {
+        // Esqueleto de la fase ROJO: se implementa en la fase VERDE.
+        return false;
+    }
 }
