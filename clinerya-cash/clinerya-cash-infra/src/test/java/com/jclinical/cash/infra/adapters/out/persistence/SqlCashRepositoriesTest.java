@@ -12,7 +12,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.dao.DataIntegrityViolationException;
+
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -20,7 +23,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +65,41 @@ class SqlCashRepositoriesTest {
         assertEquals(Optional.of(domain), sessionRepository.findByIdAndClinicId(sessionId, clinicId));
         assertEquals(List.of(domain), sessionRepository.findByClinicId(clinicId));
         verify(sessions).findByClinicIdAndStatusForUpdate(clinicId, CashSessionStatus.OPEN);
+    }
+
+    @Test
+    void traduceLaViolacionDelIndiceUnicoDeTurnoAbiertoAlErrorDeNegocio() {
+        CashSession domain = org.mockito.Mockito.mock(CashSession.class);
+        CashSessionEntity entity = new CashSessionEntity();
+        when(sessionMapper.toEntity(domain)).thenReturn(entity);
+        when(sessions.save(entity)).thenReturn(entity);
+        // La carrera real: la segunda insercion choca con el indice unico parcial al volcarse a la BD.
+        doThrow(new DataIntegrityViolationException("could not execute statement",
+                new SQLException("ERROR: duplicate key value violates unique constraint "
+                        + "\"ux_cash_sessions_one_open_per_clinic\"", "23505")))
+                .when(sessions).flush();
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> sessionRepository.save(domain));
+
+        assertEquals("Ya existe un turno de caja abierto para esta clínica. Ciérralo antes de abrir uno nuevo.",
+                error.getMessage());
+    }
+
+    @Test
+    void noTraduceOtrasViolacionesDeIntegridadComoTurnoAbierto() {
+        CashSession domain = org.mockito.Mockito.mock(CashSession.class);
+        CashSessionEntity entity = new CashSessionEntity();
+        when(sessionMapper.toEntity(domain)).thenReturn(entity);
+        when(sessions.save(entity)).thenReturn(entity);
+        DataIntegrityViolationException otra = new DataIntegrityViolationException("null value",
+                new SQLException("ERROR: null value in column \"clinic_id\" violates not-null constraint", "23502"));
+        doThrow(otra).when(sessions).flush();
+
+        DataIntegrityViolationException error = assertThrows(DataIntegrityViolationException.class,
+                () -> sessionRepository.save(domain));
+
+        assertSame(otra, error);
     }
 
     @Test
