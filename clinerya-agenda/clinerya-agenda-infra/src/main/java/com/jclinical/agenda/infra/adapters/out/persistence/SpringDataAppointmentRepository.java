@@ -16,6 +16,8 @@ public interface SpringDataAppointmentRepository extends JpaRepository<Appointme
 
     Optional<AppointmentEntity> findByIdAndClinicId(UUID id, UUID clinicId);
 
+    Optional<AppointmentEntity> findByIdAndClinicIdForUpdate(UUID id, UUID clinicId);
+
     @Query("select a from AppointmentEntity a where a.clinicId = :clinicId "
             + "and a.scheduledStart < :to and a.scheduledEnd > :from "
             + "order by a.scheduledStart asc")

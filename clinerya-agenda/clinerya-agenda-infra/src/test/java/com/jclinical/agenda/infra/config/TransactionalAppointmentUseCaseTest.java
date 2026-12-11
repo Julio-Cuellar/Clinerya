@@ -5,6 +5,8 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.service.AppointmentService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Primary;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +46,23 @@ class TransactionalAppointmentUseCaseTest {
             assertEquals(READ_ONLY.contains(contract.getName()), transactional.readOnly(),
                     contract.getName() + ": solo las consultas son de solo lectura");
         }
+    }
+
+    /**
+     * CLINYA-94: el bloqueo de fila (SELECT ... FOR UPDATE) solo dura lo que la transaccion; sin ella se
+     * suelta en cuanto termina la lectura y las transiciones simultaneas vuelven a pisarse.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"transitionStatus", "deleteAppointment", "rescheduleAppointment"})
+    void theRowLockedUseCasesAreWritableTransactions(String name) {
+        Method implementation = Arrays.stream(TransactionalAppointmentUseCase.class.getDeclaredMethods())
+                .filter(method -> method.getName().equals(name))
+                .findFirst().orElseThrow(() -> new AssertionError(name + " no esta en la envoltura"));
+
+        Transactional transactional = implementation.getAnnotation(Transactional.class);
+
+        assertNotNull(transactional, name + " bloquea la fila de la cita y necesita transaccion");
+        assertFalse(transactional.readOnly(), name + " escribe: no puede ser de solo lectura");
     }
 
     @Test

@@ -98,6 +98,14 @@ class AppointmentSlotLockTest {
         });
     }
 
+    /** La fila de la cita se bloquea ANTES que el doctor y el consultorio (CLINYA-94). */
+    private void givenRowLock(Appointment existing) {
+        when(appointments.findByIdAndClinicIdForUpdate(existing.getId(), clinicId)).thenAnswer(invocation -> {
+            calls.add("lockAppointment");
+            return Optional.of(existing);
+        });
+    }
+
     @Test
     void createAppointmentLocksDoctorThenRoomBeforeCheckingOverlaps() {
         service.createAppointment(clinicId, command(roomId, false));
@@ -123,22 +131,22 @@ class AppointmentSlotLockTest {
     @Test
     void rescheduleLocksDoctorThenRoomBeforeCheckingOverlaps() {
         Appointment existing = existing(roomId);
-        when(appointments.findByIdAndClinicId(existing.getId(), clinicId)).thenReturn(Optional.of(existing));
+        givenRowLock(existing);
 
         service.rescheduleAppointment(existing.getId(), clinicId, start, end);
 
-        assertEquals(List.of("lockDoctor:" + doctorId, "lockRoom:" + roomId, "checkDoctorOverlap", "checkRoomOverlap", "save"),
-                calls);
+        assertEquals(List.of("lockAppointment", "lockDoctor:" + doctorId, "lockRoom:" + roomId, "checkDoctorOverlap",
+                "checkRoomOverlap", "save"), calls);
     }
 
     @Test
     void rescheduleWithoutRoomOnlyLocksTheDoctor() {
         Appointment existing = existing(null);
-        when(appointments.findByIdAndClinicId(existing.getId(), clinicId)).thenReturn(Optional.of(existing));
+        givenRowLock(existing);
 
         service.rescheduleAppointment(existing.getId(), clinicId, start, end);
 
-        assertEquals(List.of("lockDoctor:" + doctorId, "checkDoctorOverlap", "save"), calls);
+        assertEquals(List.of("lockAppointment", "lockDoctor:" + doctorId, "checkDoctorOverlap", "save"), calls);
     }
 
     @Test

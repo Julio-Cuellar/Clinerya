@@ -48,7 +48,7 @@ class AppointmentConfirmationTest {
         AppointmentRepositoryPort repository = mock(AppointmentRepositoryPort.class);
         DomainEventPublisherPort events = mock(DomainEventPublisherPort.class);
         Appointment appointment = appointment(NOW.plusDays(1), AppointmentStatus.SCHEDULED);
-        when(repository.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(repository.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
         when(repository.save(any(Appointment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         AppointmentService service = new AppointmentService(repository, mock(ClinicScheduleService.class),
                 mock(PatientValidatorPort.class), mock(StaffValidatorPort.class), mock(QuotationValidatorPort.class),
