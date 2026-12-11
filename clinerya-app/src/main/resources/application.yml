@@ -135,6 +135,10 @@ medicloud:
   security:
     # Proxies que anaden su salto a X-Forwarded-For (Caddy o nginx delante del backend).
     # Lo usa RateLimitingFilter para saber que entrada de la cabecera es de fiar.
+    # IMPORTANTE: con la API expuesta SIN proxy delante hay que fijar APP_TRUSTED_PROXY_COUNT=0;
+    # con el valor por defecto (1) cualquiera puede falsificar X-Forwarded-For y obtener un
+    # cubo de limite de peticiones nuevo en cada intento. Con Caddy/nginx delante el valor es 1.
+    # (El limite de intentos fallidos de login por cuenta no depende de este valor.)
     trusted-proxy-count: ${APP_TRUSTED_PROXY_COUNT:1}
     # Sin fallback a proposito: si falta la variable, la aplicacion NO debe arrancar.
     # Un default aqui significaria cifrar datos clinicos con una llave publicada en el
