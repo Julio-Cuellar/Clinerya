@@ -184,6 +184,19 @@ describe("AgendaScreen views and clinic configuration modals", () => {
     await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenLastCalledWith("c1", "appt-today", "CANCELLED", "Cambio de horario"));
   });
 
+  it("CLINYA-90: confirma primero una cita programada antes de completarla (sin salto SCHEDULED a COMPLETED)", async () => {
+    const appointment = { ...appointmentForToday(), patientId: undefined };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[]} />);
+
+    await userEvent.click(await screen.findByText("Paciente no registrado"));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.agendaApi.transitionStatus).mock.calls.map((call) => call[2])).toEqual(["CONFIRMED", "COMPLETED"]);
+  });
+
   it("completes an appointment without a patient immediately and supports keeping it on delete confirmation", async () => {
     const appointment = { ...appointmentForToday(), patientId: undefined };
     vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
