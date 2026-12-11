@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.sql.SQLException;
@@ -108,6 +109,17 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void subidaQueExcedeElLimiteDevuelve413ConElFormatoDeErrorDeLaApi() throws Exception {
+        mvc.perform(post("/errores/subida-grande"))
+                .andExpect(status().isPayloadTooLarge())
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.status").value(413))
+                .andExpect(jsonPath("$.error").value("Payload Too Large"))
+                .andExpect(jsonPath("$.message")
+                        .value("El archivo excede el tamaño permitido (máximo 10 MB)."));
+    }
+
+    @Test
     void referenciaForaneaInvalidaDevuelve409SinFiltrarDetallesDeSql() throws Exception {
         mvc.perform(post("/errores/integridad/foranea"))
                 .andExpect(status().isConflict())
@@ -161,6 +173,11 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/integridad/foranea")
         void foranea() {
             throw violation("23503");
+        }
+
+        @PostMapping("/subida-grande")
+        void subidaGrande() {
+            throw new MaxUploadSizeExceededException(10L * 1024 * 1024);
         }
 
         private static DataIntegrityViolationException violation(String sqlState) {

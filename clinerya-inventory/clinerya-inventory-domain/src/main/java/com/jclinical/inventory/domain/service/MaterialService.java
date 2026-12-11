@@ -126,7 +126,7 @@ public class MaterialService implements ManageMaterialUseCase {
             throw new IllegalArgumentException("La unidad de medida es obligatoria.");
         }
         if (quantityPerPresentation != null && quantityPerPresentation.signum() <= 0) {
-            throw new IllegalArgumentException("El contenido por presentaciÃ³n debe ser mayor a cero.");
+            throw new IllegalArgumentException("El contenido por presentación debe ser mayor a cero.");
         }
         if (unitCost == null || unitCost.signum() < 0) {
             throw new IllegalArgumentException("El costo unitario debe ser mayor o igual a cero.");

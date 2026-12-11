@@ -16,6 +16,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.sql.SQLException;
@@ -136,6 +137,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleMissingServletRequestParameter(
             MissingServletRequestParameterException ex) {
         return errorResponse(HttpStatus.BAD_REQUEST, "Falta un parámetro requerido.");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex) {
+        return errorResponse(HttpStatus.PAYLOAD_TOO_LARGE,
+                "El archivo excede el tamaño permitido (máximo 10 MB).");
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
