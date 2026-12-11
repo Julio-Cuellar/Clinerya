@@ -1,0 +1,12 @@
+{
+    "schemaVersion": "1.0",
+    "assessmentId": "2dde88c7-7550-5d7e-9377-32e73e066256",
+    "requestId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+    "paymentIntentId": "7f3c9d10-2222-4444-8888-1234567890cd",
+    "stage": "PRE_QR",
+    "decision": "ALLOW",
+    "score": 0,
+    "policyVersion": "v1.0.0",
+    "reasonCodes": [],
+    "evaluatedAt": "2026-12-09T15:00:00.042Z"
+}

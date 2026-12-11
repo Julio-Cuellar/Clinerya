@@ -1,0 +1,78 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://clinerya.internal/contracts/antifraud/v1.0/fraud-assessment-completed.schema.json",
+    "title": "FraudAssessmentCompletedEvent",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "schemaVersion",
+        "eventId",
+        "correlationEventId",
+        "paymentIntentId",
+        "clinicId",
+        "stage",
+        "decision",
+        "score",
+        "policyVersion",
+        "reasonCodes",
+        "evaluatedAt"
+    ],
+    "properties": {
+        "schemaVersion": {
+            "const": "1.0"
+        },
+        "eventId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "correlationEventId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "paymentIntentId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "clinicId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "stage": {
+            "const": "POST_WEBHOOK"
+        },
+        "decision": {
+            "type": "string",
+            "enum": [
+                "ALLOW",
+                "REVIEW",
+                "BLOCK"
+            ]
+        },
+        "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+        },
+        "policyVersion": {
+            "const": "v1.0.0"
+        },
+        "reasonCodes": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+                "type": "string",
+                "enum": [
+                    "POST_AMOUNT_MISMATCH",
+                    "DUPLICATE_PAYMENT_WEBHOOK",
+                    "LATE_PAYMENT_AFTER_EXPIRY",
+                    "HOLD_EXPIRED_AT_PAYMENT",
+                    "HIGH_PATIENT_PAYMENT_FREQ_24H"
+                ]
+            }
+        },
+        "evaluatedAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    }
+}

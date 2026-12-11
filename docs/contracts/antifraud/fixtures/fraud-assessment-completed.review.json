@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "eventId": "4d2cf424-fcda-5cd4-bfbf-044a954f001f",
+  "correlationEventId": "aaaa1111-1111-4111-8111-111111111102",
+  "paymentIntentId": "7f3c9d10-2222-4444-8888-1234567890cd",
+  "clinicId": "2c8e1a40-1111-4444-8888-1234567890ab",
+  "stage": "POST_WEBHOOK",
+  "decision": "REVIEW",
+  "score": 55,
+  "policyVersion": "v1.0.0",
+  "reasonCodes": [
+    "LATE_PAYMENT_AFTER_EXPIRY"
+  ],
+  "evaluatedAt": "2026-12-09T15:35:10.085Z"
+}
