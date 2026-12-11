@@ -12,6 +12,7 @@ public record UserMeResponse(
     boolean emailVerified,
     String themePreference,
     boolean active,
+    boolean platformAdmin,
     List<ClinicDto> clinics
 ) {
     public record ClinicDto(

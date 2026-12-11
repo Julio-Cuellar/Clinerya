@@ -62,6 +62,7 @@ public class AuthMeController {
                 user.isEmailVerified(),
                 theme,
                 user.isActive(),
+                user.isPlatformAdmin(),
                 clinicDtos
         );
 
