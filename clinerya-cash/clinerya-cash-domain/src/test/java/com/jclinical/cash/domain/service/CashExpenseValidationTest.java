@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,20 @@ class CashExpenseValidationTest {
     @Test
     void rechazaMontoConMasDeDosDecimales() {
         assertGastoRechazado("10.001");
+    }
+
+    @Test
+    void separaElMensajeDeTopeDelMensajeDeDecimales() {
+        IllegalArgumentException decimalError = assertThrows(IllegalArgumentException.class,
+                () -> service.registerExpense(actingUserId, clinicId,
+                        new RegisterExpenseCommand("Compra de material", new BigDecimal("10.001"), staffId)));
+        IllegalArgumentException limitError = assertThrows(IllegalArgumentException.class,
+                () -> service.registerExpense(actingUserId, clinicId,
+                        new RegisterExpenseCommand("Compra de material", new BigDecimal("1000000000000.00"), staffId)));
+
+        assertEquals("El monto del egreso no puede tener más de dos decimales.", decimalError.getMessage());
+        assertEquals("El monto del egreso no puede exceder 999999999999.99.", limitError.getMessage());
+        verify(expenseRepository, never()).save(any());
     }
 
     @Test

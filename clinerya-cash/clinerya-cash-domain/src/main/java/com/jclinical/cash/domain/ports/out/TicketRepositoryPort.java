@@ -14,6 +14,10 @@ public interface TicketRepositoryPort {
 
     Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId);
 
+    default Optional<Ticket> findByIdAndClinicIdForUpdate(UUID ticketId, UUID clinicId) {
+        throw new UnsupportedOperationException("El bloqueo pesimista de tickets aún no está implementado.");
+    }
+
     List<Ticket> findByCashSessionId(UUID cashSessionId, UUID clinicId);
 
     List<Ticket> findByClinicIdAndRange(UUID clinicId, LocalDateTime from, LocalDateTime to);

@@ -2,6 +2,7 @@ package com.jclinical.cash.domain.service;
 
 import com.jclinical.cash.domain.model.CashSession;
 import com.jclinical.cash.domain.model.CashSessionStatus;
+import com.jclinical.cash.domain.model.PaymentLine;
 import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.model.TicketStatus;
@@ -32,6 +33,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -179,6 +181,39 @@ class TicketServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
                 command(staffId, null, List.of(new PaymentLineCommand(PaymentMethod.CASH, null, null, null)),
                         null, null, null)));
+    }
+
+    @Test
+    void registerTicketRejectsPaymentLineAboveSupportedMaximum() {
+        givenValidContext();
+        givenSaveAndFolio(1);
+
+        assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("1000000000000.00")), null, null, null)));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    void registerTicketAcceptsPaymentLineAtSupportedMaximum() {
+        givenValidContext();
+        givenSaveAndFolio(1);
+
+        Ticket saved = service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("999999999999.99")), null, null, null));
+
+        assertEquals(new BigDecimal("999999999999.99"), saved.getTotalAmount());
+    }
+
+    @Test
+    void registerTicketRejectsPaymentLineWithMoreThanTwoDecimals() {
+        givenValidContext();
+        givenSaveAndFolio(1);
+
+        assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
+                command(staffId, null, List.of(cash("10.001")), null, null, null)));
+
+        verify(ticketRepository, never()).save(any());
     }
 
     @Test
@@ -556,6 +591,60 @@ class TicketServiceTest {
     }
 
     @Test
+    void voidTicketUsesTheLockedTicketLookup() {
+        allowPermission(StaffPermission.MANAGE_REFUNDS);
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = ticket(ticketId, TicketStatus.ACTIVE);
+        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        service.voidTicket(actingUserId, ticketId, clinicId, new VoidTicketCommand(staffId, "Error"));
+
+        verify(ticketRepository).findByIdAndClinicIdForUpdate(ticketId, clinicId);
+    }
+
+    @Test
+    void voidTicketPublishesDeterministicReversalEventWithOriginalPaymentBreakdown() {
+        allowPermission(StaffPermission.MANAGE_REFUNDS);
+        UUID ticketId = UUID.randomUUID();
+        Ticket ticket = Ticket.builder()
+                .id(ticketId)
+                .clinicId(clinicId)
+                .cashSessionId(sessionId)
+                .quotationId(null)
+                .totalAmount(new BigDecimal("100.00"))
+                .status(TicketStatus.ACTIVE)
+                .paymentLines(List.of(
+                        PaymentLine.builder().method(PaymentMethod.CASH).amount(new BigDecimal("40.00")).build(),
+                        PaymentLine.builder().method(PaymentMethod.CARD).amount(new BigDecimal("60.00"))
+                                .bankAccountId(bankAccountId).reference("AUTH-7").build()))
+                .build();
+        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
+        when(ticketRepository.save(ticket)).thenReturn(ticket);
+
+        service.voidTicket(actingUserId, ticketId, clinicId, new VoidTicketCommand(staffId, "Cobro duplicado"));
+
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(eventPublisher).publish(eq("cash.ticket.voided"), payload.capture());
+        Object event = payload.getValue();
+        assertEquals("TicketVoidedEvent", event.getClass().getSimpleName());
+        assertEquals(UUID.nameUUIDFromBytes(("cash-ticket-voided:" + ticketId).getBytes(StandardCharsets.UTF_8)),
+                eventProperty(event, "eventId"));
+        assertEquals(clinicId, eventProperty(event, "clinicId"));
+        assertEquals(ticketId, eventProperty(event, "ticketId"));
+        assertEquals(sessionId, eventProperty(event, "cashSessionId"));
+        assertEquals(new BigDecimal("40.00"), eventProperty(event, "cashAmount"));
+        assertEquals(new BigDecimal("60.00"), eventProperty(event, "nonCashAmount"));
+        assertTrue((Boolean) eventProperty(event, "fullyPaid"));
+        assertEquals(List.of(new PaymentRegisteredEvent.NonCashPaymentLine(
+                bankAccountId, new BigDecimal("60.00"), "CARD", "AUTH-7")), eventProperty(event, "nonCashLines"));
+    }
+
+    @Test
     void voidTicketRejectsAlreadyVoidedTicketWithoutSaving() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
@@ -629,6 +718,14 @@ class TicketServiceTest {
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
         verify(eventPublisher).publish(eq(DomainEventRoutingKeys.PAYMENT_REGISTERED), captor.capture());
         return (PaymentRegisteredEvent) captor.getValue();
+    }
+
+    private static Object eventProperty(Object event, String property) {
+        try {
+            return event.getClass().getMethod(property).invoke(event);
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError("El evento debe exponer el campo " + property, exception);
+        }
     }
 
     private RegisterTicketCommand cashCommand(String amount) {

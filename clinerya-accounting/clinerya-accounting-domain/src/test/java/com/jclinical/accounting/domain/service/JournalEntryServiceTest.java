@@ -3,6 +3,7 @@ package com.jclinical.accounting.domain.service;
 import com.jclinical.accounting.domain.model.JournalEntry;
 import com.jclinical.accounting.domain.model.JournalLine;
 import com.jclinical.accounting.domain.model.JournalQueryResult;
+import com.jclinical.accounting.domain.ports.in.ManageJournalUseCase;
 import com.jclinical.accounting.domain.ports.out.JournalEntryRepositoryPort;
 import com.jclinical.core.events.CashExpenseRegisteredEvent;
 import com.jclinical.core.events.CashExpenseVoidedEvent;
@@ -16,6 +17,8 @@ import com.jclinical.core.security.ClinicAccessDeniedException;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -24,6 +27,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -115,6 +119,45 @@ class JournalEntryServiceTest {
         assertLine(voidEntry, "52200", BigDecimal.ZERO, new BigDecimal("75.00"), null);
         assertBalanced(expenseEntry, "75.00");
         assertBalanced(voidEntry, "75.00");
+    }
+
+    @Test
+    void recordsTicketVoidAsBalancedReversalOfCashBankAndServiceIncome() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        UUID clinicId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID bankId = UUID.randomUUID();
+        Object event = ticketVoidedEvent(eventId, clinicId, ticketId, new BigDecimal("40.00"),
+                new BigDecimal("60.00"), List.of(new PaymentRegisteredEvent.NonCashPaymentLine(
+                        bankId, new BigDecimal("60.00"), "CARD", "AUTH-9")), true);
+
+        JournalEntry reversal = invokeRecordTicketVoided(event).orElseThrow();
+
+        assertEquals("PagoAnulado", reversal.getSourceEventType());
+        assertEquals(eventId, reversal.getSourceEventId());
+        assertEquals(clinicId, reversal.getClinicId());
+        assertBalanced(reversal, "100.00");
+        assertLine(reversal, "11100", BigDecimal.ZERO, new BigDecimal("40.00"), null);
+        assertLine(reversal, "11200", BigDecimal.ZERO, new BigDecimal("60.00"), bankId);
+        assertLine(reversal, "41000", new BigDecimal("100.00"), BigDecimal.ZERO, null);
+
+        assertFalse(invokeRecordTicketVoided(event).isPresent());
+        assertEquals(1, repository.entries.size());
+    }
+
+    @Test
+    void reversesAnAdvanceToTheAdvanceLiabilityAccount() throws Exception {
+        UUID eventId = UUID.randomUUID();
+        Object event = ticketVoidedEvent(eventId, UUID.randomUUID(), UUID.randomUUID(),
+                new BigDecimal("75.00"), BigDecimal.ZERO, List.of(), false);
+
+        JournalEntry reversal = invokeRecordTicketVoided(event).orElseThrow();
+
+        assertEquals("PagoAnulado", reversal.getSourceEventType());
+        assertEquals(eventId, reversal.getSourceEventId());
+        assertBalanced(reversal, "75.00");
+        assertLine(reversal, "11100", BigDecimal.ZERO, new BigDecimal("75.00"), null);
+        assertLine(reversal, "21100", new BigDecimal("75.00"), BigDecimal.ZERO, null);
     }
 
     @Test
@@ -284,6 +327,31 @@ class JournalEntryServiceTest {
         BigDecimal expected = new BigDecimal(expectedTotal);
         assertEquals(expected, entry.totalDebits());
         assertEquals(expected, entry.totalCredits());
+    }
+
+    private static Object ticketVoidedEvent(UUID eventId, UUID clinicId, UUID ticketId,
+                                             BigDecimal cashAmount, BigDecimal nonCashAmount,
+                                             List<PaymentRegisteredEvent.NonCashPaymentLine> nonCashLines,
+                                             boolean fullyPaid) throws Exception {
+        Class<?> eventType = ticketVoidedEventType();
+        Constructor<?> constructor = assertDoesNotThrow(() -> eventType.getConstructor(
+                UUID.class, UUID.class, UUID.class, UUID.class,
+                BigDecimal.class, BigDecimal.class, List.class, boolean.class, LocalDateTime.class));
+        return constructor.newInstance(eventId, clinicId, ticketId, UUID.randomUUID(), cashAmount,
+                nonCashAmount, nonCashLines, fullyPaid, LocalDateTime.parse("2026-08-09T13:30:00"));
+    }
+
+    private static Class<?> ticketVoidedEventType() {
+        return assertDoesNotThrow(() -> Class.forName("com.jclinical.core.events.TicketVoidedEvent"),
+                "El evento de anulación de ticket debe existir en core");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Optional<JournalEntry> invokeRecordTicketVoided(Object event) throws Exception {
+        Method method = assertDoesNotThrow(() -> ManageJournalUseCase.class
+                .getMethod("recordTicketVoided", event.getClass()),
+                "ManageJournalUseCase debe exponer recordTicketVoided");
+        return (Optional<JournalEntry>) method.invoke(service, event);
     }
 
     private static void assertLine(
