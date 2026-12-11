@@ -6,6 +6,7 @@ import com.jclinical.core.plan.PlanReadOnlyException;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.PlatformAccessDeniedException;
 import com.jclinical.core.security.RecipientVerificationRequiredException;
+import com.jclinical.core.security.TooManyLoginAttemptsException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -47,6 +48,12 @@ public class GlobalExceptionHandler {
         body.put("error", "Forbidden");
         body.put("message", ex.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(body);
+    }
+
+    @ExceptionHandler(TooManyLoginAttemptsException.class)
+    public ResponseEntity<Map<String, Object>> handleTooManyLoginAttempts(TooManyLoginAttemptsException ex) {
+        log.warn("Límite de intentos de inicio de sesión alcanzado para una cuenta");
+        return errorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
     }
 
     @ExceptionHandler(RecipientVerificationRequiredException.class)
