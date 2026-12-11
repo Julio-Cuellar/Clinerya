@@ -25,6 +25,11 @@ import java.util.UUID;
 
 public class InventoryMovementService {
 
+    private static final BigDecimal MAX_MOVEMENT_QUANTITY = new BigDecimal("999999999999.9999");
+    private static final LocalDate MIN_MOVEMENT_DATE = LocalDate.of(1900, 1, 1);
+    private static final int MAX_LOT_NUMBER_LENGTH = 255;
+    private static final int MAX_MOVEMENT_NOTES_LENGTH = 1000;
+
     private final MaterialRepositoryPort materialRepository;
     private final InventoryMovementRepositoryPort movementRepository;
     private final InventoryBatchRepositoryPort batchRepository;
@@ -260,6 +265,7 @@ public class InventoryMovementService {
             LocalDate expirationDate,
             UUID batchId,
             BigDecimal entryUnitCost) {
+        validateMovementMetadata(movementDate, expirationDate, lotNumber, notes);
         Material material = materialRepository.findByIdAndClinicIdForUpdate(materialId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El material no existe en esta clínica."));
         if (!material.isActive()) {
@@ -430,6 +436,28 @@ public class InventoryMovementService {
     private void validateQuantity(BigDecimal quantity) {
         if (quantity == null || quantity.signum() <= 0) {
             throw new IllegalArgumentException("La cantidad debe ser mayor a cero.");
+        }
+        if (quantity.compareTo(MAX_MOVEMENT_QUANTITY) > 0 || quantity.scale() > 4) {
+            throw new IllegalArgumentException("La cantidad no puede exceder 999999999999.9999 ni tener más de cuatro decimales.");
+        }
+    }
+
+    private void validateMovementMetadata(LocalDateTime movementDate, LocalDate expirationDate,
+                                          String lotNumber, String notes) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime effectiveMovementDate = movementDate == null ? now : movementDate;
+        if (effectiveMovementDate.toLocalDate().isBefore(MIN_MOVEMENT_DATE) || effectiveMovementDate.isAfter(now)) {
+            throw new IllegalArgumentException("La fecha del movimiento debe estar entre 1900 y hoy.");
+        }
+        if (lotNumber != null && lotNumber.length() > MAX_LOT_NUMBER_LENGTH) {
+            throw new IllegalArgumentException("El número de lote no puede exceder 255 caracteres.");
+        }
+        if (notes != null && notes.length() > MAX_MOVEMENT_NOTES_LENGTH) {
+            throw new IllegalArgumentException("Las notas no pueden exceder 1000 caracteres.");
+        }
+        if (expirationDate != null && (expirationDate.isBefore(effectiveMovementDate.toLocalDate())
+                || expirationDate.isBefore(now.toLocalDate()))) {
+            throw new IllegalArgumentException("La fecha de caducidad no puede ser anterior al movimiento ni a hoy.");
         }
     }
 
