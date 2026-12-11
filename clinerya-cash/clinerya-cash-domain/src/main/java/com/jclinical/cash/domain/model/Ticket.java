@@ -34,6 +34,8 @@ public class Ticket {
     private String voidReason;
     @Builder.Default
     private BigDecimal discountAmount = BigDecimal.ZERO;
+    @Builder.Default
+    private boolean fullyPaid = true;
     private UUID discountAuthorizedByStaffId;
     private String discountReason;
     @Builder.Default

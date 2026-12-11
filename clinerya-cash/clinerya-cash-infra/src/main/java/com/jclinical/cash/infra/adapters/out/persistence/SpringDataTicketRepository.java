@@ -2,7 +2,9 @@ package com.jclinical.cash.infra.adapters.out.persistence;
 
 import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.TicketStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -17,6 +19,15 @@ import java.util.UUID;
 public interface SpringDataTicketRepository extends JpaRepository<TicketEntity, UUID> {
 
     Optional<TicketEntity> findByIdAndClinicId(UUID id, UUID clinicId);
+
+    @Query("select t.cashSessionId from TicketEntity t where t.id = :id and t.clinicId = :clinicId")
+    Optional<UUID> findCashSessionIdByIdAndClinicId(
+            @Param("id") UUID id, @Param("clinicId") UUID clinicId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TicketEntity t where t.id = :id and t.clinicId = :clinicId")
+    Optional<TicketEntity> findByIdAndClinicIdForUpdate(
+            @Param("id") UUID id, @Param("clinicId") UUID clinicId);
 
     List<TicketEntity> findByCashSessionIdAndClinicId(UUID cashSessionId, UUID clinicId);
 

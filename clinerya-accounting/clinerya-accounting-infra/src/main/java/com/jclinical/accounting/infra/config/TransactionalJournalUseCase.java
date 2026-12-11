@@ -10,6 +10,7 @@ import com.jclinical.core.events.CashExpenseVoidedEvent;
 import com.jclinical.core.events.ConsumoConciliadoEvent;
 import com.jclinical.core.events.MermaCaducidadEvent;
 import com.jclinical.core.events.PaymentRegisteredEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.events.PayrollPaymentRegisteredEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Primary;
@@ -38,6 +39,12 @@ public class TransactionalJournalUseCase implements ManageJournalUseCase {
     @Transactional
     public Optional<JournalEntry> recordPaymentRegistered(PaymentRegisteredEvent event) {
         return journalEntryService.recordPaymentRegistered(event);
+    }
+
+    @Override
+    @Transactional
+    public Optional<JournalEntry> recordTicketVoided(TicketVoidedEvent event) {
+        return journalEntryService.recordTicketVoided(event);
     }
 
     @Override

@@ -11,6 +11,7 @@ import com.jclinical.cash.domain.service.CashSessionService;
 import com.jclinical.cash.domain.service.TicketService;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -22,6 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
@@ -30,6 +32,18 @@ class TransactionalCashUseCasesTest {
 
     private final UUID actor = UUID.randomUUID();
     private final UUID clinic = UUID.randomUUID();
+
+    @Test
+    void keepsTicketAndExpenseVoidsInsideTransactionsForTheirRowLocks() throws NoSuchMethodException {
+        assertNotNull(TransactionalCashExpenseUseCase.class
+                .getMethod("voidExpense", UUID.class, UUID.class, UUID.class,
+                        ManageCashExpensesUseCase.VoidExpenseCommand.class)
+                .getAnnotation(Transactional.class));
+        assertNotNull(TransactionalTicketUseCase.class
+                .getMethod("voidTicket", UUID.class, UUID.class, UUID.class,
+                        ManageTicketsUseCase.VoidTicketCommand.class)
+                .getAnnotation(Transactional.class));
+    }
 
     // CLINYA-86: Spring envuelve las IllegalStateException lanzadas dentro de un @Repository como
     // InvalidDataAccessApiUsageException (500). La traduccion al error de negocio debe vivir aqui,

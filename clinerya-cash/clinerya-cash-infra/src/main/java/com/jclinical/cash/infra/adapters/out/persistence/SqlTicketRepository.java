@@ -34,6 +34,16 @@ public class SqlTicketRepository implements TicketRepositoryPort {
     }
 
     @Override
+    public Optional<UUID> findCashSessionIdByIdAndClinicId(UUID ticketId, UUID clinicId) {
+        return springRepository.findCashSessionIdByIdAndClinicId(ticketId, clinicId);
+    }
+
+    @Override
+    public Optional<Ticket> findByIdAndClinicIdForUpdate(UUID ticketId, UUID clinicId) {
+        return springRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId).map(mapper::toDomain);
+    }
+
+    @Override
     public List<Ticket> findByCashSessionId(UUID cashSessionId, UUID clinicId) {
         return springRepository.findByCashSessionIdAndClinicId(cashSessionId, clinicId).stream().map(mapper::toDomain).toList();
     }

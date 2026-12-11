@@ -69,4 +69,22 @@ class AccountingMessagingConfigTest {
                 config.areDeadLetterCashRegisteredBinding(dlq, deadLetters), config.areDeadLetterCashVoidedBinding(dlq, deadLetters),
                 config.areDeadLetterPurchaseCreatedBinding(dlq, deadLetters)).size());
     }
+
+    @Test
+    void declaresTicketVoidedQueueBindingAndDeadLetterRoute() {
+        assertEquals("cash.ticket.voided", DomainEventRoutingKeys.TICKET_VOIDED);
+        String queueName = AccountingRabbitConfig.TICKET_VOIDED_QUEUE;
+        assertEquals("are.ticket.voided", queueName);
+
+        Queue queue = config.ticketVoidedQueue();
+        assertEquals(queueName, queue.getName());
+        assertTrue(queue.isDurable());
+        assertEquals("cash.ticket.voided", queue.getArguments().get("x-dead-letter-routing-key"));
+
+        TopicExchange events = new TopicExchange("domain.events");
+        DirectExchange deadLetters = new DirectExchange(DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE);
+        assertEquals("cash.ticket.voided", config.ticketVoidedBinding(queue, events).getRoutingKey());
+        assertEquals("cash.ticket.voided",
+                config.areDeadLetterTicketVoidedBinding(config.areDeadLetterQueue(), deadLetters).getRoutingKey());
+    }
 }

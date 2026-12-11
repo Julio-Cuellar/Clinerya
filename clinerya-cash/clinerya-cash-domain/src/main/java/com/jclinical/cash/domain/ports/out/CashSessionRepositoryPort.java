@@ -16,5 +16,7 @@ public interface CashSessionRepositoryPort {
 
     Optional<CashSession> findByIdAndClinicId(UUID sessionId, UUID clinicId);
 
+    Optional<CashSession> findByIdAndClinicIdForUpdate(UUID sessionId, UUID clinicId);
+
     List<CashSession> findByClinicId(UUID clinicId);
 }

@@ -80,11 +80,12 @@ public class CashDomainConfig {
     public CashExpenseService cashExpenseService(
             CashExpenseRepositoryPort expenseRepository,
             CashSessionRepositoryPort cashSessionRepository,
+            TicketRepositoryPort ticketRepository,
             CashStaffValidatorPort staffValidator,
             com.jclinical.core.events.DomainEventPublisherPort eventPublisher,
             StaffPermissionCheckerPort permissionChecker) {
         return new CashExpenseService(
-                expenseRepository, cashSessionRepository, staffValidator, eventPublisher, permissionChecker);
+                expenseRepository, cashSessionRepository, ticketRepository, staffValidator, eventPublisher, permissionChecker);
     }
 
     @Bean
@@ -158,6 +159,7 @@ public class CashDomainConfig {
                         .voidedAt(domain.getVoidedAt())
                         .voidReason(domain.getVoidReason())
                         .discountAmount(domain.getDiscountAmount())
+                        .fullyPaid(domain.isFullyPaid())
                         .discountAuthorizedByStaffId(domain.getDiscountAuthorizedByStaffId())
                         .discountReason(domain.getDiscountReason())
                         .paymentLines(new ArrayList<>())
@@ -209,6 +211,7 @@ public class CashDomainConfig {
                         .voidedAt(entity.getVoidedAt())
                         .voidReason(entity.getVoidReason())
                         .discountAmount(entity.getDiscountAmount())
+                        .fullyPaid(entity.isFullyPaid())
                         .discountAuthorizedByStaffId(entity.getDiscountAuthorizedByStaffId())
                         .discountReason(entity.getDiscountReason())
                         .paymentLines(new ArrayList<>(paymentLines))

@@ -16,16 +16,20 @@ import com.jclinical.cash.domain.ports.out.TicketRepositoryPort;
 import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.events.PaymentRegisteredEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
 public class TicketService implements ManageTicketsUseCase {
+
+    private static final BigDecimal MAX_TICKET_AMOUNT = new BigDecimal("999999999999.99");
 
     private final TicketRepositoryPort ticketRepository;
     private final CashSessionRepositoryPort cashSessionRepository;
@@ -58,9 +62,9 @@ public class TicketService implements ManageTicketsUseCase {
     @Override
     public Ticket registerTicket(UUID actingUserId, UUID clinicId, RegisterTicketCommand command) {
         requirePermission(clinicId, actingUserId, StaffPermission.CREATE_CHARGES,
-                "No tienes permiso para registrar cobros en esta clinica.");
+                "No tienes permiso para registrar cobros en esta clínica.");
         if (!patientValidator.existsByIdAndClinicId(command.patientId(), clinicId)) {
-            throw new IllegalArgumentException("El paciente no existe en esta clinica.");
+            throw new IllegalArgumentException("El paciente no existe en esta clínica.");
         }
 
         if (command.createdByStaffId() == null) {
@@ -68,7 +72,7 @@ public class TicketService implements ManageTicketsUseCase {
         }
 
         staffValidator.findActiveStaff(command.createdByStaffId(), clinicId)
-                .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no esta activo en esta clinica."));
+                .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no esta activo en esta clínica."));
 
         CashSession session = cashSessionRepository.findOpenByClinicId(clinicId)
                 .orElseThrow(() -> new IllegalStateException("No hay una caja abierta. Abre un turno antes de registrar cobros."));
@@ -78,10 +82,19 @@ public class TicketService implements ManageTicketsUseCase {
         BigDecimal totalAmount = command.paymentLines().stream()
                 .map(PaymentLineCommand::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (totalAmount.compareTo(MAX_TICKET_AMOUNT) > 0) {
+            throw new IllegalArgumentException("El monto total del ticket no puede exceder 999999999999.99.");
+        }
 
         BigDecimal discountAmount = command.discountAmount() != null ? command.discountAmount() : BigDecimal.ZERO;
         if (discountAmount.signum() < 0) {
             throw new IllegalArgumentException("El monto del descuento no puede ser negativo.");
+        }
+        if (discountAmount.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException("El monto del descuento no puede tener más de dos decimales.");
+        }
+        if (discountAmount.compareTo(MAX_TICKET_AMOUNT) > 0) {
+            throw new IllegalArgumentException("El monto del descuento no puede exceder 999999999999.99.");
         }
         if (discountAmount.signum() > 0) {
             if (command.discountReason() == null || command.discountReason().isBlank()) {
@@ -92,7 +105,7 @@ public class TicketService implements ManageTicketsUseCase {
             }
             staffValidator.findActiveStaff(command.discountAuthorizedByStaffId(), clinicId)
                     .orElseThrow(() -> new IllegalArgumentException(
-                            "El empleado que autoriza el descuento no existe o no esta activo en esta clinica."));
+                            "El empleado que autoriza el descuento no existe o no esta activo en esta clínica."));
         }
 
         BigDecimal settledAmount = totalAmount.add(discountAmount);
@@ -145,6 +158,7 @@ public class TicketService implements ManageTicketsUseCase {
                 .createdAt(LocalDateTime.now())
                 .status(TicketStatus.ACTIVE)
                 .discountAmount(discountAmount)
+                .fullyPaid(fullyPaid)
                 .discountAuthorizedByStaffId(command.discountAuthorizedByStaffId())
                 .discountReason(command.discountReason())
                 .paymentLines(new java.util.ArrayList<>(paymentLines))
@@ -188,7 +202,7 @@ public class TicketService implements ManageTicketsUseCase {
     public Ticket getTicket(UUID actingUserId, UUID ticketId, UUID clinicId) {
         requireCashRead(clinicId, actingUserId);
         return ticketRepository.findByIdAndClinicId(ticketId, clinicId)
-                .orElseThrow(() -> new IllegalArgumentException("El ticket no existe en esta clinica."));
+                .orElseThrow(() -> new IllegalArgumentException("El ticket no existe en esta clínica."));
     }
 
     @Override
@@ -221,15 +235,44 @@ public class TicketService implements ManageTicketsUseCase {
     @Override
     public Ticket voidTicket(UUID actingUserId, UUID ticketId, UUID clinicId, VoidTicketCommand command) {
         requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_REFUNDS,
-                "No tienes permiso para cancelar cobros en esta clinica.");
-        Ticket ticket = ticketRepository.findByIdAndClinicId(ticketId, clinicId)
-                .orElseThrow(() -> new IllegalArgumentException("El ticket no existe en esta clinica."));
+                "No tienes permiso para cancelar cobros en esta clínica.");
+        ticketRepository.findCashSessionIdByIdAndClinicId(ticketId, clinicId)
+                .ifPresent(sessionId -> cashSessionRepository.findByIdAndClinicIdForUpdate(sessionId, clinicId));
+        Ticket ticket = ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)
+                .orElseThrow(() -> new IllegalArgumentException("El ticket no existe en esta clínica."));
 
         staffValidator.findActiveStaff(command.staffId(), clinicId)
-                .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no esta activo en esta clinica."));
+                .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no esta activo en esta clínica."));
 
         ticket.voidTicket(command.staffId(), command.reason());
-        return ticketRepository.save(ticket);
+        Ticket saved = ticketRepository.save(ticket);
+
+        List<PaymentLine> paymentLines = saved.getPaymentLines() == null ? List.of() : saved.getPaymentLines();
+        BigDecimal cashAmount = paymentLines.stream()
+                .filter(line -> line.getMethod() == PaymentMethod.CASH)
+                .map(PaymentLine::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<PaymentRegisteredEvent.NonCashPaymentLine> nonCashLines = paymentLines.stream()
+                .filter(line -> line.getMethod() != PaymentMethod.CASH)
+                .map(line -> new PaymentRegisteredEvent.NonCashPaymentLine(
+                        line.getBankAccountId(), line.getAmount(), line.getMethod().name(), line.getReference()))
+                .toList();
+        BigDecimal nonCashAmount = nonCashLines.stream()
+                .map(PaymentRegisteredEvent.NonCashPaymentLine::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        eventPublisher.publish(DomainEventRoutingKeys.TICKET_VOIDED, new TicketVoidedEvent(
+                UUID.nameUUIDFromBytes(("cash-ticket-voided:" + saved.getId()).getBytes(StandardCharsets.UTF_8)),
+                saved.getClinicId(),
+                saved.getId(),
+                saved.getCashSessionId(),
+                cashAmount,
+                nonCashAmount,
+                nonCashLines,
+                saved.isFullyPaid(),
+                LocalDateTime.now()
+        ));
+        return saved;
     }
 
     @Override
@@ -247,7 +290,7 @@ public class TicketService implements ManageTicketsUseCase {
 
     private void requireCashRead(UUID clinicId, UUID actingUserId) {
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
-                "No tienes permiso para consultar la caja de esta clinica.");
+                "No tienes permiso para consultar la caja de esta clínica.");
     }
 
     private void requirePermission(UUID clinicId, UUID actingUserId, StaffPermission permission, String deniedMessage) {
@@ -261,15 +304,21 @@ public class TicketService implements ManageTicketsUseCase {
 
     private void validatePaymentLines(List<PaymentLineCommand> paymentLines, UUID clinicId) {
         if (paymentLines == null || paymentLines.isEmpty()) {
-            throw new IllegalArgumentException("El ticket debe incluir al menos una linea de pago.");
+            throw new IllegalArgumentException("El ticket debe incluir al menos una línea de pago.");
         }
 
         for (PaymentLineCommand lineCommand : paymentLines) {
             if (lineCommand.amount() == null || lineCommand.amount().signum() <= 0) {
-                throw new IllegalArgumentException("El monto de cada linea de pago debe ser mayor a cero.");
+                throw new IllegalArgumentException("El monto de cada línea de pago debe ser mayor a cero.");
+            }
+            if (lineCommand.amount().stripTrailingZeros().scale() > 2) {
+                throw new IllegalArgumentException("El monto de cada línea de pago no puede tener más de dos decimales.");
+            }
+            if (lineCommand.amount().compareTo(MAX_TICKET_AMOUNT) > 0) {
+                throw new IllegalArgumentException("El monto de cada línea de pago no puede exceder 999999999999.99.");
             }
             if (lineCommand.method() == null) {
-                throw new IllegalArgumentException("Cada linea de pago debe indicar una forma de pago.");
+                throw new IllegalArgumentException("Cada línea de pago debe indicar una forma de pago.");
             }
             if (lineCommand.method() == PaymentMethod.CASH) {
                 if (lineCommand.bankAccountId() != null) {

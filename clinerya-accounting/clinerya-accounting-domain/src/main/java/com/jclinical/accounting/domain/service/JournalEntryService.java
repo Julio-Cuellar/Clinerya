@@ -10,6 +10,7 @@ import com.jclinical.core.events.CashExpenseVoidedEvent;
 import com.jclinical.core.events.ConsumoConciliadoEvent;
 import com.jclinical.core.events.MermaCaducidadEvent;
 import com.jclinical.core.events.PaymentRegisteredEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.events.PurchaseOrderCreatedEvent;
 import com.jclinical.core.events.PayrollPaymentRegisteredEvent;
 import com.jclinical.core.security.ClinicAccessDeniedException;
@@ -166,6 +167,89 @@ public class JournalEntryService implements ManageJournalUseCase {
 
         entry.validateBalanced();
 
+        return Optional.of(repository.save(entry));
+    }
+
+    @Override
+    public Optional<JournalEntry> recordTicketVoided(TicketVoidedEvent event) {
+        if (repository.existsBySourceEventId(event.eventId())) {
+            return Optional.empty();
+        }
+
+        BigDecimal cashAmount = event.cashAmount() != null ? event.cashAmount() : BigDecimal.ZERO;
+        BigDecimal nonCashAmount = event.nonCashAmount() != null ? event.nonCashAmount() : BigDecimal.ZERO;
+        BigDecimal totalAmount = cashAmount.add(nonCashAmount);
+        if (totalAmount.signum() <= 0) {
+            return Optional.empty();
+        }
+
+        String creditAccountCode = event.fullyPaid() ? INGRESOS_SERVICIOS : ANTICIPOS_PACIENTES;
+        String creditAccountName = event.fullyPaid() ? INGRESOS_SERVICIOS_NOMBRE : ANTICIPOS_PACIENTES_NOMBRE;
+        List<JournalLine> lines = new ArrayList<>();
+        lines.add(JournalLine.builder()
+                .id(UUID.randomUUID())
+                .accountCode(creditAccountCode)
+                .accountName(creditAccountName)
+                .debit(totalAmount)
+                .credit(BigDecimal.ZERO)
+                .build());
+
+        if (cashAmount.signum() > 0) {
+            lines.add(JournalLine.builder()
+                    .id(UUID.randomUUID())
+                    .accountCode(CAJA_OPERATIVA)
+                    .accountName(CAJA_OPERATIVA_NOMBRE)
+                    .debit(BigDecimal.ZERO)
+                    .credit(cashAmount)
+                    .build());
+        }
+
+        List<PaymentRegisteredEvent.NonCashPaymentLine> nonCashLines = event.nonCashLines() != null
+                ? event.nonCashLines()
+                : List.of();
+        BigDecimal assignedNonCashAmount = BigDecimal.ZERO;
+        for (PaymentRegisteredEvent.NonCashPaymentLine paymentLine : nonCashLines) {
+            if (paymentLine == null) {
+                continue;
+            }
+            BigDecimal amount = paymentLine.amount() != null ? paymentLine.amount() : BigDecimal.ZERO;
+            if (amount.signum() <= 0) {
+                continue;
+            }
+            assignedNonCashAmount = assignedNonCashAmount.add(amount);
+            lines.add(JournalLine.builder()
+                    .id(UUID.randomUUID())
+                    .bankAccountId(paymentLine.bankAccountId())
+                    .accountCode(BANCOS)
+                    .accountName(BANCOS_NOMBRE)
+                    .debit(BigDecimal.ZERO)
+                    .credit(amount)
+                    .build());
+        }
+
+        BigDecimal unassignedNonCashAmount = nonCashAmount.subtract(assignedNonCashAmount);
+        if (unassignedNonCashAmount.signum() > 0) {
+            lines.add(JournalLine.builder()
+                    .id(UUID.randomUUID())
+                    .accountCode(BANCOS)
+                    .accountName(BANCOS_NOMBRE)
+                    .debit(BigDecimal.ZERO)
+                    .credit(unassignedNonCashAmount)
+                    .build());
+        }
+
+        JournalEntry entry = JournalEntry.builder()
+                .id(UUID.randomUUID())
+                .clinicId(event.clinicId())
+                .description("Contra-póliza por anulación de ticket " + event.ticketId())
+                .entryDate(eventDate(event.occurredAt()))
+                .sourceEventType("PagoAnulado")
+                .sourceEventId(event.eventId())
+                .createdAt(now())
+                .lines(lines)
+                .build();
+
+        entry.validateBalanced();
         return Optional.of(repository.save(entry));
     }
 
