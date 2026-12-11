@@ -140,9 +140,11 @@ public class OnlineBookingService implements OnlineBookingUseCase {
         return staffValidator.staffIdOfUser(userId, clinicId);
     }
 
+    // Lectura con bloqueo de fila: si se leyera sin bloqueo, la entidad quedaria en el contexto de
+    // persistencia con el estado previo y el bloqueo posterior de transitionStatus no la refrescaria (CLINYA-94).
     @Override
     public void cancelByPatient(UUID clinicId, UUID appointmentId, UUID patientId, String reason) {
-        Appointment appointment = appointments.findByIdAndClinicId(appointmentId, clinicId)
+        Appointment appointment = appointments.findByIdAndClinicIdForUpdate(appointmentId, clinicId)
                 .filter(found -> patientId != null && patientId.equals(found.getPatientId()))
                 .filter(found -> found.getStatus() == AppointmentStatus.SCHEDULED || found.getStatus() == AppointmentStatus.CONFIRMED)
                 .filter(found -> found.getScheduledStart().isAfter(LocalDateTime.now(clock)))
@@ -155,7 +157,7 @@ public class OnlineBookingService implements OnlineBookingUseCase {
 
     @Override
     public void confirmByPatient(UUID clinicId, UUID appointmentId, UUID patientId) {
-        Appointment appointment = appointments.findByIdAndClinicId(appointmentId, clinicId)
+        Appointment appointment = appointments.findByIdAndClinicIdForUpdate(appointmentId, clinicId)
                 .filter(found -> patientId != null && patientId.equals(found.getPatientId()))
                 .filter(found -> found.getStatus() == AppointmentStatus.SCHEDULED || found.getStatus() == AppointmentStatus.CONFIRMED)
                 .filter(found -> found.getScheduledStart().isAfter(LocalDateTime.now(clock)))
