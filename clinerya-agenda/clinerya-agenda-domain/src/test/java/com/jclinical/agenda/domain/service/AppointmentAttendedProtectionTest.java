@@ -51,7 +51,7 @@ class AppointmentAttendedProtectionTest {
         Appointment appointment = Appointment.builder().id(appointmentId).clinicId(clinicId).patientId(UUID.randomUUID())
                 .doctorStaffId(UUID.randomUUID()).scheduledStart(LocalDateTime.now().plusDays(1))
                 .scheduledEnd(LocalDateTime.now().plusDays(1).plusMinutes(30)).status(status).build();
-        when(appointments.findByIdAndClinicId(appointmentId, clinicId)).thenReturn(Optional.of(appointment));
+        when(appointments.findByIdAndClinicIdForUpdate(appointmentId, clinicId)).thenReturn(Optional.of(appointment));
         when(appointments.save(any(Appointment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         return appointment;
     }

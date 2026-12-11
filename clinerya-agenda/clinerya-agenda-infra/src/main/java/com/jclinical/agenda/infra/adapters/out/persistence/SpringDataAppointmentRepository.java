@@ -1,7 +1,9 @@
 package com.jclinical.agenda.infra.adapters.out.persistence;
 
 import com.jclinical.agenda.domain.model.AppointmentStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -15,6 +17,10 @@ import java.util.UUID;
 public interface SpringDataAppointmentRepository extends JpaRepository<AppointmentEntity, UUID> {
 
     Optional<AppointmentEntity> findByIdAndClinicId(UUID id, UUID clinicId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from AppointmentEntity a where a.id = :id and a.clinicId = :clinicId")
+    Optional<AppointmentEntity> findByIdAndClinicIdForUpdate(@Param("id") UUID id, @Param("clinicId") UUID clinicId);
 
     @Query("select a from AppointmentEntity a where a.clinicId = :clinicId "
             + "and a.scheduledStart < :to and a.scheduledEnd > :from "

@@ -88,7 +88,7 @@ class AppointmentHoldConflictTest {
         Appointment existing = Appointment.builder().id(UUID.randomUUID()).clinicId(clinicId).patientId(patientId)
                 .doctorStaffId(doctorId).scheduledStart(start.plusDays(1)).scheduledEnd(start.plusDays(1).plusMinutes(30))
                 .status(AppointmentStatus.SCHEDULED).build();
-        when(appointments.findByIdAndClinicId(existing.getId(), clinicId)).thenReturn(Optional.of(existing));
+        when(appointments.findByIdAndClinicIdForUpdate(existing.getId(), clinicId)).thenReturn(Optional.of(existing));
 
         assertThrows(IllegalStateException.class, () -> service.rescheduleAppointment(
                 existing.getId(), clinicId, start, start.plusMinutes(30)));
