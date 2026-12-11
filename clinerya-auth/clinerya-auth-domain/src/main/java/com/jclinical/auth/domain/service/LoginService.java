@@ -5,6 +5,7 @@ import com.jclinical.users.domain.model.User;
 import com.jclinical.users.domain.ports.out.PasswordHasherPort;
 import com.jclinical.users.domain.ports.out.UserRepositoryPort;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,10 @@ public class LoginService implements LoginUseCase {
     private final String dummyHash;
 
     public LoginService(UserRepositoryPort userRepository, PasswordHasherPort passwordHasher) {
+        this(userRepository, passwordHasher, Clock.systemUTC());
+    }
+
+    public LoginService(UserRepositoryPort userRepository, PasswordHasherPort passwordHasher, Clock clock) {
         this.userRepository = userRepository;
         this.passwordHasher = passwordHasher;
         this.dummyHash = passwordHasher.hash(UUID.randomUUID().toString());

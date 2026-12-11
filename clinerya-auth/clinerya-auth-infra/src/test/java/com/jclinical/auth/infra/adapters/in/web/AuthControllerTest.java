@@ -7,6 +7,7 @@ import com.jclinical.auth.infra.adapters.in.web.dto.LoginRequest;
 import com.jclinical.auth.infra.adapters.in.web.dto.LoginResponse;
 import com.jclinical.auth.infra.adapters.in.web.dto.TokenRefreshResponse;
 import com.jclinical.auth.infra.adapters.out.JwtTokenProvider;
+import com.jclinical.core.security.TooManyLoginAttemptsException;
 import com.jclinical.users.domain.model.Theme;
 import com.jclinical.users.domain.model.User;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,8 +21,10 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -73,6 +76,21 @@ class AuthControllerTest {
         assertThat(setCookie).contains("SameSite=Strict");
         assertThat(setCookie).contains("Path=/api/v1/auth");
         assertThat(setCookie).contains("Max-Age=" + (REFRESH_TTL_MS / 1000));
+    }
+
+    // CLINYA-97: el límite por cuenta se propaga tal cual (la traduce a 429 el manejador global)
+    // y no se emite ningún token ni cookie.
+    @Test
+    void loginPropagatesTheTooManyAttemptsErrorWithoutIssuingTokensOrCookies() {
+        when(loginUseCase.login("doc@example.com", "secret")).thenThrow(new TooManyLoginAttemptsException());
+        MockHttpServletResponse httpResponse = new MockHttpServletResponse();
+
+        assertThatThrownBy(() -> controller.login(new LoginRequest("doc@example.com", "secret"), httpResponse))
+                .isInstanceOf(TooManyLoginAttemptsException.class)
+                .hasMessage("Demasiados intentos. Intenta de nuevo en unos minutos.");
+
+        assertThat(httpResponse.getHeader("Set-Cookie")).isNull();
+        verifyNoInteractions(jwtTokenProvider);
     }
 
     @Test
