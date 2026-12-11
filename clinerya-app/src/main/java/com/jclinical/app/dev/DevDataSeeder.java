@@ -160,7 +160,7 @@ public class DevDataSeeder implements ApplicationRunner {
         registerMovement(actingUserId, clinicId, lidocaina.getId(), MovementType.PURCHASE_ENTRY,
                 BigDecimal.valueOf(50), null, "L2026A", LocalDate.of(2027, 6, 30), "Compra inicial Septodont");
         registerMovement(actingUserId, clinicId, lidocaina.getId(), MovementType.PURCHASE_ENTRY,
-                BigDecimal.valueOf(20), null, "L2026B", LocalDate.of(2026, 9, 15), "Segundo lote, caduca antes");
+                BigDecimal.valueOf(20), null, "L2026B", LocalDate.now().plusDays(45), "Segundo lote, caduca antes");
         registerMovement(actingUserId, clinicId, lidocaina.getId(), MovementType.ADJUSTMENT_OUT,
                 BigDecimal.valueOf(5), null, null, null, "Merma por cartucho danado en refrigerador");
 
