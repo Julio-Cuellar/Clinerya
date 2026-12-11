@@ -10,20 +10,61 @@ import com.jclinical.cash.domain.service.CashExpenseService;
 import com.jclinical.cash.domain.service.CashSessionService;
 import com.jclinical.cash.domain.service.TicketService;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 
 class TransactionalCashUseCasesTest {
 
     private final UUID actor = UUID.randomUUID();
     private final UUID clinic = UUID.randomUUID();
+
+    // CLINYA-86: Spring envuelve las IllegalStateException lanzadas dentro de un @Repository como
+    // InvalidDataAccessApiUsageException (500). La traduccion al error de negocio debe vivir aqui,
+    // en el caso de uso transaccional, que ve la DataIntegrityViolationException original.
+    @Test
+    void traduceLaViolacionDelIndiceDeTurnoAbiertoAlErrorDeNegocio() {
+        var service = mock(CashSessionService.class);
+        var useCase = new TransactionalCashSessionUseCase(service);
+        var open = new ManageCashSessionUseCase.OpenSessionCommand(UUID.randomUUID(), BigDecimal.TEN);
+        when(service.openSession(actor, clinic, open)).thenThrow(new DataIntegrityViolationException(
+                "could not execute statement",
+                new SQLException("ERROR: duplicate key value violates unique constraint "
+                        + "\"ux_cash_sessions_one_open_per_clinic\"", "23505")));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> useCase.openSession(actor, clinic, open));
+
+        assertEquals("Ya existe un turno de caja abierto para esta clínica. Ciérralo antes de abrir uno nuevo.",
+                error.getMessage());
+    }
+
+    @Test
+    void noTraduceOtrasViolacionesDeIntegridadComoTurnoAbierto() {
+        var service = mock(CashSessionService.class);
+        var useCase = new TransactionalCashSessionUseCase(service);
+        var open = new ManageCashSessionUseCase.OpenSessionCommand(UUID.randomUUID(), BigDecimal.TEN);
+        var otra = new DataIntegrityViolationException("null value",
+                new SQLException("ERROR: null value in column \"clinic_id\" violates not-null constraint", "23502"));
+        when(service.openSession(actor, clinic, open)).thenThrow(otra);
+
+        var error = assertThrows(DataIntegrityViolationException.class,
+                () -> useCase.openSession(actor, clinic, open));
+
+        assertSame(otra, error);
+    }
 
     @Test
     void delegatesSessionOperations() {
