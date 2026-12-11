@@ -38,7 +38,7 @@ public class ClinicAccessInterceptor implements HandlerInterceptor {
         UUID userId = currentUserResolver.getCurrentUserId();
 
         if (!clinicMembershipPort.isActiveStaffMember(userId, clinicId)) {
-            throw new ClinicAccessDeniedException("No perteneces al personal de esta clinica.");
+            throw new ClinicAccessDeniedException("No perteneces al personal de esta clínica.");
         }
 
         return true;

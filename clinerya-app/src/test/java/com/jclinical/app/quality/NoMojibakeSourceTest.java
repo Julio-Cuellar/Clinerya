@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NoMojibakeSourceTest {
 
-    private static final Pattern MOJIBAKE = Pattern.compile("Ã[\\u0080-\\u00BF]");
+    private static final Pattern MOJIBAKE = Pattern.compile("\\u00C3[\\u0080-\\u00BF\\u0152\\u0153\\u0160\\u0161\\u0178\\u017D\\u017E\\u2013-\\u203A]|\\u00C2[\\u00A1\\u00BF]|\\u00E2\\u20AC");
 
     @Test
     void productionJavaAndConfigurationSourcesContainNoMojibake() throws IOException {

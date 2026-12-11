@@ -64,7 +64,7 @@ class ClinicAccessInterceptorTest {
 
         mockMvc().perform(get("/clinics/{clinicId}/agenda", clinicId))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("No perteneces al personal de esta clinica."));
+                .andExpect(jsonPath("$.message").value("No perteneces al personal de esta clínica."));
     }
 
     @Test
