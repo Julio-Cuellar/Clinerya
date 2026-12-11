@@ -444,6 +444,15 @@ class ClinicalNoteServiceTest {
     }
 
     @Test
+    void blankBloodPressureIsTreatedAsNotInformed() {
+        grant(AccessLevel.READ_WRITE);
+        when(noteRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(create(createWith(null, "  ", null, null, null, null, null)).getVitalSigns().bloodPressure())
+                .isBlank();
+    }
+
+    @Test
     void allOptionalVitalSignsMayBeNull() {
         grant(AccessLevel.READ_WRITE);
         when(noteRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));

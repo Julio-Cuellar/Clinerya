@@ -37,7 +37,9 @@ public class StaffDirectoryAdapter implements StaffDirectoryPort {
 
     @Override
     public boolean isActiveStaff(UUID staffId, UUID clinicId) {
-        // Esqueleto de la fase ROJO: se implementa en la fase VERDE.
-        return false;
+        if (staffId == null || clinicId == null) {
+            return false;
+        }
+        return clinicStaffUseCase.getActiveStaffById(staffId, clinicId).isPresent();
     }
 }

@@ -35,6 +35,9 @@ import java.util.stream.Collectors;
 
 public class ClinicalNoteService implements ManageClinicalNoteUseCase {
 
+    /** Máximo de caracteres por campo de texto libre de la nota. */
+    static final int MAX_TEXT_LENGTH = 20_000;
+
     private final ClinicalNoteRepositoryPort noteRepository;
     private final PatientValidatorPort patientValidator;
     private final PatientAccessAuthorizationPort accessAuthorizationPort;
@@ -75,6 +78,8 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
                 command.height(),
                 command.oxygenSaturation()
         );
+        validateFreeText(command.subjective(), command.objective(), command.assessment(), command.plan());
+        validateDoctor(doctorId, clinicId);
 
         ClinicalNote note = ClinicalNote.builder()
                 .id(UUID.randomUUID())
@@ -111,6 +116,7 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
                 command.height(),
                 command.oxygenSaturation()
         );
+        validateFreeText(command.subjective(), command.objective(), command.assessment(), command.plan());
 
         note.update(
                 command.subjective(),
@@ -286,6 +292,27 @@ public class ClinicalNoteService implements ManageClinicalNoteUseCase {
                             .build();
                 })
                 .toList();
+    }
+
+    private void validateFreeText(String subjective, String objective, String assessment, String plan) {
+        validateTextLength("subjetivo", subjective);
+        validateTextLength("objetivo", objective);
+        validateTextLength("análisis", assessment);
+        validateTextLength("plan", plan);
+    }
+
+    private void validateTextLength(String field, String text) {
+        if (text != null && text.length() > MAX_TEXT_LENGTH) {
+            throw new IllegalArgumentException(
+                    "El campo " + field + " no puede superar los " + MAX_TEXT_LENGTH + " caracteres.");
+        }
+    }
+
+    private void validateDoctor(UUID doctorId, UUID clinicId) {
+        if (doctorId != null && !staffDirectory.isActiveStaff(doctorId, clinicId)) {
+            throw new IllegalArgumentException(
+                    "El médico responsable no pertenece al personal activo de esta clínica.");
+        }
     }
 
     private AccessDecision authorize(UUID requestingUserId, UUID patientId, UUID clinicId, boolean requireWrite) {
