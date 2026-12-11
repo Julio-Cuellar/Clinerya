@@ -124,15 +124,27 @@ class LoginAttemptLimiterTest {
     }
 
     @Test
-    void stillCountsAlreadyTrackedKeysWhenTheCapIsReached() {
-        fail("objetivo@clinica.mx", 1);
-        for (int i = 0; i < 500; i++) {
-            limiter.recordFailure("user" + i + "@clinica.mx");
+    void aNewEmailIsStillCountedWhenTheMapIsFullOfLiveEntries() {
+        for (int i = 0; i < 100; i++) {
+            limiter.recordFailure("relleno" + i + "@clinica.mx");
         }
 
-        fail("objetivo@clinica.mx", 9);
+        fail("victima@clinica.mx", 10);
 
-        assertTrue(limiter.isBlocked("objetivo@clinica.mx"));
+        assertTrue(limiter.isBlocked("victima@clinica.mx"));
+        assertTrue(limiter.trackedKeys() <= 100);
+    }
+
+    @Test
+    void whenFullTheOldestEntryIsEvictedToMakeRoomForTheNewOne() {
+        fail("antiguo@clinica.mx", 10);
+        clock.advance(Duration.ofSeconds(1));
+        for (int i = 0; i < 100; i++) {
+            limiter.recordFailure("relleno" + i + "@clinica.mx");
+        }
+
+        assertFalse(limiter.isBlocked("antiguo@clinica.mx"));
+        assertEquals(100, limiter.trackedKeys());
     }
 
     @Test
