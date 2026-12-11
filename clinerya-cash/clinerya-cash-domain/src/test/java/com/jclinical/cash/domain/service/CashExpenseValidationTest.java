@@ -1,0 +1,84 @@
+package com.jclinical.cash.domain.service;
+
+import com.jclinical.cash.domain.model.CashSession;
+import com.jclinical.cash.domain.model.CashSessionStatus;
+import com.jclinical.cash.domain.ports.in.ManageCashExpensesUseCase.RegisterExpenseCommand;
+import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
+import com.jclinical.cash.domain.ports.out.CashSessionRepositoryPort;
+import com.jclinical.cash.domain.ports.out.CashStaffValidatorPort;
+import com.jclinical.core.events.DomainEventPublisherPort;
+import com.jclinical.core.security.StaffPermission;
+import com.jclinical.core.security.StaffPermissionCheckerPort;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class CashExpenseValidationTest {
+
+    private final CashExpenseRepositoryPort expenseRepository = mock(CashExpenseRepositoryPort.class);
+    private final CashSessionRepositoryPort sessionRepository = mock(CashSessionRepositoryPort.class);
+    private final CashStaffValidatorPort staffValidator = mock(CashStaffValidatorPort.class);
+    private final DomainEventPublisherPort eventPublisher = mock(DomainEventPublisherPort.class);
+    private final StaffPermissionCheckerPort permissionChecker = mock(StaffPermissionCheckerPort.class);
+    private final CashExpenseService service = new CashExpenseService(
+            expenseRepository, sessionRepository, staffValidator, eventPublisher, permissionChecker);
+    private final UUID clinicId = UUID.randomUUID();
+    private final UUID actingUserId = UUID.randomUUID();
+    private final UUID staffId = UUID.randomUUID();
+
+    @BeforeEach
+    void preparaSesionAbiertaYPermisos() {
+        when(permissionChecker.hasPermission(clinicId, actingUserId, StaffPermission.MANAGE_EXPENSES))
+                .thenReturn(true);
+        when(staffValidator.findActiveStaff(staffId, clinicId))
+                .thenReturn(Optional.of(new CashStaffValidatorPort.StaffSnapshot(staffId, "Cajero")));
+        when(expenseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(sessionRepository.findOpenByClinicId(clinicId)).thenReturn(Optional.of(CashSession.builder()
+                .id(UUID.randomUUID())
+                .clinicId(clinicId)
+                .status(CashSessionStatus.OPEN)
+                .build()));
+    }
+
+    @Test
+    void rechazaMontoQueRebasaElLimiteRazonable() {
+        assertGastoRechazado("1E30");
+    }
+
+    @Test
+    void rechazaMontoConMasDeDosDecimales() {
+        assertGastoRechazado("10.001");
+    }
+
+    @Test
+    void rechazaConceptoQueExcedeLaLongitudDeLaColumna() {
+        assertThrows(IllegalArgumentException.class, () -> service.registerExpense(actingUserId, clinicId,
+                new RegisterExpenseCommand("g".repeat(256), new BigDecimal("10.00"), staffId)));
+        verify(expenseRepository, never()).save(any());
+    }
+
+    @Test
+    void conservaElRechazoDeMontosNoPositivosYConceptosEnBlanco() {
+        assertGastoRechazado("0.00");
+        assertGastoRechazado("-1.00");
+        assertThrows(IllegalArgumentException.class, () -> service.registerExpense(actingUserId, clinicId,
+                new RegisterExpenseCommand("   ", new BigDecimal("10.00"), staffId)));
+        verify(expenseRepository, never()).save(any());
+    }
+
+    private void assertGastoRechazado(String monto) {
+        assertThrows(IllegalArgumentException.class, () -> service.registerExpense(actingUserId, clinicId,
+                new RegisterExpenseCommand("Compra de material", new BigDecimal(monto), staffId)));
+        verify(expenseRepository, never()).save(any());
+    }
+}
