@@ -125,6 +125,12 @@ management:
         order: down,out-of-service,degraded,unknown,up
         http-mapping:
           degraded: 200
+  health:
+    # El indicador de correo marca DOWN todo el /actuator/health cuando no hay SMTP alcanzable
+    # (p. ej. en desarrollo, localhost:25), aunque la API este sana: liveness y readiness ya
+    # reflejan el estado real. Se activa con MANAGEMENT_HEALTH_MAIL_ENABLED=true si se quiere vigilar el SMTP.
+    mail:
+      enabled: ${MANAGEMENT_HEALTH_MAIL_ENABLED:false}
 
 logging:
   level:
