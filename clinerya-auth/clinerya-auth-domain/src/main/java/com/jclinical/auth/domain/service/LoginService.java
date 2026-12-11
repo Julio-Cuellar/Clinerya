@@ -73,7 +73,7 @@ public class LoginService implements LoginUseCase {
             throw new TooManyLoginAttemptsException();
         }
 
-        Optional<User> found = userRepository.findByEmail(email.trim().toLowerCase());
+        Optional<User> found = userRepository.findByEmail(email.trim().toLowerCase(java.util.Locale.ROOT));
         if (found.isEmpty()) {
             passwordHasher.matches(password, dummyHash);
             attemptLimiter.recordFailure(email);

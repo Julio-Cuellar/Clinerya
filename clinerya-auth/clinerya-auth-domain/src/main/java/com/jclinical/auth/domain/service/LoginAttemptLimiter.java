@@ -3,7 +3,7 @@ package com.jclinical.auth.domain.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Iterator;
 import java.util.Locale;
 import java.util.Map;
@@ -23,9 +23,11 @@ import java.util.Map;
  *
  * <p><strong>Es en memoria y por instancia</strong>: no se comparte entre réplicas ni sobrevive a
  * un reinicio. Con varias instancias el límite efectivo es {@code maxFailures} por instancia.
- * La memoria está acotada: las entradas vencidas se limpian (como mucho una vez por minuto, y
- * siempre que el mapa se llena) y, si aun así se alcanza {@code maxTrackedKeys}, los correos
- * nuevos dejan de contarse hasta que se libere espacio; los ya contados siguen acumulando.
+ * La memoria está acotada a {@code maxTrackedKeys}: las entradas vencidas se limpian (como mucho
+ * una vez por minuto, y siempre que el mapa se llena) y, si aun así está lleno, se expulsa la
+ * entrada más antigua para que un correo nuevo SIEMPRE se cuente (si no, llenar el mapa con
+ * correos distintos permitiría esquivar el límite sobre otro correo). El mapa conserva el orden
+ * de inserción, que coincide con el inicio de ventana, así que expulsar es O(1).
  */
 final class LoginAttemptLimiter {
 
@@ -38,7 +40,7 @@ final class LoginAttemptLimiter {
     private final int maxFailures;
     private final Duration window;
     private final int maxTrackedKeys;
-    private final Map<String, Window> entries = new HashMap<>();
+    private final Map<String, Window> entries = new LinkedHashMap<>();
     private Instant lastSweep;
 
     LoginAttemptLimiter(Clock clock, int maxFailures, Duration window, int maxTrackedKeys) {
@@ -76,9 +78,10 @@ final class LoginAttemptLimiter {
         }
         Window current = entries.get(key);
         if (current == null) {
-            if (entries.size() < maxTrackedKeys) {
-                entries.put(key, new Window(now, 1));
+            if (entries.size() >= maxTrackedKeys) {
+                evictOldest();
             }
+            entries.put(key, new Window(now, 1));
             return;
         }
         if (current.failures() < maxFailures) {
@@ -98,12 +101,22 @@ final class LoginAttemptLimiter {
     }
 
     private void sweep(Instant now) {
+        // Orden de inserción == orden de inicio de ventana: basta con parar en la primera vigente.
         for (Iterator<Window> it = entries.values().iterator(); it.hasNext(); ) {
-            if (isExpired(it.next(), now)) {
-                it.remove();
+            if (!isExpired(it.next(), now)) {
+                break;
             }
+            it.remove();
         }
         lastSweep = now;
+    }
+
+    private void evictOldest() {
+        Iterator<Window> it = entries.values().iterator();
+        if (it.hasNext()) {
+            it.next();
+            it.remove();
+        }
     }
 
     private boolean isExpired(Window entry, Instant now) {
