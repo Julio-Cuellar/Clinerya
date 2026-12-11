@@ -186,7 +186,6 @@ class TicketServiceTest {
     @Test
     void registerTicketRejectsPaymentLineAboveSupportedMaximum() {
         givenValidContext();
-        givenSaveAndFolio(1);
 
         assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
                 command(staffId, null, List.of(cash("1000000000000.00")), null, null, null)));
@@ -208,7 +207,6 @@ class TicketServiceTest {
     @Test
     void registerTicketRejectsPaymentLineWithMoreThanTwoDecimals() {
         givenValidContext();
-        givenSaveAndFolio(1);
 
         assertThrows(IllegalArgumentException.class, () -> service.registerTicket(actingUserId, clinicId,
                 command(staffId, null, List.of(cash("10.001")), null, null, null)));
@@ -419,9 +417,10 @@ class TicketServiceTest {
         when(ticketRepository.sumActiveAmountByQuotation(quotationId, clinicId)).thenReturn(BigDecimal.ZERO);
         givenSaveAndFolio(2);
 
-        service.registerTicket(actingUserId, clinicId,
+        Ticket saved = service.registerTicket(actingUserId, clinicId,
                 command(staffId, quotationId, List.of(cash("200.00")), null, null, null));
 
+        assertFalse(saved.isFullyPaid());
         assertFalse(capturePublishedEvent().fullyPaid());
     }
 
@@ -553,7 +552,7 @@ class TicketServiceTest {
     void voidTicketFailsWhenTicketDoesNotExist() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.empty());
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.empty());
 
         assertThrows(IllegalArgumentException.class, () -> service.voidTicket(
                 actingUserId, ticketId, clinicId, new VoidTicketCommand(staffId, "Error")));
@@ -563,7 +562,7 @@ class TicketServiceTest {
     void voidTicketRejectsInactiveStaff() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId))
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId))
                 .thenReturn(Optional.of(ticket(ticketId, TicketStatus.ACTIVE)));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.empty());
 
@@ -578,7 +577,7 @@ class TicketServiceTest {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(ticketId, TicketStatus.ACTIVE);
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
 
@@ -595,7 +594,6 @@ class TicketServiceTest {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
         Ticket ticket = ticket(ticketId, TicketStatus.ACTIVE);
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(ticket));
         when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
@@ -621,7 +619,6 @@ class TicketServiceTest {
                         PaymentLine.builder().method(PaymentMethod.CARD).amount(new BigDecimal("60.00"))
                                 .bankAccountId(bankAccountId).reference("AUTH-7").build()))
                 .build();
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId)).thenReturn(Optional.of(ticket));
         when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(ticket));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
         when(ticketRepository.save(ticket)).thenReturn(ticket);
@@ -648,7 +645,7 @@ class TicketServiceTest {
     void voidTicketRejectsAlreadyVoidedTicketWithoutSaving() {
         allowPermission(StaffPermission.MANAGE_REFUNDS);
         UUID ticketId = UUID.randomUUID();
-        when(ticketRepository.findByIdAndClinicId(ticketId, clinicId))
+        when(ticketRepository.findByIdAndClinicIdForUpdate(ticketId, clinicId))
                 .thenReturn(Optional.of(ticket(ticketId, TicketStatus.VOIDED)));
         when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
 

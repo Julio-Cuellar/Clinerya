@@ -13,9 +13,7 @@ public interface CashExpenseRepositoryPort {
 
     Optional<CashExpense> findByIdAndClinicId(UUID expenseId, UUID clinicId);
 
-    default Optional<CashExpense> findByIdAndClinicIdForUpdate(UUID expenseId, UUID clinicId) {
-        throw new UnsupportedOperationException("El bloqueo pesimista de egresos aún no está implementado.");
-    }
+    Optional<CashExpense> findByIdAndClinicIdForUpdate(UUID expenseId, UUID clinicId);
 
     List<CashExpense> findByCashSessionId(UUID cashSessionId, UUID clinicId);
 

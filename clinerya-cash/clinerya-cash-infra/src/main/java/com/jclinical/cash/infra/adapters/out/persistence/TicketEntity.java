@@ -77,6 +77,10 @@ public class TicketEntity {
     @Column(name = "discount_amount")
     private BigDecimal discountAmount;
 
+    @Builder.Default
+    @Column(name = "fully_paid", nullable = false)
+    private boolean fullyPaid = true;
+
     @Column(name = "discount_authorized_by_staff_id")
     private UUID discountAuthorizedByStaffId;
 

@@ -6,6 +6,7 @@ import com.jclinical.cash.domain.ports.in.ManageCashExpensesUseCase.RegisterExpe
 import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
 import com.jclinical.cash.domain.ports.out.CashSessionRepositoryPort;
 import com.jclinical.cash.domain.ports.out.CashStaffValidatorPort;
+import com.jclinical.cash.domain.ports.out.TicketRepositoryPort;
 import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
@@ -28,11 +29,12 @@ class CashExpenseValidationTest {
 
     private final CashExpenseRepositoryPort expenseRepository = mock(CashExpenseRepositoryPort.class);
     private final CashSessionRepositoryPort sessionRepository = mock(CashSessionRepositoryPort.class);
+    private final TicketRepositoryPort ticketRepository = mock(TicketRepositoryPort.class);
     private final CashStaffValidatorPort staffValidator = mock(CashStaffValidatorPort.class);
     private final DomainEventPublisherPort eventPublisher = mock(DomainEventPublisherPort.class);
     private final StaffPermissionCheckerPort permissionChecker = mock(StaffPermissionCheckerPort.class);
     private final CashExpenseService service = new CashExpenseService(
-            expenseRepository, sessionRepository, staffValidator, eventPublisher, permissionChecker);
+            expenseRepository, sessionRepository, ticketRepository, staffValidator, eventPublisher, permissionChecker);
     private final UUID clinicId = UUID.randomUUID();
     private final UUID actingUserId = UUID.randomUUID();
     private final UUID staffId = UUID.randomUUID();
@@ -44,11 +46,14 @@ class CashExpenseValidationTest {
         when(staffValidator.findActiveStaff(staffId, clinicId))
                 .thenReturn(Optional.of(new CashStaffValidatorPort.StaffSnapshot(staffId, "Cajero")));
         when(expenseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(sessionRepository.findOpenByClinicId(clinicId)).thenReturn(Optional.of(CashSession.builder()
+        when(sessionRepository.findOpenByClinicIdForUpdate(clinicId)).thenReturn(Optional.of(CashSession.builder()
                 .id(UUID.randomUUID())
                 .clinicId(clinicId)
+                .openingAmount(BigDecimal.ZERO)
                 .status(CashSessionStatus.OPEN)
                 .build()));
+        when(ticketRepository.sumActiveCashAmountBySession(any())).thenReturn(BigDecimal.ZERO);
+        when(expenseRepository.sumActiveAmountBySession(any())).thenReturn(BigDecimal.ZERO);
     }
 
     @Test

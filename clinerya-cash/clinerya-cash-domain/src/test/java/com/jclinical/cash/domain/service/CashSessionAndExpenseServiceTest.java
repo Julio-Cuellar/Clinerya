@@ -51,6 +51,7 @@ class CashSessionAndExpenseServiceTest {
     private final CashExpenseService expenseService = new CashExpenseService(
             expenseRepository,
             sessionRepository,
+            ticketRepository,
             staffValidator,
             publisher,
             permissionChecker);
@@ -77,6 +78,21 @@ class CashSessionAndExpenseServiceTest {
         assertEquals(CashSessionStatus.CLOSED, closed.getStatus());
         assertEquals(new BigDecimal("310.00"), closed.getExpectedCashAmount());
         assertEquals(new BigDecimal("10.00"), closed.getCashDifference());
+    }
+
+    @Test
+    void readsCurrentSessionByIdAndClinicHistory() {
+        UUID clinicId = UUID.randomUUID();
+        UUID staffId = UUID.randomUUID();
+        staffValidator.activeStaffId = staffId;
+        CashSession opened = sessionService.openSession(actingUserId, clinicId,
+                new CashSessionService.OpenSessionCommand(staffId, new BigDecimal("25.00")));
+
+        assertEquals(opened, sessionService.getCurrentSession(actingUserId, clinicId).orElseThrow());
+        assertEquals(opened, sessionService.getSession(actingUserId, opened.getId(), clinicId));
+        assertEquals(List.of(opened), sessionService.listSessions(actingUserId, clinicId));
+        assertThrows(IllegalArgumentException.class, () -> sessionService.getSession(
+                actingUserId, UUID.randomUUID(), clinicId));
     }
 
     @Test
@@ -326,6 +342,11 @@ class CashSessionAndExpenseServiceTest {
         @Override
         public Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId) {
             return Optional.empty();
+        }
+
+        @Override
+        public Optional<Ticket> findByIdAndClinicIdForUpdate(UUID ticketId, UUID clinicId) {
+            return findByIdAndClinicId(ticketId, clinicId);
         }
 
         @Override

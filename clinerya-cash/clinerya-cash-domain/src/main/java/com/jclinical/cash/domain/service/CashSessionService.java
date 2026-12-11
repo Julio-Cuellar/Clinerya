@@ -45,6 +45,9 @@ public class CashSessionService implements ManageCashSessionUseCase {
         if (command.openingAmount() == null || command.openingAmount().signum() < 0) {
             throw new IllegalArgumentException("El monto de apertura no puede ser negativo.");
         }
+        if (command.openingAmount().scale() > 2) {
+            throw new IllegalArgumentException("El monto de apertura no puede tener más de dos decimales.");
+        }
 
         staffValidator.findActiveStaff(command.openedByStaffId(), clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El empleado indicado no existe o no está activo en esta clínica."));
@@ -78,6 +81,9 @@ public class CashSessionService implements ManageCashSessionUseCase {
 
         if (command.countedCashAmount() == null || command.countedCashAmount().signum() < 0) {
             throw new IllegalArgumentException("El monto contado no puede ser negativo.");
+        }
+        if (command.countedCashAmount().scale() > 2) {
+            throw new IllegalArgumentException("El monto contado no puede tener más de dos decimales.");
         }
 
         BigDecimal expectedCashAmount = session.getOpeningAmount()
