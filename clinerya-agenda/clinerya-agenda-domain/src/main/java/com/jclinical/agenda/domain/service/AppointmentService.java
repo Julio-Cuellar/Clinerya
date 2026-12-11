@@ -305,7 +305,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     public Appointment rescheduleAppointment(UUID actingUserId, UUID appointmentId, UUID clinicId, LocalDateTime newStart, LocalDateTime newEnd, boolean externalImport) {
         requirePermission(clinicId, actingUserId, StaffPermission.EDIT_APPOINTMENTS,
                 "No tienes permiso para reprogramar citas en esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
         validateTimeRange(newStart, newEnd);
         validateFutureStart(newStart, externalImport);
         if (!externalImport) {
@@ -340,7 +340,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
                 : StaffPermission.EDIT_APPOINTMENTS;
         requirePermission(clinicId, actingUserId, required,
                 "No tienes permiso para cambiar el estado de las citas de esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
         boolean hadMaterialsReserved = appointment.isMaterialsReserved();
 
         if (targetStatus == AppointmentStatus.CANCELLED) {
@@ -392,7 +392,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     public void deleteAppointment(UUID actingUserId, UUID appointmentId, UUID clinicId) {
         requirePermission(clinicId, actingUserId, StaffPermission.CANCEL_APPOINTMENTS,
                 "No tienes permiso para eliminar citas en esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
         if (appointment.getStatus() != null && appointment.getStatus().isAttended()) {
             throw new IllegalStateException(
                     "No se puede eliminar una cita atendida: forma parte del historial clínico y de cobro.");
@@ -407,6 +407,18 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     @Override
     public Appointment getAppointment(UUID appointmentId, UUID clinicId) {
         return appointmentRepository.findByIdAndClinicId(appointmentId, clinicId)
+                .orElseThrow(() -> new IllegalArgumentException("La cita no existe en esta clínica."));
+    }
+
+    /**
+     * Leer, validar la transicion y guardar no es atomico: sin bloqueo, 8 cancelaciones simultaneas
+     * de la misma cita respondian 6 veces 200 y una cita COMPLETED podia terminar CANCELLED
+     * (CLINYA-94). El bloqueo de fila dura lo que la transaccion del caso de uso, asi que el segundo
+     * escritor espera, ve el estado ya cambiado y la tabla de transiciones lo rechaza. En reagendar se
+     * toma ANTES que el bloqueo del hueco; crear solo toma el del hueco, por lo que no hay ciclo.
+     */
+    private Appointment getAppointmentForUpdate(UUID appointmentId, UUID clinicId) {
+        return appointmentRepository.findByIdAndClinicIdForUpdate(appointmentId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("La cita no existe en esta clínica."));
     }
 

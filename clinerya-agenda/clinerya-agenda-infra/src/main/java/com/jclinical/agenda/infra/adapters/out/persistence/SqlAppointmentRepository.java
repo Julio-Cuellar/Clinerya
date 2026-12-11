@@ -32,7 +32,7 @@ public class SqlAppointmentRepository implements AppointmentRepositoryPort {
 
     @Override
     public Optional<Appointment> findByIdAndClinicIdForUpdate(UUID appointmentId, UUID clinicId) {
-        return springRepository.findByIdAndClinicId(appointmentId, clinicId).map(mapper::toDomain);
+        return springRepository.findByIdAndClinicIdForUpdate(appointmentId, clinicId).map(mapper::toDomain);
     }
 
     @Override
