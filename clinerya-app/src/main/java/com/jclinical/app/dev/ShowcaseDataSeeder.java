@@ -566,6 +566,8 @@ public class ShowcaseDataSeeder implements ApplicationRunner {
                         patients.primary().getId(), staffId, null, null, null, List.of(),
                         pastDate.atTime(10, 0), pastDate.atTime(10, 45),
                         "Profilaxis dental", "Cita completada de demostracion", true));
+        // CLINYA-90: la cita debe pasar por CONFIRMED antes de COMPLETED (ya no hay salto directo).
+        appointmentsUseCase.transitionStatus(completed.getId(), clinicId, AppointmentStatus.CONFIRMED);
         appointmentsUseCase.transitionStatus(completed.getId(), clinicId, AppointmentStatus.COMPLETED);
 
         LocalDate treatmentDate = clinicDay(LocalDate.now(), 1);
