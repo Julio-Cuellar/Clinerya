@@ -278,7 +278,6 @@ class InventoryMovementServiceTest {
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> service.registerPurchaseEntry(userId, clinicId, materialId,
@@ -295,7 +294,6 @@ class InventoryMovementServiceTest {
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
         LocalDate expirationDate = LocalDate.now().plusDays(30);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
@@ -312,7 +310,6 @@ class InventoryMovementServiceTest {
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> service.registerPurchaseEntry(userId, clinicId, materialId,
@@ -328,7 +325,6 @@ class InventoryMovementServiceTest {
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
         LocalDate expirationDate = LocalDate.now().plusDays(30);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
@@ -345,7 +341,6 @@ class InventoryMovementServiceTest {
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> service.registerAdjustment(userId, clinicId, materialId,

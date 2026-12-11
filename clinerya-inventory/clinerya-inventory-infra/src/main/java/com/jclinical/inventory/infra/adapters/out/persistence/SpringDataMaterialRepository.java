@@ -23,4 +23,18 @@ public interface SpringDataMaterialRepository extends JpaRepository<MaterialEnti
     List<MaterialEntity> findByClinicId(UUID clinicId);
 
     List<MaterialEntity> findByClinicIdAndActiveTrue(UUID clinicId);
+
+    @Query(value = """
+            select exists (
+                select 1
+                from core.materials
+                where clinic_id = :clinicId
+                  and lower(btrim(internal_code)) = lower(btrim(:internalCode))
+                  and (:excludedMaterialId is null or id <> :excludedMaterialId)
+            )
+            """, nativeQuery = true)
+    boolean existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId(
+            @Param("clinicId") UUID clinicId,
+            @Param("internalCode") String internalCode,
+            @Param("excludedMaterialId") UUID excludedMaterialId);
 }

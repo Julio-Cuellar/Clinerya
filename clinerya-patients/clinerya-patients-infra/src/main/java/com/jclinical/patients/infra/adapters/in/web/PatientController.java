@@ -148,9 +148,13 @@ public class PatientController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        getPatientUseCase.getPatientById(id).ifPresent(patient -> requireMembership(patient.getClinicId()));
+        Patient patient = getPatientUseCase.getPatientById(id).orElse(null);
+        if (patient == null) {
+            return ResponseEntity.notFound().build();
+        }
+        requireMembership(patient.getClinicId());
 
-        boolean deleted = deletePatientUseCase.deletePatient(id);
+        boolean deleted = deletePatientUseCase.deletePatient(id, patient.getClinicId());
         return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
     }
 

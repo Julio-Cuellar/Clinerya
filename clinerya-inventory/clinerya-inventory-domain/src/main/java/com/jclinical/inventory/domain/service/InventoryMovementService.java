@@ -271,6 +271,14 @@ public class InventoryMovementService {
         if (!material.isActive()) {
             throw new IllegalStateException("No se pueden registrar movimientos para un material inactivo.");
         }
+        if (type.increasesStock() && material.isTracksBatches()) {
+            if (normalizeOptional(lotNumber) == null) {
+                throw new IllegalArgumentException("El lote es obligatorio para " + material.getName() + ".");
+            }
+            if (expirationDate == null) {
+                throw new IllegalArgumentException("La caducidad es obligatoria para " + material.getName() + ".");
+            }
+        }
 
         ResolvedQuantity resolvedQuantity = resolveQuantity(material, quantity, presentationQuantity);
 

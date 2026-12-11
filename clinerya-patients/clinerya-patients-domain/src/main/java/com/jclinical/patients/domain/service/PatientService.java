@@ -17,6 +17,7 @@ import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -137,14 +138,29 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
         if (!patientRepository.existsById(id)) {
             return false;
         }
+        Patient patient = patientRepository.findById(id).orElse(null);
+        if (patient != null) {
+            return deletePatient(id, patient.getClinicId());
+        }
         patientRepository.deleteById(id);
         return true;
     }
 
-    /** Temporary forwarding overload so the history-aware tests compile before the guard is implemented. */
     @Override
     public boolean deletePatient(UUID id, UUID clinicId) {
-        return deletePatient(id);
+        if (!patientRepository.existsById(id)) {
+            return false;
+        }
+        Patient patient = patientRepository.findById(id).orElse(null);
+        if (patient != null && !Objects.equals(clinicId, patient.getClinicId())) {
+            return false;
+        }
+        if (patientHistoryPort.hasHistory(id, clinicId)) {
+            throw new IllegalStateException(
+                    "No se puede eliminar un paciente con citas, notas clínicas o cobros registrados.");
+        }
+        patientRepository.deleteById(id);
+        return true;
     }
 
     @Override

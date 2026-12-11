@@ -104,7 +104,7 @@ class PatientControllerTest {
     void updatesAndDeletesExistingPatientOrReturnsNotFound() {
         when(getPatient.getPatientById(patientId)).thenReturn(Optional.of(patient));
         when(updatePatient.updatePatient(any())).thenReturn(Optional.of(patient));
-        when(deletePatient.deletePatient(patientId)).thenReturn(true);
+        when(deletePatient.deletePatient(patientId, clinicId)).thenReturn(true);
 
         var updated = controller.update(patientId, new UpdatePatientRequest("Ana", "Díaz", null, null,
                 patient.getDateOfBirth(), Gender.FEMALE, patient.getPhone(), null, null, null, null, null,
@@ -114,7 +114,7 @@ class PatientControllerTest {
         assertEquals(204, deleted.getStatusCode().value());
 
         when(updatePatient.updatePatient(any())).thenReturn(Optional.empty());
-        when(deletePatient.deletePatient(patientId)).thenReturn(false);
+        when(deletePatient.deletePatient(patientId, clinicId)).thenReturn(false);
         assertEquals(404, controller.update(patientId, new UpdatePatientRequest("Ana", "Díaz", null, null,
                 patient.getDateOfBirth(), Gender.FEMALE, patient.getPhone(), null, null, null, null, null,
                 patient.getAddress(), patient.getEmergencyContact())).getStatusCode().value());

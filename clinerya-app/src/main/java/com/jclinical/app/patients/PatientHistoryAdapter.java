@@ -5,20 +5,39 @@ import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase;
 import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase;
 import com.jclinical.users.infra.security.CurrentUserResolver;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/** Staged adapter shell for history checks; behavior is intentionally left for the implementation phase. */
+/** Consults each module through its permission-aware public use case. */
+@Component
 public class PatientHistoryAdapter implements PatientHistoryPort {
 
-    public PatientHistoryAdapter(ManageAppointmentsUseCase appointments,
-                                 ManageClinicalNoteUseCase clinicalNotes,
-                                 ManageTicketsUseCase tickets,
+    private final ManageAppointmentsUseCase appointments;
+    private final ManageClinicalNoteUseCase clinicalNotes;
+    private final ManageTicketsUseCase tickets;
+    private final CurrentUserResolver currentUserResolver;
+
+    public PatientHistoryAdapter(@Lazy ManageAppointmentsUseCase appointments,
+                                 @Lazy ManageClinicalNoteUseCase clinicalNotes,
+                                 @Lazy ManageTicketsUseCase tickets,
                                  CurrentUserResolver currentUserResolver) {
+        this.appointments = appointments;
+        this.clinicalNotes = clinicalNotes;
+        this.tickets = tickets;
+        this.currentUserResolver = currentUserResolver;
     }
 
     @Override
     public boolean hasHistory(UUID patientId, UUID clinicId) {
-        return false;
+        UUID actingUserId = currentUserResolver.getCurrentUserId();
+        if (!appointments.listByPatient(actingUserId, patientId, clinicId).isEmpty()) {
+            return true;
+        }
+        if (!clinicalNotes.getClinicalNotesByPatient(patientId, clinicId, actingUserId).isEmpty()) {
+            return true;
+        }
+        return !tickets.listByPatient(actingUserId, patientId, clinicId).isEmpty();
     }
 }
