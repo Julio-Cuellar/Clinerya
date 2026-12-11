@@ -15,4 +15,10 @@ public interface MaterialRepositoryPort {
     Optional<Material> findByIdAndClinicIdForUpdate(UUID materialId, UUID clinicId);
 
     List<Material> findByClinicId(UUID clinicId, boolean includeInactive);
+
+    /** Staged port method; the persistence adapter will implement the normalized comparison. */
+    default boolean existsByClinicIdAndInternalCodeExcludingMaterialId(
+            UUID clinicId, String internalCode, UUID excludedMaterialId) {
+        return false;
+    }
 }

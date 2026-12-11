@@ -12,6 +12,7 @@ import com.jclinical.patients.domain.ports.in.RecordContactConsentUseCase;
 import com.jclinical.patients.domain.ports.in.RegisterPatientUseCase;
 import com.jclinical.patients.domain.ports.in.UpdatePatientUseCase;
 import com.jclinical.patients.domain.ports.out.PatientRepositoryPort;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -32,9 +33,15 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
     private static final int MAX_PHONE_LENGTH = 20;
 
     private final PatientRepositoryPort patientRepository;
+    private final PatientHistoryPort patientHistoryPort;
 
     public PatientService(PatientRepositoryPort patientRepository) {
+        this(patientRepository, (patientId, clinicId) -> false);
+    }
+
+    public PatientService(PatientRepositoryPort patientRepository, PatientHistoryPort patientHistoryPort) {
         this.patientRepository = patientRepository;
+        this.patientHistoryPort = patientHistoryPort;
     }
 
     @Override
@@ -132,6 +139,12 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
         }
         patientRepository.deleteById(id);
         return true;
+    }
+
+    /** Temporary forwarding overload so the history-aware tests compile before the guard is implemented. */
+    @Override
+    public boolean deletePatient(UUID id, UUID clinicId) {
+        return deletePatient(id);
     }
 
     @Override

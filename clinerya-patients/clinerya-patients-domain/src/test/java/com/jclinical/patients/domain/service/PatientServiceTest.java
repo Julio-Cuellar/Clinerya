@@ -5,6 +5,7 @@ import com.jclinical.patients.domain.model.Patient;
 import com.jclinical.patients.domain.ports.in.RegisterPatientUseCase.RegisterPatientCommand;
 import com.jclinical.patients.domain.ports.in.UpdatePatientUseCase.UpdatePatientCommand;
 import com.jclinical.patients.domain.ports.out.PatientRepositoryPort;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +30,8 @@ import static org.mockito.Mockito.when;
 class PatientServiceTest {
 
     private final PatientRepositoryPort repository = mock(PatientRepositoryPort.class);
-    private final PatientService service = new PatientService(repository);
+    private final PatientHistoryPort historyPort = mock(PatientHistoryPort.class);
+    private final PatientService service = new PatientService(repository, historyPort);
     private final UUID clinicId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
     private final Patient existing = Patient.builder().id(patientId).clinicId(clinicId).firstName("Ana")
@@ -38,6 +40,7 @@ class PatientServiceTest {
     @BeforeEach
     void resetMocks() {
         org.mockito.Mockito.reset(repository);
+        org.mockito.Mockito.reset(historyPort);
     }
 
     @Test
@@ -106,6 +109,31 @@ class PatientServiceTest {
         when(repository.existsById(patientId)).thenReturn(true, false);
         assertTrue(service.deletePatient(patientId));
         assertFalse(service.deletePatient(patientId));
+        verify(repository).deleteById(patientId);
+    }
+
+    @Test
+    void blocksDeletionWhenPatientHasHistory() {
+        when(repository.existsById(patientId)).thenReturn(true);
+        when(historyPort.hasHistory(patientId, clinicId)).thenReturn(true);
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> service.deletePatient(patientId, clinicId));
+
+        assertEquals("No se puede eliminar un paciente con citas, notas clínicas o cobros registrados.",
+                exception.getMessage());
+        verify(historyPort).hasHistory(patientId, clinicId);
+        verify(repository, never()).deleteById(patientId);
+    }
+
+    @Test
+    void deletesPatientWhenItHasNoHistory() {
+        when(repository.existsById(patientId)).thenReturn(true);
+        when(historyPort.hasHistory(patientId, clinicId)).thenReturn(false);
+
+        assertTrue(service.deletePatient(patientId, clinicId));
+
+        verify(historyPort).hasHistory(patientId, clinicId);
         verify(repository).deleteById(patientId);
     }
 

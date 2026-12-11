@@ -273,21 +273,99 @@ class InventoryMovementServiceTest {
     }
 
     @Test
-    void blankLotNumberIsStoredAsNull() {
+    void blankLotNumberIsRejectedForBatchTrackedMaterial() {
         allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
         Material material = material();
         material.setTracksBatches(true);
         givenMaterial(material);
-        givenSaves();
         when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        service.registerPurchaseEntry(userId, clinicId, materialId,
-                new RegisterMovementCommand(MovementType.PURCHASE_ENTRY, new BigDecimal("1"), null,
-                        null, null, "   ", null, null));
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerPurchaseEntry(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.PURCHASE_ENTRY, new BigDecimal("1"), null,
+                                null, null, "   ", LocalDate.now().plusDays(1), null)));
 
-        ArgumentCaptor<InventoryBatch> captor = ArgumentCaptor.forClass(InventoryBatch.class);
-        verify(batchRepository).save(captor.capture());
-        assertNull(captor.getValue().getLotNumber());
+        assertEquals("El lote es obligatorio para Gasa.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
+    }
+
+    @Test
+    void purchaseEntryRequiresLotForBatchTrackedMaterials() {
+        allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
+        Material material = material();
+        material.setTracksBatches(true);
+        givenMaterial(material);
+        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
+        LocalDate expirationDate = LocalDate.now().plusDays(30);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerPurchaseEntry(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.PURCHASE_ENTRY, BigDecimal.ONE, null,
+                                null, null, null, expirationDate, null)));
+        assertEquals("El lote es obligatorio para Gasa.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
+    }
+
+    @Test
+    void purchaseEntryRequiresExpirationForBatchTrackedMaterials() {
+        allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
+        Material material = material();
+        material.setTracksBatches(true);
+        givenMaterial(material);
+        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerPurchaseEntry(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.PURCHASE_ENTRY, BigDecimal.ONE, null,
+                                null, null, "L-1", null, null)));
+        assertEquals("La caducidad es obligatoria para Gasa.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
+    }
+
+    @Test
+    void adjustmentInRequiresLotForBatchTrackedMaterials() {
+        allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
+        Material material = material();
+        material.setTracksBatches(true);
+        givenMaterial(material);
+        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
+        LocalDate expirationDate = LocalDate.now().plusDays(30);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerAdjustment(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.ADJUSTMENT_IN, BigDecimal.ONE, null,
+                                null, null, null, expirationDate, null)));
+        assertEquals("El lote es obligatorio para Gasa.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
+    }
+
+    @Test
+    void adjustmentInRequiresExpirationForBatchTrackedMaterials() {
+        allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
+        Material material = material();
+        material.setTracksBatches(true);
+        givenMaterial(material);
+        when(batchRepository.save(any(InventoryBatch.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerAdjustment(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.ADJUSTMENT_IN, BigDecimal.ONE, null,
+                                null, null, "L-1", null, null)));
+        assertEquals("La caducidad es obligatoria para Gasa.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
+    }
+
+    @Test
+    void batchTrackedStockIncreaseRejectsExpirationInThePast() {
+        allow(StaffPermission.MANAGE_INVENTORY_MOVEMENTS);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.registerPurchaseEntry(userId, clinicId, materialId,
+                        new RegisterMovementCommand(MovementType.PURCHASE_ENTRY, BigDecimal.ONE, null,
+                                null, null, "L-1", LocalDate.now().minusDays(1), null)));
+
+        assertEquals("La fecha de caducidad no puede ser anterior al movimiento ni a hoy.", exception.getMessage());
+        verify(movementRepository, never()).save(any());
     }
 
     // ---------- recepcion de orden de compra ----------
