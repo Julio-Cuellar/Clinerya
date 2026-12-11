@@ -200,6 +200,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         }
 
         if (!command.externalImport()) {
+            lockSlot(clinicId, command.doctorStaffId(), command.roomId());
             validateNoDoctorOverlap(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd(), null);
             validateNoActiveHold(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd());
             if (command.roomId() != null) {
@@ -309,6 +310,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         validateFutureStart(newStart, externalImport);
         if (!externalImport) {
             validateWithinClinicSchedule(clinicId, newStart, newEnd);
+            lockSlot(clinicId, appointment.getDoctorStaffId(), appointment.getRoomId());
             validateNoDoctorOverlap(appointment.getDoctorStaffId(), clinicId, newStart, newEnd, appointmentId);
             validateNoActiveHold(appointment.getDoctorStaffId(), clinicId, newStart, newEnd);
             if (appointment.getRoomId() != null) {
@@ -514,6 +516,21 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             normalized.add(legacyQuotationItemId);
         }
         return List.copyOf(normalized);
+    }
+
+    /**
+     * Verificar el solape y luego guardar no es atomico: sin exclusion, peticiones simultaneas ven la
+     * agenda libre y todas insertan (CLINYA-87). El bloqueo se toma ANTES de comprobar los solapes y
+     * dura lo que la transaccion del caso de uso. Orden fijo doctor -> consultorio para no interbloquear.
+     */
+    private void lockSlot(UUID clinicId, UUID doctorStaffId, UUID roomId) {
+        if (slotLock == null) {
+            return;
+        }
+        slotLock.lockDoctor(clinicId, doctorStaffId);
+        if (roomId != null) {
+            slotLock.lockRoom(clinicId, roomId);
+        }
     }
 
     private void validateNoDoctorOverlap(UUID doctorStaffId, UUID clinicId, LocalDateTime start, LocalDateTime end, UUID excludeAppointmentId) {
