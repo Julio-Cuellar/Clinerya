@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -52,10 +53,14 @@ class PeyWebhookControllerTest {
     }
 
     private static String sign(String id, long timestamp, String body) throws Exception {
+        return sign(id, timestamp, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String sign(String id, long timestamp, byte[] body) throws Exception {
         Mac mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(KEY, "HmacSHA256"));
-        return "v1," + Base64.getEncoder().encodeToString(
-                mac.doFinal((id + "." + timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+        mac.update((id + "." + timestamp + ".").getBytes(StandardCharsets.UTF_8));
+        return "v1," + Base64.getEncoder().encodeToString(mac.doFinal(body));
     }
 
     @Test
@@ -121,6 +126,34 @@ class PeyWebhookControllerTest {
                         .header("webhook-timestamp", String.valueOf(NOW))
                         .header("webhook-signature", sign("msg_1", NOW, BODY)))
                 .andExpect(status().isServiceUnavailable());
+
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void anEmbeddedNulByteIsRejectedWithoutStoringTheWebhook() throws Exception {
+        byte[] bodyWithNul = Arrays.copyOf(BODY.getBytes(StandardCharsets.UTF_8), BODY.length() + 1);
+
+        mvc().perform(post("/api/v1/public/payments/pey/webhook")
+                        .contentType(MediaType.APPLICATION_JSON).content(bodyWithNul)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", sign("msg_1", NOW, bodyWithNul)))
+                .andExpect(status().isBadRequest());
+
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void aBodyLargerThan256KiBIsRejectedBeforeItIsStored() throws Exception {
+        byte[] oversizedBody = " ".repeat(256 * 1024 + 1).getBytes(StandardCharsets.UTF_8);
+
+        mvc().perform(post("/api/v1/public/payments/pey/webhook")
+                        .contentType(MediaType.APPLICATION_JSON).content(oversizedBody)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", sign("msg_1", NOW, oversizedBody)))
+                .andExpect(status().isPayloadTooLarge());
 
         assertTrue(stored.isEmpty());
     }

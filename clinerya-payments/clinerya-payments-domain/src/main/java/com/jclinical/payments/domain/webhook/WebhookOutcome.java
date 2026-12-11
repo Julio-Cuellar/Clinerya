@@ -8,6 +8,7 @@ public enum WebhookOutcome {
     REJECTED_MISSING_HEADERS,
     REJECTED_STALE,
     REJECTED_SIGNATURE,
+    REJECTED_INVALID_PAYLOAD,
     NOT_CONFIGURED;
 
     /** Pey deja de reintentar ante cualquier 2xx. */
