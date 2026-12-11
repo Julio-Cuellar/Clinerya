@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -60,13 +61,15 @@ class InventoryMovementValidationTest {
     @Test
     void rechazaCantidadQueRebasariaLaPrecisionDeLasColumnasDeInventario() {
         assertMovimientoRechazado(comando(new BigDecimal("1000000000000000"), LocalDateTime.now(),
-                null, null, null));
+                "LOTE-PRUEBA", null, LocalDate.now().plusDays(30)),
+                "La cantidad no puede exceder 999999999999.9999 ni tener más de cuatro decimales.");
     }
 
     @Test
     void rechazaCantidadConMasDeCuatroDecimales() {
         assertMovimientoRechazado(comando(new BigDecimal("1.00001"), LocalDateTime.now(),
-                null, null, null));
+                "LOTE-PRUEBA", null, LocalDate.now().plusDays(30)),
+                "La cantidad no puede exceder 999999999999.9999 ni tener más de cuatro decimales.");
     }
 
     @Test
@@ -91,8 +94,15 @@ class InventoryMovementValidationTest {
     }
 
     private void assertMovimientoRechazado(RegisterMovementCommand command) {
-        assertThrows(IllegalArgumentException.class,
+        assertMovimientoRechazado(command, null);
+    }
+
+    private void assertMovimientoRechazado(RegisterMovementCommand command, String expectedMessage) {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> service.registerPurchaseEntry(userId, clinicId, materialId, command));
+        if (expectedMessage != null) {
+            assertEquals(expectedMessage, exception.getMessage());
+        }
         verify(movementRepository, never()).save(any());
     }
 

@@ -7,6 +7,7 @@ import com.jclinical.patients.domain.model.Patient;
 import com.jclinical.patients.domain.ports.in.RegisterPatientUseCase.RegisterPatientCommand;
 import com.jclinical.patients.domain.ports.in.UpdatePatientUseCase.UpdatePatientCommand;
 import com.jclinical.patients.domain.ports.out.PatientRepositoryPort;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -22,7 +23,8 @@ import static org.mockito.Mockito.when;
 class PatientServiceValidationTest {
 
     private final PatientRepositoryPort repository = mock(PatientRepositoryPort.class);
-    private final PatientService service = new PatientService(repository);
+    private final PatientHistoryPort historyPort = (patientId, clinicId) -> false;
+    private final PatientService service = new PatientService(repository, historyPort);
     private final UUID clinicId = UUID.randomUUID();
     private final UUID patientId = UUID.randomUUID();
     private final Patient existing = Patient.builder()

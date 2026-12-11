@@ -8,6 +8,7 @@ import com.jclinical.patients.domain.model.EmergencyContact;
 import com.jclinical.patients.domain.model.Gender;
 import com.jclinical.patients.domain.model.MaritalStatus;
 import com.jclinical.patients.domain.model.Patient;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import com.jclinical.patients.domain.ports.out.PatientRepositoryPort;
 import com.jclinical.patients.domain.service.PatientService;
 import com.jclinical.patients.infra.adapters.out.PatientEntity;
@@ -20,8 +21,8 @@ import org.springframework.context.annotation.Configuration;
 public class PatientDomainConfig {
 
     @Bean
-    public PatientService patientService(PatientRepositoryPort patientRepository) {
-        return new PatientService(patientRepository);
+    public PatientService patientService(PatientRepositoryPort patientRepository, PatientHistoryPort patientHistoryPort) {
+        return new PatientService(patientRepository, patientHistoryPort);
     }
 
     @Bean
