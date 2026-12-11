@@ -78,6 +78,36 @@ describe("PlanSettingsPanel", () => {
   });
   afterEach(cleanup);
 
+  it.each([
+    { label: "ausente", platformAdmin: undefined },
+    { label: "falso", platformAdmin: false }
+  ])("no consulta la asignación manual si platformAdmin está $label", async ({ platformAdmin }) => {
+    load(planOf("ACTIVE"));
+    render(<PlanSettingsPanel clinicId="c1" platformAdmin={platformAdmin} />);
+    expect(await screen.findByRole("heading", { name: "Plan Pro" })).toBeTruthy();
+    expect(planApi.manualAssignmentAvailable).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Asignar plan (prueba, sin Stripe)" })).toBeNull();
+  });
+
+  it("sondea una vez y muestra el selector cuando el admin de plataforma tiene la asignación habilitada", async () => {
+    load(planOf("ACTIVE"));
+    vi.mocked(planApi.manualAssignmentAvailable).mockResolvedValue(undefined);
+    render(<PlanSettingsPanel clinicId="c1" platformAdmin />);
+    expect(await screen.findByRole("heading", { name: "Asignar plan (prueba, sin Stripe)" })).toBeTruthy();
+    expect(planApi.manualAssignmentAvailable).toHaveBeenCalledTimes(1);
+    expect(planApi.manualAssignmentAvailable).toHaveBeenCalledWith("c1");
+    expect(screen.getByLabelText("Plan a asignar")).toBeTruthy();
+  });
+
+  it("no muestra el selector si el sondeo de asignación manual falla", async () => {
+    load(planOf("ACTIVE"));
+    vi.mocked(planApi.manualAssignmentAvailable).mockRejectedValue(new Error("403"));
+    render(<PlanSettingsPanel clinicId="c1" platformAdmin />);
+    expect(await screen.findByRole("heading", { name: "Plan Pro" })).toBeTruthy();
+    await waitFor(() => expect(planApi.manualAssignmentAvailable).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("heading", { name: "Asignar plan (prueba, sin Stripe)" })).toBeNull();
+  });
+
   it("summarises the live plan with its status and price", async () => {
     load(planOf("ACTIVE"));
     render(<PlanSettingsPanel clinicId="c1" />);
