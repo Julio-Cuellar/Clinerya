@@ -7,6 +7,7 @@ import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.core.security.PlatformAccessDeniedException;
 import com.jclinical.core.security.RecipientVerificationRequiredException;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,6 +28,11 @@ import java.util.Map;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+    private static final String MATERIAL_INTERNAL_CODE_INDEX =
+            "ux_materials_clinic_internal_code_normalized";
+    private static final String MATERIAL_INTERNAL_CODE_DUPLICATE_MESSAGE =
+            "Ya existe un material con el mismo código interno en esta clínica.";
 
     @ExceptionHandler(ClinicAccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleClinicAccessDeniedException(ClinicAccessDeniedException ex) {
@@ -158,6 +164,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        if (MATERIAL_INTERNAL_CODE_INDEX.equals(findConstraintName(ex))) {
+            return errorResponse(HttpStatus.CONFLICT, MATERIAL_INTERNAL_CODE_DUPLICATE_MESSAGE);
+        }
         HttpStatus status = isDataException(findSqlState(ex)) ? HttpStatus.BAD_REQUEST : HttpStatus.CONFLICT;
         String message = status == HttpStatus.BAD_REQUEST
                 ? "Un valor excede la longitud o el formato permitido."
@@ -169,6 +178,15 @@ public class GlobalExceptionHandler {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
             if (cause instanceof SQLException sqlException && sqlException.getSQLState() != null) {
                 return sqlException.getSQLState();
+            }
+        }
+        return null;
+    }
+
+    private static String findConstraintName(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation) {
+                return violation.getConstraintName();
             }
         }
         return null;

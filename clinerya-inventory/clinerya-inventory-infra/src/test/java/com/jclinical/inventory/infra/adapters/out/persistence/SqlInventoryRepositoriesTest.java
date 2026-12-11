@@ -8,10 +8,12 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.repository.Query;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -52,6 +54,30 @@ class SqlInventoryRepositoriesTest {
         assertEquals(List.of(domain), materialRepository.findByClinicId(clinicId, false));
         verify(materials).findByClinicId(clinicId);
         verify(materials).findByClinicIdAndActiveTrue(clinicId);
+    }
+
+    @Test
+    void checksInternalCodeAndForwardsNullExcludedMaterialId() {
+        UUID clinicId = UUID.randomUUID();
+        when(materials.existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId(clinicId, "abc-123", null))
+                .thenReturn(true);
+
+        assertTrue(materialRepository.existsByClinicIdAndInternalCodeExcludingMaterialId(
+                clinicId, "abc-123", null));
+
+        verify(materials).existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId(clinicId, "abc-123", null);
+    }
+
+    @Test
+    void duplicateCodeQueryUsesInventorySchemaAndTypesNullableUuidParameters() throws Exception {
+        String sql = SpringDataMaterialRepository.class
+                .getMethod("existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId", UUID.class,
+                        String.class, UUID.class)
+                .getAnnotation(Query.class).value().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+
+        assertTrue(sql.contains("from inventory.materials"));
+        assertTrue(sql.contains("cast(:excludedmaterialid as uuid) is null"));
+        assertTrue(sql.contains("id <> cast(:excludedmaterialid as uuid)"));
     }
 
     @Test

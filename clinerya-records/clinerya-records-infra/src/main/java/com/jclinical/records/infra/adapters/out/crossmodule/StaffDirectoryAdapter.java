@@ -34,4 +34,12 @@ public class StaffDirectoryAdapter implements StaffDirectoryPort {
                 .map(StaffSummary::fullName)
                 .filter(name -> name != null && !name.isBlank());
     }
+
+    @Override
+    public boolean isActiveStaff(UUID staffId, UUID clinicId) {
+        if (staffId == null || clinicId == null) {
+            return false;
+        }
+        return clinicStaffUseCase.getActiveStaffById(staffId, clinicId).isPresent();
+    }
 }

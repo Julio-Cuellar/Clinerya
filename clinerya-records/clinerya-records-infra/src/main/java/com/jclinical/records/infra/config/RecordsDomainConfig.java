@@ -35,6 +35,7 @@ import com.jclinical.records.domain.ports.out.ClinicLookupPort;
 import com.jclinical.records.domain.ports.out.RecordAccessLogRepositoryPort;
 import com.jclinical.records.domain.ports.out.RecordAccessLogOutboxPort;
 import com.jclinical.records.domain.ports.out.SharedStudyLookupPort;
+import com.jclinical.records.domain.ports.out.StaffDirectoryPort;
 import com.jclinical.records.domain.ports.out.ShareVerificationNotifierPort;
 import com.jclinical.records.domain.ports.out.PrivacyConsentRepositoryPort;
 import com.jclinical.records.domain.service.ClinicalNoteService;
@@ -174,9 +175,11 @@ public class RecordsDomainConfig {
             DocumentSignatureRepositoryPort signatureRepository,
             ClinicalNoteAddendumRepositoryPort addendumRepository,
             ClinicalNoteDiagnosisRepositoryPort diagnosisRepository,
-            Icd10CatalogRepositoryPort icd10CatalogRepository) {
+            Icd10CatalogRepositoryPort icd10CatalogRepository,
+            StaffDirectoryPort staffDirectory) {
         return new ClinicalNoteService(noteRepository, patientValidator, accessAuthorizationPort,
-                signatureRepository, addendumRepository, diagnosisRepository, icd10CatalogRepository);
+                signatureRepository, addendumRepository, diagnosisRepository, icd10CatalogRepository,
+                staffDirectory);
     }
 
     @Bean

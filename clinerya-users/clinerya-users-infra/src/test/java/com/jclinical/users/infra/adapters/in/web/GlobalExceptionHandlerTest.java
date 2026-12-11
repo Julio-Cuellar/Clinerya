@@ -1,6 +1,7 @@
 package com.jclinical.users.infra.adapters.in.web;
 
 import org.junit.jupiter.api.Test;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -109,6 +110,24 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void codigoInternoDeMaterialDuplicadoDevuelve409ConMensajeClaro() throws Exception {
+        mvc.perform(post("/errores/integridad/codigo-material"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value(
+                        "Ya existe un material con el mismo código interno en esta clínica."));
+    }
+
+    @Test
+    void pacienteConHistorialDevuelve400ConMensajeClaro() throws Exception {
+        mvc.perform(post("/errores/paciente-con-historial"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(
+                        "No se puede eliminar un paciente con citas, notas clínicas o cobros registrados."));
+    }
+
+    @Test
     void subidaQueExcedeElLimiteDevuelve413ConElFormatoDeErrorDeLaApi() throws Exception {
         mvc.perform(post("/errores/subida-grande"))
                 .andExpect(status().isPayloadTooLarge())
@@ -173,6 +192,19 @@ class GlobalExceptionHandlerTest {
         @PostMapping("/integridad/foranea")
         void foranea() {
             throw violation("23503");
+        }
+
+        @PostMapping("/integridad/codigo-material")
+        void codigoMaterialDuplicado() {
+            SQLException sqlException = new SQLException("private details", "23505");
+            throw new DataIntegrityViolationException("private details", new ConstraintViolationException(
+                    "private details", sqlException, "ux_materials_clinic_internal_code_normalized"));
+        }
+
+        @PostMapping("/paciente-con-historial")
+        void pacienteConHistorial() {
+            throw new IllegalStateException(
+                    "No se puede eliminar un paciente con citas, notas clínicas o cobros registrados.");
         }
 
         @PostMapping("/subida-grande")

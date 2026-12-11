@@ -30,13 +30,15 @@ public class MaterialService implements ManageMaterialUseCase {
         validate(command.name(), command.unitOfMeasure(), command.quantityPerPresentation(), command.unitCost());
         validateMinimumStock(command.minimumStock());
         validateSalePrice(command.saleEnabled(), command.salePrice());
+        String internalCode = normalizeOptional(command.internalCode());
+        ensureInternalCodeAvailable(clinicId, internalCode, null);
 
         Material material = Material.builder()
                 .id(UUID.randomUUID())
                 .clinicId(clinicId)
                 .name(command.name().trim())
                 .category(normalizeOptional(command.category()))
-                .internalCode(normalizeOptional(command.internalCode()))
+                .internalCode(internalCode)
                 .brand(normalizeOptional(command.brand()))
                 .description(normalizeOptional(command.description()))
                 .unitOfMeasure(command.unitOfMeasure().trim())
@@ -66,10 +68,12 @@ public class MaterialService implements ManageMaterialUseCase {
 
         Material material = materialRepository.findByIdAndClinicId(materialId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("El material no existe en esta clínica."));
+        String internalCode = normalizeOptional(command.internalCode());
+        ensureInternalCodeAvailable(clinicId, internalCode, materialId);
 
         material.setName(command.name().trim());
         material.setCategory(normalizeOptional(command.category()));
-        material.setInternalCode(normalizeOptional(command.internalCode()));
+        material.setInternalCode(internalCode);
         material.setBrand(normalizeOptional(command.brand()));
         material.setDescription(normalizeOptional(command.description()));
         material.setUnitOfMeasure(command.unitOfMeasure().trim());
@@ -147,5 +151,16 @@ public class MaterialService implements ManageMaterialUseCase {
 
     private String normalizeOptional(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private void ensureInternalCodeAvailable(UUID clinicId, String internalCode, UUID excludedMaterialId) {
+        if (internalCode == null) {
+            return;
+        }
+        if (materialRepository.existsByClinicIdAndInternalCodeExcludingMaterialId(
+                clinicId, internalCode.trim(), excludedMaterialId)) {
+            throw new IllegalArgumentException(
+                    "Ya existe un material con el mismo código interno en esta clínica.");
+        }
     }
 }

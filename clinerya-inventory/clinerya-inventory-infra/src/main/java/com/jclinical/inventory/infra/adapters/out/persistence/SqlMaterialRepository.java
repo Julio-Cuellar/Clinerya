@@ -40,4 +40,11 @@ public class SqlMaterialRepository implements MaterialRepositoryPort {
                 : springRepository.findByClinicIdAndActiveTrue(clinicId);
         return entities.stream().map(mapper::toDomain).toList();
     }
+
+    @Override
+    public boolean existsByClinicIdAndInternalCodeExcludingMaterialId(
+            UUID clinicId, String internalCode, UUID excludedMaterialId) {
+        return springRepository.existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId(
+                clinicId, internalCode, excludedMaterialId);
+    }
 }

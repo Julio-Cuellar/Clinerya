@@ -14,4 +14,7 @@ public interface StaffDirectoryPort {
 
     /** Nombre del miembro del staff activo asociado a un id de usuario. */
     Optional<String> userName(UUID userId, UUID clinicId);
+
+    /** Indica si el id de staff pertenece al personal activo de la clínica. */
+    boolean isActiveStaff(UUID staffId, UUID clinicId);
 }

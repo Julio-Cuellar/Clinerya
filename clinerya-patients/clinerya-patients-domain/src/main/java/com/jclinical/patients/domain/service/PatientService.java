@@ -12,10 +12,12 @@ import com.jclinical.patients.domain.ports.in.RecordContactConsentUseCase;
 import com.jclinical.patients.domain.ports.in.RegisterPatientUseCase;
 import com.jclinical.patients.domain.ports.in.UpdatePatientUseCase;
 import com.jclinical.patients.domain.ports.out.PatientRepositoryPort;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -32,9 +34,11 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
     private static final int MAX_PHONE_LENGTH = 20;
 
     private final PatientRepositoryPort patientRepository;
+    private final PatientHistoryPort patientHistoryPort;
 
-    public PatientService(PatientRepositoryPort patientRepository) {
+    public PatientService(PatientRepositoryPort patientRepository, PatientHistoryPort patientHistoryPort) {
         this.patientRepository = patientRepository;
+        this.patientHistoryPort = patientHistoryPort;
     }
 
     @Override
@@ -128,8 +132,25 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
 
     @Override
     public boolean deletePatient(UUID id) {
+        Patient patient = patientRepository.findById(id).orElse(null);
+        if (patient == null) {
+            return false;
+        }
+        return deletePatient(id, patient.getClinicId());
+    }
+
+    @Override
+    public boolean deletePatient(UUID id, UUID clinicId) {
         if (!patientRepository.existsById(id)) {
             return false;
+        }
+        Patient patient = patientRepository.findById(id).orElse(null);
+        if (patient == null || !Objects.equals(clinicId, patient.getClinicId())) {
+            return false;
+        }
+        if (patientHistoryPort.hasHistory(id, clinicId)) {
+            throw new IllegalStateException(
+                    "No se puede eliminar un paciente con citas, notas clínicas o cobros registrados.");
         }
         patientRepository.deleteById(id);
         return true;
