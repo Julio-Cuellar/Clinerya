@@ -871,6 +871,11 @@ function AppointmentDetailModal({
 
       await confirmBeforeCompleting("COMPLETED");
       const updated = await agendaApi.transitionStatus(clinicId, appointment.id, "COMPLETED");
+      // CLINYA-97: la cita ya está completada; se cierra el cuadro de materiales y se limpia su estado
+      // para que no quede un segundo "Confirmar y completar" que fallaría por estado terminal.
+      setCompleting(false);
+      setUsageLines([]);
+      setMaterialsCatalog([]);
       onChanged(updated);
     } catch (caught) {
       setError(getFriendlyError(caught));
