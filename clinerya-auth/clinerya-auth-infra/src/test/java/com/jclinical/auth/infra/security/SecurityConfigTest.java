@@ -15,6 +15,7 @@ import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
@@ -86,6 +87,11 @@ class SecurityConfigTest {
             throw new AccessDeniedException("Sin permiso");
         }
 
+        @GetMapping("/api/v1/probe/{id}/detail")
+        String probeDetail(@PathVariable String id) {
+            return id;
+        }
+
         @PostMapping("/api/v1/auth/refresh")
         String refresh() {
             return "renovado";
@@ -133,5 +139,23 @@ class SecurityConfigTest {
     void anAuthenticatedUserWithoutPermissionIsStillForbidden() throws Exception {
         mvc.perform(get("/api/v1/probe/forbidden").header("Authorization", "Bearer " + VALID))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void anAuthenticatedRequestForAnUnknownRouteIsNotUnauthorized() throws Exception {
+        mvc.perform(get("/api/v1/probe/not-found")
+                        .header("Authorization", "Bearer " + VALID))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void anAuthenticatedRequestWithAnEmptyPathIdIsNotUnauthorized() throws Exception {
+        mvc.perform(get("/api/v1/probe/detail").with(request -> {
+                    request.setRequestURI("/api/v1/probe//detail");
+                    request.setServletPath("/api/v1/probe//detail");
+                    return request;
+                })
+                        .header("Authorization", "Bearer " + VALID))
+                .andExpect(status().isBadRequest());
     }
 }
