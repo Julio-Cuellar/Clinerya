@@ -17,6 +17,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,7 +43,7 @@ class PatientServiceTest {
 
     @Test
     void registersPatientAndNormalizesCurp() {
-        when(repository.existsByCurpAndClinicId("gode561231hdfrrn09", clinicId)).thenReturn(false);
+        when(repository.existsByCurpAndClinicId("GODE561231HDFRRN09", clinicId)).thenReturn(false);
         when(repository.save(any(Patient.class))).thenAnswer(invocation -> invocation.getArgument(0));
         Patient created = service.registerPatient(command("  gode561231hdfrrn09  "));
         assertEquals(clinicId, created.getClinicId());
@@ -51,13 +52,29 @@ class PatientServiceTest {
         assertNotNull(created.getId());
         assertNotNull(created.getCreatedAt());
         assertNotNull(created.getUpdatedAt());
-        verify(repository).existsByCurpAndClinicId("gode561231hdfrrn09", clinicId);
+        verify(repository).existsByCurpAndClinicId("GODE561231HDFRRN09", clinicId);
+    }
+
+    @Test
+    void lowercaseDuplicateCurpIsRejectedWithTheDuplicateMessage() {
+        when(repository.existsByCurpAndClinicId("GODE561231HDFRRN09", clinicId)).thenReturn(true);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.registerPatient(command("  gode561231hdfrrn09  ")));
+
+        assertEquals("Ya existe un paciente registrado con el mismo CURP en esta clínica", error.getMessage());
+        verify(repository).existsByCurpAndClinicId("GODE561231HDFRRN09", clinicId);
+        verify(repository, never()).save(any(Patient.class));
     }
 
     @Test
     void skipsCurpLookupWhenAbsentAndRejectsDuplicates() {
         when(repository.save(any(Patient.class))).thenAnswer(invocation -> invocation.getArgument(0));
         assertEquals("", service.registerPatient(command("  ")).getCurp());
+        verify(repository, never()).existsByCurpAndClinicId(any(), any());
+        clearInvocations(repository);
+
+        assertNull(service.registerPatient(command(null)).getCurp());
         verify(repository, never()).existsByCurpAndClinicId(any(), any());
         clearInvocations(repository);
 
@@ -91,6 +108,31 @@ class PatientServiceTest {
     }
 
     @Test
+    void updateNormalizesLowercaseCurpBeforeCheckingAndSaving() {
+        when(repository.findById(patientId)).thenReturn(Optional.of(existing));
+        when(repository.existsByCurpAndClinicId("PEPJ800101MDFRRL01", clinicId)).thenReturn(false);
+        when(repository.save(any(Patient.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Patient updated = service.updatePatient(updateCommand("  pepj800101mdfrrl01 ")).orElseThrow();
+
+        assertEquals("PEPJ800101MDFRRL01", updated.getCurp());
+        verify(repository).existsByCurpAndClinicId("PEPJ800101MDFRRL01", clinicId);
+        verify(repository).save(org.mockito.ArgumentMatchers.argThat(
+                patient -> "PEPJ800101MDFRRL01".equals(patient.getCurp())));
+    }
+
+    @Test
+    void updateContinuesToAllowNullAndBlankCurp() {
+        when(repository.findById(patientId)).thenReturn(Optional.of(existing));
+        when(repository.save(any(Patient.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertNull(service.updatePatient(updateCommand(null)).orElseThrow().getCurp());
+        assertEquals("", service.updatePatient(updateCommand("  ")).orElseThrow().getCurp());
+
+        verify(repository, never()).existsByCurpAndClinicId(any(), any());
+    }
+
+    @Test
     void updateSkipsUnchangedCurpAndRejectsConflicts() {
         when(repository.findById(patientId)).thenReturn(Optional.of(existing));
         when(repository.save(any(Patient.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -98,7 +140,10 @@ class PatientServiceTest {
         verify(repository, never()).existsByCurpAndClinicId(any(), any());
 
         when(repository.existsByCurpAndClinicId("PEPJ800101MDFRRL01", clinicId)).thenReturn(true);
-        assertThrows(IllegalArgumentException.class, () -> service.updatePatient(updateCommand("PEPJ800101MDFRRL01")));
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.updatePatient(updateCommand("  pepj800101mdfrrl01 ")));
+        assertEquals("Ya existe un paciente registrado con el mismo CURP en esta clínica", error.getMessage());
+        verify(repository).existsByCurpAndClinicId("PEPJ800101MDFRRL01", clinicId);
     }
 
     @Test
