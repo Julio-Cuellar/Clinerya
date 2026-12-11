@@ -195,5 +195,16 @@ class MaterialServiceAuthorizationTest {
                     .filter(item -> includeInactive || item.isActive())
                     .toList();
         }
+
+        @Override
+        public boolean existsByClinicIdAndInternalCodeExcludingMaterialId(
+                UUID clinicId, String internalCode, UUID excludedMaterialId) {
+            return items.stream()
+                    .filter(item -> item.getClinicId().equals(clinicId))
+                    .filter(item -> excludedMaterialId == null || !excludedMaterialId.equals(item.getId()))
+                    .map(Material::getInternalCode)
+                    .filter(code -> code != null && !code.isBlank())
+                    .anyMatch(code -> code.trim().equalsIgnoreCase(internalCode.trim()));
+        }
     }
 }

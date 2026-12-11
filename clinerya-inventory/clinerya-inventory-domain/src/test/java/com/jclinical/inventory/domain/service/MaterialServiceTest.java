@@ -50,10 +50,23 @@ class MaterialServiceTest {
     }
 
     @Test
+    void checksTheTrimmedInternalCodeWithoutChangingItsCase() {
+        when(repository.existsByClinicIdAndInternalCodeExcludingMaterialId(clinicId, "abc-123", null))
+                .thenReturn(true);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.createMaterial(userId, clinicId, createCommand("  abc-123  ")));
+
+        assertEquals("Ya existe un material con el mismo código interno en esta clínica.", exception.getMessage());
+        verify(repository).existsByClinicIdAndInternalCodeExcludingMaterialId(clinicId, "abc-123", null);
+        verify(repository, never()).save(any(Material.class));
+    }
+
+    @Test
     void rejectsUpdateWhenAnotherMaterialInTheClinicHasTheInternalCode() {
         Material current = existingMaterial("OLD-CODE");
         when(repository.findByIdAndClinicId(materialId, clinicId)).thenReturn(Optional.of(current));
-        when(repository.existsByClinicIdAndInternalCodeExcludingMaterialId(clinicId, "NEW-CODE", materialId))
+        when(repository.existsByClinicIdAndInternalCodeExcludingMaterialId(clinicId, "new-code", materialId))
                 .thenReturn(true);
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
@@ -82,6 +95,17 @@ class MaterialServiceTest {
 
         assertNotNull(created);
         verify(repository, never()).existsByClinicIdAndInternalCodeExcludingMaterialId(any(), any(), any());
+    }
+
+    @Test
+    void reportsPresentationQuantityValidationInCorrectSpanish() {
+        CreateMaterialCommand invalidCommand = new CreateMaterialCommand("Material", null, null, null, null,
+                "pieza", null, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.ZERO, false, null, false);
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> service.createMaterial(userId, clinicId, invalidCommand));
+
+        assertEquals("El contenido por presentación debe ser mayor a cero.", exception.getMessage());
     }
 
     private CreateMaterialCommand createCommand(String internalCode) {

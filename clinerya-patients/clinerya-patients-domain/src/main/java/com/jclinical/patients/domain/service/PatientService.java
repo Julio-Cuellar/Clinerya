@@ -36,10 +36,6 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
     private final PatientRepositoryPort patientRepository;
     private final PatientHistoryPort patientHistoryPort;
 
-    public PatientService(PatientRepositoryPort patientRepository) {
-        this(patientRepository, (patientId, clinicId) -> false);
-    }
-
     public PatientService(PatientRepositoryPort patientRepository, PatientHistoryPort patientHistoryPort) {
         this.patientRepository = patientRepository;
         this.patientHistoryPort = patientHistoryPort;
@@ -135,15 +131,11 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
 
     @Override
     public boolean deletePatient(UUID id) {
-        if (!patientRepository.existsById(id)) {
+        Patient patient = patientRepository.findById(id).orElse(null);
+        if (patient == null) {
             return false;
         }
-        Patient patient = patientRepository.findById(id).orElse(null);
-        if (patient != null) {
-            return deletePatient(id, patient.getClinicId());
-        }
-        patientRepository.deleteById(id);
-        return true;
+        return deletePatient(id, patient.getClinicId());
     }
 
     @Override
@@ -152,7 +144,7 @@ public class PatientService implements RegisterPatientUseCase, GetPatientUseCase
             return false;
         }
         Patient patient = patientRepository.findById(id).orElse(null);
-        if (patient != null && !Objects.equals(clinicId, patient.getClinicId())) {
+        if (patient == null || !Objects.equals(clinicId, patient.getClinicId())) {
             return false;
         }
         if (patientHistoryPort.hasHistory(id, clinicId)) {

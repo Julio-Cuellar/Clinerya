@@ -1,43 +1,38 @@
 package com.jclinical.app.patients;
 
-import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
-import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase;
+import com.jclinical.agenda.domain.ports.out.AppointmentRepositoryPort;
+import com.jclinical.cash.domain.ports.out.TicketRepositoryPort;
 import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
-import com.jclinical.records.domain.ports.in.ManageClinicalNoteUseCase;
-import com.jclinical.users.infra.security.CurrentUserResolver;
+import com.jclinical.records.domain.ports.out.ClinicalNoteRepositoryPort;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/** Consults each module through its permission-aware public use case. */
+/** Checks patient history through clinic-scoped persistence ports, independent of the current user's read permissions. */
 @Component
 public class PatientHistoryAdapter implements PatientHistoryPort {
 
-    private final ManageAppointmentsUseCase appointments;
-    private final ManageClinicalNoteUseCase clinicalNotes;
-    private final ManageTicketsUseCase tickets;
-    private final CurrentUserResolver currentUserResolver;
+    private final AppointmentRepositoryPort appointments;
+    private final ClinicalNoteRepositoryPort clinicalNotes;
+    private final TicketRepositoryPort tickets;
 
-    public PatientHistoryAdapter(@Lazy ManageAppointmentsUseCase appointments,
-                                 @Lazy ManageClinicalNoteUseCase clinicalNotes,
-                                 @Lazy ManageTicketsUseCase tickets,
-                                 CurrentUserResolver currentUserResolver) {
+    public PatientHistoryAdapter(@Lazy AppointmentRepositoryPort appointments,
+                                 @Lazy ClinicalNoteRepositoryPort clinicalNotes,
+                                 @Lazy TicketRepositoryPort tickets) {
         this.appointments = appointments;
         this.clinicalNotes = clinicalNotes;
         this.tickets = tickets;
-        this.currentUserResolver = currentUserResolver;
     }
 
     @Override
     public boolean hasHistory(UUID patientId, UUID clinicId) {
-        UUID actingUserId = currentUserResolver.getCurrentUserId();
-        if (!appointments.listByPatient(actingUserId, patientId, clinicId).isEmpty()) {
+        if (!appointments.findByPatientIdAndClinicId(patientId, clinicId).isEmpty()) {
             return true;
         }
-        if (!clinicalNotes.getClinicalNotesByPatient(patientId, clinicId, actingUserId).isEmpty()) {
+        if (!clinicalNotes.findByPatientIdAndClinicIdOrderByCreatedAtDesc(patientId, clinicId).isEmpty()) {
             return true;
         }
-        return !tickets.listByPatient(actingUserId, patientId, clinicId).isEmpty();
+        return !tickets.findByPatientIdAndClinicId(patientId, clinicId).isEmpty();
     }
 }

@@ -107,14 +107,18 @@ class PatientServiceTest {
     @Test
     void deletesOnlyPatientsThatExist() {
         when(repository.existsById(patientId)).thenReturn(true, false);
+        when(repository.findById(patientId)).thenReturn(Optional.of(existing));
+        when(historyPort.hasHistory(patientId, clinicId)).thenReturn(false);
         assertTrue(service.deletePatient(patientId));
         assertFalse(service.deletePatient(patientId));
+        verify(historyPort).hasHistory(patientId, clinicId);
         verify(repository).deleteById(patientId);
     }
 
     @Test
     void blocksDeletionWhenPatientHasHistory() {
         when(repository.existsById(patientId)).thenReturn(true);
+        when(repository.findById(patientId)).thenReturn(Optional.of(existing));
         when(historyPort.hasHistory(patientId, clinicId)).thenReturn(true);
 
         IllegalStateException exception = assertThrows(IllegalStateException.class,
@@ -129,6 +133,7 @@ class PatientServiceTest {
     @Test
     void deletesPatientWhenItHasNoHistory() {
         when(repository.existsById(patientId)).thenReturn(true);
+        when(repository.findById(patientId)).thenReturn(Optional.of(existing));
         when(historyPort.hasHistory(patientId, clinicId)).thenReturn(false);
 
         assertTrue(service.deletePatient(patientId, clinicId));

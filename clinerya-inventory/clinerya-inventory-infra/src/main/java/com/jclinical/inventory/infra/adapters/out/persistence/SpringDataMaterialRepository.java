@@ -27,10 +27,11 @@ public interface SpringDataMaterialRepository extends JpaRepository<MaterialEnti
     @Query(value = """
             select exists (
                 select 1
-                from core.materials
+                from inventory.materials
                 where clinic_id = :clinicId
                   and lower(btrim(internal_code)) = lower(btrim(:internalCode))
-                  and (:excludedMaterialId is null or id <> :excludedMaterialId)
+                  and (cast(:excludedMaterialId as uuid) is null
+                       or id <> cast(:excludedMaterialId as uuid))
             )
             """, nativeQuery = true)
     boolean existsByClinicIdAndNormalizedInternalCodeExcludingMaterialId(

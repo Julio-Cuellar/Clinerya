@@ -13,7 +13,7 @@ BEGIN
                    PARTITION BY clinic_id, lower(btrim(internal_code))
                    ORDER BY created_at, id
                ) AS duplicate_position
-        FROM core.materials
+        FROM inventory.materials
         WHERE internal_code IS NOT NULL
           AND btrim(internal_code) <> ''
         ORDER BY clinic_id, lower(btrim(internal_code)), created_at, id
@@ -21,7 +21,7 @@ BEGIN
         IF duplicate_row.duplicate_position > 1 THEN
             suffix_number := duplicate_row.duplicate_position;
             LOOP
-                suffix := '-' || suffix_number::TEXT;
+                suffix := '-dup-' || suffix_number::TEXT;
                 candidate_code := left(
                     duplicate_row.original_code,
                     greatest(0, 255 - char_length(suffix))
@@ -29,7 +29,7 @@ BEGIN
 
                 EXIT WHEN NOT EXISTS (
                     SELECT 1
-                    FROM core.materials existing
+                    FROM inventory.materials existing
                     WHERE existing.clinic_id = duplicate_row.clinic_id
                       AND existing.id <> duplicate_row.id
                       AND lower(btrim(existing.internal_code)) = lower(candidate_code)
@@ -38,7 +38,7 @@ BEGIN
                 suffix_number := suffix_number + 1;
             END LOOP;
 
-            UPDATE core.materials
+            UPDATE inventory.materials
             SET internal_code = candidate_code
             WHERE id = duplicate_row.id;
         END IF;
@@ -46,6 +46,6 @@ BEGIN
 END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_materials_clinic_internal_code_normalized
-    ON core.materials (clinic_id, lower(btrim(internal_code)))
+    ON inventory.materials (clinic_id, lower(btrim(internal_code)))
     WHERE internal_code IS NOT NULL
       AND btrim(internal_code) <> '';

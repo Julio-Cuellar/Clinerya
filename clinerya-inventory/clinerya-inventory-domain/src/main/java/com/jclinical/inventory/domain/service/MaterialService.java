@@ -10,7 +10,6 @@ import com.jclinical.inventory.domain.ports.out.MaterialRepositoryPort;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -131,7 +130,7 @@ public class MaterialService implements ManageMaterialUseCase {
             throw new IllegalArgumentException("La unidad de medida es obligatoria.");
         }
         if (quantityPerPresentation != null && quantityPerPresentation.signum() <= 0) {
-            throw new IllegalArgumentException("El contenido por presentaciÃ³n debe ser mayor a cero.");
+            throw new IllegalArgumentException("El contenido por presentación debe ser mayor a cero.");
         }
         if (unitCost == null || unitCost.signum() < 0) {
             throw new IllegalArgumentException("El costo unitario debe ser mayor o igual a cero.");
@@ -158,9 +157,8 @@ public class MaterialService implements ManageMaterialUseCase {
         if (internalCode == null) {
             return;
         }
-        String normalizedCode = internalCode.toUpperCase(Locale.ROOT);
         if (materialRepository.existsByClinicIdAndInternalCodeExcludingMaterialId(
-                clinicId, normalizedCode, excludedMaterialId)) {
+                clinicId, internalCode.trim(), excludedMaterialId)) {
             throw new IllegalArgumentException(
                     "Ya existe un material con el mismo código interno en esta clínica.");
         }
