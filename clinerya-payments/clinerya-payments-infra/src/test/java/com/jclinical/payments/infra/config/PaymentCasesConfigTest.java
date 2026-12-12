@@ -12,6 +12,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 
@@ -35,9 +36,31 @@ class PaymentCasesConfigTest {
 
     @Test
     void withoutANotificationAdapterCasesAreStillOpenedSilently() {
-        CaseNotificationPort port = new PaymentCasesConfig().noopCaseNotificationPort();
+        CaseNotificationPort port = new PaymentCasesConfig().caseNotificationPort(emptyProvider());
 
+        assertSame(CaseNotificationPort.NONE, port);
         port.caseOpened(UUID.randomUUID(), UUID.randomUUID(), com.jclinical.payments.domain.review.ReviewCaseType.DUPLICATE);
+    }
+
+    @Test
+    void withTheNotificationsModuleACaseOpensAnInAppNotification() {
+        var published = new java.util.ArrayList<com.jclinical.core.notifications.NotificationPublisherPort.NotificationCommand>();
+        var publisher = (com.jclinical.core.notifications.NotificationPublisherPort) published::add;
+        var provider = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        provider.registerSingleton("publisher", publisher);
+
+        CaseNotificationPort port = new PaymentCasesConfig()
+                .caseNotificationPort(provider.getBeanProvider(
+                        com.jclinical.core.notifications.NotificationPublisherPort.class));
+        port.caseOpened(UUID.randomUUID(), UUID.randomUUID(), com.jclinical.payments.domain.review.ReviewCaseType.DUPLICATE);
+
+        assertEquals(1, published.size());
+    }
+
+    private static org.springframework.beans.factory.ObjectProvider<
+            com.jclinical.core.notifications.NotificationPublisherPort> emptyProvider() {
+        return new org.springframework.beans.factory.support.DefaultListableBeanFactory()
+                .getBeanProvider(com.jclinical.core.notifications.NotificationPublisherPort.class);
     }
 
     @Test
@@ -48,7 +71,7 @@ class PaymentCasesConfigTest {
                 mock(com.jclinical.payments.domain.review.ReviewCasePort.class),
                 mock(com.jclinical.payments.domain.intent.PaymentIntentPort.class),
                 mock(com.jclinical.payments.domain.ledger.PaymentLedgerPort.class),
-                mock(PaymentOutboxPort.class), config.noopCaseNotificationPort(),
+                mock(PaymentOutboxPort.class), CaseNotificationPort.NONE,
                 com.jclinical.payments.domain.tx.Atomic.NONE);
 
         assertNotNull(service);

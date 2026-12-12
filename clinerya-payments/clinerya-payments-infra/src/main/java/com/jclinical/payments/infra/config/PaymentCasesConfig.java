@@ -21,6 +21,9 @@ import com.jclinical.payments.infra.adapters.out.persistence.JdbcPaymentIntents;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcPaymentLedger;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcPaymentRefunds;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcReviewCases;
+import com.jclinical.core.notifications.NotificationPublisherPort;
+import com.jclinical.payments.infra.adapters.out.notification.InAppCaseNotificationAdapter;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -81,11 +84,15 @@ public class PaymentCasesConfig {
         return holdId -> new HoldView(holdId, HoldStatus.UNKNOWN, null);
     }
 
-    /** Mientras B12 no aporte las notificaciones in-app, los casos se abren sin aviso. */
+    /**
+     * Aviso in-app a la clínica al abrirse un caso (H2). Si el ensamblado no incluye el módulo de
+     * notificaciones (pruebas, perfiles mínimos) los casos se abren sin aviso.
+     */
     @Bean
     @ConditionalOnMissingBean(CaseNotificationPort.class)
-    public CaseNotificationPort noopCaseNotificationPort() {
-        return CaseNotificationPort.NONE;
+    public CaseNotificationPort caseNotificationPort(ObjectProvider<NotificationPublisherPort> publisher) {
+        NotificationPublisherPort available = publisher.getIfAvailable();
+        return available == null ? CaseNotificationPort.NONE : new InAppCaseNotificationAdapter(available);
     }
 
     @Bean
