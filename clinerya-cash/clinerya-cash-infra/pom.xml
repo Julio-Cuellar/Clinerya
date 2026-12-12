@@ -24,6 +24,12 @@
             <artifactId>clinerya-cash-domain</artifactId>
         </dependency>
 
+        <!-- Colas de eventos de dominio (EventQueues): consumo de payment.codi.confirmed -->
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-messaging</artifactId>
+        </dependency>
+
         <!-- Resolución del usuario autenticado para el control de acceso en los controladores -->
         <dependency>
             <groupId>com.jclinical</groupId>

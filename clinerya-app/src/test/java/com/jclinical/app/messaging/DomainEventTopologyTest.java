@@ -48,7 +48,7 @@ class DomainEventTopologyTest {
             context.registerBean(ConnectionFactory.class, () -> mock(ConnectionFactory.class));
             context.register(RabbitTopologyConfig.class, DomainEventsTopologyConfig.class, AccountingRabbitConfig.class,
                     AutomationRabbitConfig.class, IntegrationsRabbitConfig.class, InventoryRabbitConfig.class,
-                    NotificationsRabbitConfig.class, PaymentsRabbitConfig.class);
+                    com.jclinical.cash.infra.config.CashRabbitConfig.class, NotificationsRabbitConfig.class, PaymentsRabbitConfig.class);
             context.refresh();
             List<Queue> queues = new ArrayList<>(context.getBeansOfType(Queue.class).values());
             List<Binding> bindings = new ArrayList<>(context.getBeansOfType(Binding.class).values());

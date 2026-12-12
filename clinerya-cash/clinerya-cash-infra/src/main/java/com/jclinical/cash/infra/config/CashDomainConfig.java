@@ -86,6 +86,16 @@ public class CashDomainConfig {
         return new TransactionalPeyTicketUseCase(service);
     }
 
+    /** H4: registra el anticipo cuando Payments confirma el cobro; requiere la cuenta de Pey de la clínica. */
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean({RegisterPeyTicketUseCase.class,
+            com.jclinical.cash.domain.ports.out.PeyCashAccountPort.class})
+    public com.jclinical.cash.domain.ports.in.HandleConfirmedPeyPaymentUseCase handleConfirmedPeyPaymentUseCase(
+            RegisterPeyTicketUseCase registerPeyTicket,
+            com.jclinical.cash.domain.ports.out.PeyCashAccountPort accounts) {
+        return new com.jclinical.cash.domain.service.ConfirmedPeyPaymentService(registerPeyTicket, accounts);
+    }
+
     @Bean
     public PendingAppointmentChargeService pendingAppointmentChargeService(
             CashAppointmentPort appointmentPort,
