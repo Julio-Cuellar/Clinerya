@@ -66,6 +66,7 @@ import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentRe
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundMessageQueue;
 import com.jclinical.automation.infra.adapters.out.persistence.ProposedOptionsCodec;
 import com.jclinical.core.events.DomainEventPublisherPort;
+import com.jclinical.core.payments.PaymentQrPort;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.core.security.crypto.FieldCipher;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort;
@@ -244,9 +245,9 @@ public class AutomationConfig {
     public PaymentEventService automationPaymentEventService(
             AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
             DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentEventAlertsPort automationPaymentEventAlerts,
-            PaymentWindowPolicy automationPaymentWindowPolicy) {
+            PaymentQrPort paymentQrPort, PaymentWindowPolicy automationPaymentWindowPolicy) {
         return new PaymentEventService(requests, automationConsumedEvents, booking, events, outbound,
-                automationPaymentEventAlerts, automationPaymentWindowPolicy, Clock.systemDefaultZone());
+                automationPaymentEventAlerts, paymentQrPort, automationPaymentWindowPolicy, Clock.systemDefaultZone());
     }
 
     /** El barrido de vencimientos corre cada solicitud en su propia transaccion (E10, §6.1 regla 1). */

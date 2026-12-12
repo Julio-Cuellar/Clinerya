@@ -21,4 +21,10 @@ public class LoggingPaymentEventAlerts implements PaymentEventAlertsPort {
         ALERT_LOG.error("ALERT name=LATE_ISSUED_ON_TERMINAL_REQUEST clinicId={} requestId={} intentId={} attempt={}",
                 clinicId, requestId, intentId, attemptNumber);
     }
+
+    @Override
+    public void qrNotDelivered(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber, QrFailure reason) {
+        ALERT_LOG.error("ALERT name=PAYMENT_QR_NOT_DELIVERED clinicId={} requestId={} intentId={} attempt={} reason={}",
+                clinicId, requestId, intentId, attemptNumber, reason);
+    }
 }

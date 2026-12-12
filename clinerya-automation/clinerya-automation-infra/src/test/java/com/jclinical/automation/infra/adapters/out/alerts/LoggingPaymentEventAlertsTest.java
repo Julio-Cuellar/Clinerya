@@ -47,4 +47,23 @@ class LoggingPaymentEventAlertsTest {
         assertTrue(message.contains("requestId=" + request) && message.contains("intentId=" + intent)
                 && message.contains("clinicId=" + clinic) && message.contains("attempt=2"), message);
     }
+
+    @Test
+    void theQrNotDeliveredAlertCarriesIdsAndTheReasonButNeverPatientDataOrTheQr() {
+        UUID clinic = UUID.randomUUID();
+        UUID request = UUID.randomUUID();
+        UUID intent = UUID.randomUUID();
+
+        new LoggingPaymentEventAlerts().qrNotDelivered(clinic, request, intent, 3,
+                com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort.QrFailure.NOT_FOUND);
+
+        assertEquals(1, appender.list.size());
+        ILoggingEvent line = appender.list.get(0);
+        assertEquals(Level.ERROR, line.getLevel());
+        String message = line.getFormattedMessage();
+        assertTrue(message.startsWith("ALERT name=PAYMENT_QR_NOT_DELIVERED"), message);
+        assertTrue(message.contains("requestId=" + request) && message.contains("intentId=" + intent)
+                && message.contains("clinicId=" + clinic) && message.contains("attempt=3")
+                && message.contains("reason=NOT_FOUND"), message);
+    }
 }
