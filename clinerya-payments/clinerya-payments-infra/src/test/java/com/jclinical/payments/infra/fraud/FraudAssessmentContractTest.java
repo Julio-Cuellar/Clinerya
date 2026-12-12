@@ -26,6 +26,9 @@ class FraudAssessmentContractTest {
     @Test void requestEnforcesMxnLongCentAndFixturePseudonym() throws Exception {
         var request=mapper.readValue(Files.readAllBytes(fixtures().resolve("pre-qr-request.one-cent.json")), FraudAssessmentPort.PreQrRequest.class);
         assertEquals(1L, request.amountCents()); assertEquals("MXN",request.currency());
+        var encoded=mapper.readTree(mapper.writeValueAsBytes(request));
+        assertEquals(1, encoded.get("amountCents").asLong());
+        assertFalse(encoded.has("amount_cents"));
         assertEquals("d47fa2a6db32613347f906babf5a64373fce80dfb5e5741ab304c53822e46cd3",request.patientHmac());
     }
     @Test void matchesReadmeUuidV5AndPatientHmacVectors() {
