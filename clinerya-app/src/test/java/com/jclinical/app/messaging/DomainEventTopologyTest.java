@@ -11,6 +11,7 @@ import com.jclinical.messaging.topology.DomainEventRoutingInventory;
 import com.jclinical.messaging.topology.DomainEventsTopologyNames;
 import com.jclinical.messaging.topology.TopologyVerifier;
 import com.jclinical.notifications.infra.config.NotificationsRabbitConfig;
+import com.jclinical.payments.infra.config.PaymentsRabbitConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Declarable;
@@ -32,7 +33,7 @@ import static org.mockito.Mockito.mock;
 
 /**
  * IT-12a (parte E14, sin broker): carga la topologia REAL de todos los modulos (messaging, accounting,
- * automation, integrations, inventory, notifications) y verifica, antes de activar {@code mandatory} (R-01),
+ * automation, integrations, inventory, notifications, payments) y verifica, antes de activar {@code mandatory} (R-01),
  * que TODA constante de {@link DomainEventRoutingKeys} tiene al menos una cola enlazada, que el inventario de
  * {@code clinerya-messaging} coincide con lo que de verdad declaran los modulos, y que toda cola de
  * consumidor declara su DLX con binding en {@code jclinical.dlx}.
@@ -47,7 +48,7 @@ class DomainEventTopologyTest {
             context.registerBean(ConnectionFactory.class, () -> mock(ConnectionFactory.class));
             context.register(RabbitTopologyConfig.class, DomainEventsTopologyConfig.class, AccountingRabbitConfig.class,
                     AutomationRabbitConfig.class, IntegrationsRabbitConfig.class, InventoryRabbitConfig.class,
-                    NotificationsRabbitConfig.class);
+                    NotificationsRabbitConfig.class, PaymentsRabbitConfig.class);
             context.refresh();
             List<Queue> queues = new ArrayList<>(context.getBeansOfType(Queue.class).values());
             List<Binding> bindings = new ArrayList<>(context.getBeansOfType(Binding.class).values());
