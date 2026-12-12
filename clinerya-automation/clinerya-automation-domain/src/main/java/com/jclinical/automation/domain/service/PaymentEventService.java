@@ -139,7 +139,9 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
             qrNotDelivered(request, event, QrFailure.TOO_LONG);
             return;
         }
-        outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), OutboundReply.text(text), null, null,
+        OutboundReply reply = qr.qrImagePng() == null ? OutboundReply.text(text)
+                : OutboundReply.image(text, qr.qrImagePng(), PaymentQrMessage.caption(qr.amountCents(), localValidUntil));
+        outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), reply, null, null,
                 List.of(PaymentQrMessage.singleLine(text))));
         LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
     }

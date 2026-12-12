@@ -28,7 +28,7 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
 
     private static final String NEXT_DUE_SQL = """
             SELECT o.id, o.clinic_id, o.phone, o.audience, o.body, o.options, o.template_parameters,
-                   o.attempts, o.created_at, o.template_name
+                   o.attempts, o.created_at, o.template_name, o.image_png, o.image_caption
               FROM automation.outbound_messages o
              WHERE o.status = 'PENDING'
                AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)
@@ -44,7 +44,7 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
     private static final String MARK_SENT_SQL = """
             UPDATE automation.outbound_messages
                SET status = 'SENT', wa_message_id = ?, via_template = ?, sent_at = ?, attempts = attempts + 1,
-                   last_error = NULL
+                   last_error = NULL, image_png = NULL, image_caption = NULL
              WHERE id = ?
             """;
 
@@ -53,7 +53,8 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
             """;
 
     private static final String MARK_FAILED_SQL = """
-            UPDATE automation.outbound_messages SET status = 'FAILED', attempts = ?, last_error = ?, failed_at = ? WHERE id = ?
+            UPDATE automation.outbound_messages SET status = 'FAILED', attempts = ?, last_error = ?, failed_at = ?, image_png = NULL,
+                   image_caption = NULL WHERE id = ?
             """;
 
     private final JdbcTemplate jdbcTemplate;
@@ -93,7 +94,8 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
                 row.getObject("clinic_id", UUID.class),
                 row.getString("phone"),
                 Audience.valueOf(row.getString("audience")),
-                new OutboundReply(row.getString("body"), optionsCodec.decode(row.getString("options"))),
+                new OutboundReply(row.getString("body"), optionsCodec.decode(row.getString("options")),
+                        row.getBytes("image_png"), row.getString("image_caption")),
                 parameters(row.getString("template_parameters")),
                 row.getInt("attempts"),
                 row.getTimestamp("created_at").toLocalDateTime(),

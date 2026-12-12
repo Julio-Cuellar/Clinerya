@@ -66,6 +66,37 @@ class PaymentQrDeliveryTest {
         return w.outbound.sent.get(0);
     }
 
+    // ---- imagen del QR --------------------------------------------------------------------------
+
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 5, 6, 7};
+
+    @Test
+    void aQrWithImageIsSentAsAnImageWithACaptionAndKeepsTheFullTextAsFallback() {
+        stored(new PaymentQr(intent1, 1, QR_TEXT, w.clock.instant().plus(Duration.ofMinutes(20)), 50_000L, PNG));
+
+        service.onIssued(issued(intent1, 1));
+
+        PatientNotification message = onlySent();
+        assertTrue(message.reply().hasImage());
+        org.junit.jupiter.api.Assertions.assertArrayEquals(PNG, message.reply().imagePng());
+        String caption = message.reply().imageCaption();
+        assertTrue(caption.contains("$500.00"), caption);
+        assertTrue(caption.contains("hora de la clínica"), caption);
+        assertFalse(caption.contains(QR_TEXT), "el pie de foto no repite el texto del QR");
+        assertTrue(message.reply().text().contains(QR_TEXT), "el respaldo en texto lleva el cobro completo");
+        assertEquals(1, message.templateParameters().size());
+        assertTrue(message.templateParameters().get(0).contains(QR_TEXT));
+    }
+
+    @Test
+    void aQrWithoutImageKeepsSendingTheTextOnly() {
+        stored(qr(intent1, 1, 50_000L, w.clock.instant().plus(Duration.ofMinutes(20))));
+
+        service.onIssued(issued(intent1, 1));
+
+        assertFalse(onlySent().reply().hasImage());
+    }
+
     // ---- camino feliz ---------------------------------------------------------------------------
 
     @Test

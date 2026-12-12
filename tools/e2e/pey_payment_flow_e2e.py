@@ -549,6 +549,17 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
     # El destino real del mensaje (Meta) no esta disponible: no debe haber mensajes duplicados del QR
     R.eq("A: un solo mensaje con el QR", count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])} AND body LIKE '%FAKE-CODI-QR%'"), 1)
 
+    # Imagen del QR: Pey la entrega con generateImage=true y Payments la guarda como PNG; el mensaje no la retiene.
+    image = q1(f"SELECT encode(substring(qr_image from 1 for 8), 'hex') AS sig, octet_length(qr_image) AS n "
+               f"FROM payments.payment_intents WHERE id = {L(iid)}")
+    R.check("A: el intent guarda la imagen PNG del QR que devolvio Pey (firma PNG)",
+            image is not None and image["sig"] == "89504e470d0a1a0a", str(image))
+    settled = wait_for(lambda: count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])} "
+                                     f"AND status = 'PENDING'") == 0, 20)
+    R.check("A: el mensaje del QR llego a un estado terminal", bool(settled))
+    R.eq("A: ningun mensaje terminal retiene la imagen del QR (no queda copia del cobro)",
+         count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])} AND image_png IS NOT NULL"), 0)
+
     # ---- webhook firmado
     tx = "01E2E" + uuid.uuid4().hex[:20].upper()
     body = webhook_body(tx, intent["pey_charge_id"], FIXED_DEPOSIT_CENTS, iid)

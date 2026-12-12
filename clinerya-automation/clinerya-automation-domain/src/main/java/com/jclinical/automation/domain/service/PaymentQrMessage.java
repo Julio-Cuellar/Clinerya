@@ -28,6 +28,17 @@ public final class PaymentQrMessage {
                 + "\n\nSi tu app bancaria no te deja usar este código, avísanos por aquí y te ayudamos.";
     }
 
+    /**
+     * Pie de foto de la imagen del QR (límite de Meta: 1024 caracteres). No lleva el texto del QR: la imagen ya es el
+     * cobro. Sin PII.
+     */
+    public static String caption(long amountCents, LocalDateTime validUntil) {
+        String validity = validUntil == null ? "" : " Está vigente hasta " + SlotLabel.of(validUntil)
+                + " (hora de la clínica); después caduca y el horario se libera.";
+        return "Para confirmar tu cita paga el anticipo de " + MoneyLabel.mxn(amountCents) + " con CoDi: escanea este "
+                + "código QR desde tu app bancaria." + validity;
+    }
+
     /** Mismo texto en una sola linea: los parametros de una plantilla de Meta no admiten saltos de linea. */
     public static String singleLine(String text) {
         return text.replaceAll("\\s+", " ").trim();
