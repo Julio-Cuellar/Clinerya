@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # Prueba de esquema de M-casos (V20261212_1400__payments_m_casos.sql). Requiere PostgreSQL con
 # createdb/dropdb/psql en el PATH y permisos para crear bases (mismo patron que
-# payments_m_unknown_schema_test.sh). Escenarios: A) base vacia (M2 + M-unknown + M-casos): ledger,
-# casos, bitacora y reembolsos; B) base con datos de M2: backfill de transacciones primarias,
-# idempotente; C) reversion y reaplicacion. NO se ha ejecutado en el entorno de desarrollo de B14/B11
-# (sin PostgreSQL): correrlo antes de integrar.
+# payments_m_unknown_schema_test.sh). Prerrequisitos de la cadena: M2, M3 (payments.pey_webhook_inbox,
+# que lee payments_m_casos_check.sql), M-unknown y despues M-casos. Escenarios: A) base vacia (M2 + M3 +
+# M-unknown + M-casos): ledger, casos, bitacora y reembolsos; B) base con datos de M2: backfill de transacciones primarias,
+# idempotente; C) reversion y reaplicacion. Verificado contra PostgreSQL real (ver
+# docs/planes/ejecucion/CLINYA-2-fix-schema-scripts.md).
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 migration_dir="$repo_root/clinerya-app/src/main/resources/db/migration"
 m2="$migration_dir/V20261209_2100__payments_intents_and_fraud_reviews.sql"
+m3="$migration_dir/V20261209_2200__payments_pey_webhook_inbox.sql"
 m_unknown="$migration_dir/V20261212_1100__payments_m_unknown.sql"
 migration="$migration_dir/V20261212_1400__payments_m_casos.sql"
 check_script="$repo_root/tools/migrations/payments_m_casos_check.sql"
@@ -28,11 +30,12 @@ fail() {
     exit 1
 }
 
+# Crea una base temporal y deja su nombre en la variable NEW_DB. No se invoca dentro de $(...): un
+# subshell perderia el registro en dbs y cleanup no borraria las bases.
 new_db() {
-    local name="m_casos_test_${1}_${suffix}"
-    dbs+=("$name")
-    createdb -- "$name"
-    printf '%s' "$name"
+    NEW_DB="m_casos_test_${1}_${suffix}"
+    dbs+=("$NEW_DB")
+    createdb -- "$NEW_DB"
 }
 
 run_sql() { # db sql
@@ -80,8 +83,9 @@ I1=10000000-0000-0000-0000-0000000000a1
 I2=10000000-0000-0000-0000-0000000000a2
 
 # ---------- Escenario A: base vacia ----------
-db_a=$(new_db a)
+new_db a; db_a=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$m2" >/dev/null
+psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$m3" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$m_unknown" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$migration" >/dev/null
 insert_intent "$db_a" "$I1" 30000000-0000-0000-0000-0000000000a1 1 ISSUED
@@ -162,8 +166,9 @@ assert_scalar "$db_a" 'las unicas FK de M-casos son internas a payments' \
     "SELECT count(*) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace JOIN pg_class r ON r.oid = c.confrelid JOIN pg_namespace rn ON rn.oid = r.relnamespace WHERE n.nspname = 'payments' AND t.relname IN ('payment_transactions','payment_review_cases','payment_review_case_log','payment_refunds','payment_refund_history') AND c.contype = 'f' AND rn.nspname <> 'payments';" '0'
 
 # ---------- Escenario B: base con datos previos (backfill) ----------
-db_b=$(new_db b)
+new_db b; db_b=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m2" >/dev/null
+psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m3" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m_unknown" >/dev/null
 insert_intent "$db_b" 10000000-0000-0000-0000-0000000000b1 30000000-0000-0000-0000-0000000000b1 1 PAID tx_b1 chg_b1 15000 '2026-12-12 10:00:00+00'
 insert_intent "$db_b" 10000000-0000-0000-0000-0000000000b2 30000000-0000-0000-0000-0000000000b2 1 RISK_PENDING tx_b2 chg_b2 15000 '2026-12-12 10:05:00+00'
@@ -188,8 +193,9 @@ check_output=$(psql -X -A -t -F '|' -v ON_ERROR_STOP=1 --dbname="$db_b" --file="
 printf 'PASS: payments_m_casos_check.sql lista el intent con cobro incompleto como pendiente\n'
 
 # ---------- Escenario C: reversion y reaplicacion ----------
-db_c=$(new_db c)
+new_db c; db_c=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$m2" >/dev/null
+psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$m3" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$m_unknown" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$migration" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" >/dev/null <<'SQL'
