@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 
 /** Configura el cliente de salida. La llave solo se materializa dentro del módulo Payments. */
@@ -23,7 +24,7 @@ public class PeyClientConfiguration {
             @Value("${app.payments.pey.read-timeout-ms:3000}") long readTimeoutMs,
             @Value("${app.payments.pey.total-timeout-ms:5000}") long totalTimeoutMs,
             ObjectMapper mapper) {
-        return new HttpPeyClient(URI.create(baseUrl), PeyApiKey.of(apiKey), PeyApiAssumptions.provisional(), mapper,
+        return new HttpPeyClient(URI.create(baseUrl), PeyApiKey.of(apiKey), mapper, Clock.systemUTC(),
                 Duration.ofMillis(connectTimeoutMs), Duration.ofMillis(readTimeoutMs), Duration.ofMillis(totalTimeoutMs));
     }
 }
