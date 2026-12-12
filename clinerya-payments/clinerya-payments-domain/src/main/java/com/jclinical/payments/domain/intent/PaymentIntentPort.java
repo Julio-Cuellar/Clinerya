@@ -25,6 +25,14 @@ public interface PaymentIntentPort {
     boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next);
 
     /**
+     * Igual que {@link #compareAndSetStatus(UUID, PaymentIntentStatus, PaymentIntentStatus)} pero fija
+     * {@code failure_reason} en la misma sentencia, de modo que la causa nunca queda separada del
+     * estado (H3). La causa es un código, nunca datos personales.
+     */
+    boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next,
+            String failureReason);
+
+    /**
      * Override D5 (B11): {@code REVIEW_REQUIRED → PAID} por compare-and-set, solo si el intent ya
      * tiene un pago liquidado y registrado (una transacción {@code PRIMARY} en el ledger o
      * {@code paid_at}/{@code paid_amount_cents}); completa esas columnas desde la transacción primaria

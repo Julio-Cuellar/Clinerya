@@ -37,6 +37,12 @@ public class JdbcPaymentIntents implements PaymentIntentPort {
             WHERE id = ? AND status = ?
             """;
 
+    private static final String CAS_WITH_REASON = """
+            UPDATE payments.payment_intents
+            SET status = ?, failure_reason = ?, updated_at = now(), version = version + 1
+            WHERE id = ? AND status = ?
+            """;
+
     /**
      * Override D5: la guarda O-Q (pago liquidado registrado) vive también en el {@code WHERE}. Completa
      * las columnas de cobro desde la transacción primaria del ledger porque {@code PAID} las exige
@@ -78,6 +84,12 @@ public class JdbcPaymentIntents implements PaymentIntentPort {
     @Override
     public boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next) {
         return jdbc.update(CAS, next.name(), intentId, expected.name()) == 1;
+    }
+
+    @Override
+    public boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next,
+            String failureReason) {
+        return jdbc.update(CAS_WITH_REASON, next.name(), failureReason, intentId, expected.name()) == 1;
     }
 
     @Override

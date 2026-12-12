@@ -118,7 +118,7 @@ public class HardConflictService {
 
         ReviewCase opened = decision.caseType() == null ? null
                 : openCase(intent, payment.transactionId(), decision.caseType());
-        boolean moved = decision.reviewTrigger() != null && moveToReview(intent, decision.reviewTrigger());
+        boolean moved = decision.reviewTrigger() != null && moveToReview(intent, decision.reviewTrigger(), decision.caseType());
         return new ConflictResult(ConflictResult.Outcome.RECORDED, decision.transactionClass(), decision.caseType(),
                 opened == null ? null : opened.id(), moved, decision.eligibleForRiskAssessment());
     }
@@ -174,12 +174,12 @@ public class HardConflictService {
     }
 
     /** @return {@code true} si este llamador hizo el CAS a {@code REVIEW_REQUIRED}. */
-    private boolean moveToReview(IntentSnapshot intent, ReviewTrigger trigger) {
+    private boolean moveToReview(IntentSnapshot intent, ReviewTrigger trigger, ReviewCaseType cause) {
         if (intent.status() == REVIEW_REQUIRED) {
             return false;
         }
         PaymentIntentTransitions.requireReviewAllowed(intent.status(), trigger);
-        if (intents.compareAndSetStatus(intent.id(), intent.status(), REVIEW_REQUIRED)) {
+        if (intents.compareAndSetStatus(intent.id(), intent.status(), REVIEW_REQUIRED, cause.name())) {
             return true;
         }
         PaymentIntentStatus actual = intents.lockAndFind(intent.id()).map(IntentSnapshot::status).orElse(null);

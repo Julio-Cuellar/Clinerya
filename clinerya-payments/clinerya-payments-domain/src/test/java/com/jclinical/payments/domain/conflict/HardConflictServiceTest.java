@@ -211,6 +211,7 @@ class HardConflictServiceTest {
         assertTrue(result.movedToReview());
         assertFalse(result.eligibleForRiskAssessment());
         assertEquals(REVIEW_REQUIRED, store.intents.get(INTENT).status());
+        assertEquals("LATE", store.intents.get(INTENT).failureReason());
     }
 
     @Test
@@ -223,6 +224,7 @@ class HardConflictServiceTest {
         assertEquals(TransactionClass.LATE, result.transactionClass());
         assertEquals(ReviewCaseType.SLOT_LOST, result.caseType());
         assertEquals(REVIEW_REQUIRED, store.intents.get(INTENT).status());
+        assertEquals("SLOT_LOST", store.intents.get(INTENT).failureReason());
     }
 
     @ParameterizedTest
@@ -325,6 +327,7 @@ class HardConflictServiceTest {
         assertFalse(result.eligibleForRiskAssessment());
         assertEquals(REVIEW_REQUIRED, store.intents.get(INTENT).status());
         assertEquals(AMOUNT - 1, store.ledger.get("tx_1").amountCents());
+        assertEquals("AMOUNT_MISMATCH", store.intents.get(INTENT).failureReason());
     }
 
     @Test

@@ -127,6 +127,16 @@ public class InMemoryPaymentsStore implements PaymentLedgerPort, PaymentIntentPo
     }
 
     @Override
+    public boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next,
+            String failureReason) {
+        if (!compareAndSetStatus(intentId, expected, next)) {
+            return false;
+        }
+        intents.put(intentId, intents.get(intentId).withFailureReason(failureReason));
+        return true;
+    }
+
+    @Override
     public boolean overrideReviewToPaid(UUID intentId) {
         Runnable hook = beforeOverride;
         beforeOverride = () -> { };
