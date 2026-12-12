@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jclinical.payments.domain.webhook.PeyWebhookFields;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -24,7 +27,7 @@ class JacksonPeyWebhookPayloadReaderTest {
                 """).orElseThrow();
 
         assertEquals(new PeyWebhookFields("codi.qr.payment_received", "01M3QR8H0RH0XBCKYYD242YXNV",
-                "35a13c183a", 15000L), fields);
+                "35a13c183a", 15000L, null, Instant.ofEpochSecond(1790724818L)), fields);
         assertTrue(fields.complete());
     }
 
@@ -35,8 +38,47 @@ class JacksonPeyWebhookPayloadReaderTest {
                  "numRef":"4567","transactionId":"01M3QR5E7XHXMNZDEPFH3JAWS0","type":"codi.pn.payment_received"}
                 """).orElseThrow();
 
-        assertEquals(new PeyWebhookFields("codi.pn.payment_received", "01M3QR5E7XHXMNZDEPFH3JAWS0", "01M3QR5E7XHXMNZDEPFH3JAWS0", 10050L), fields);
+        assertEquals(new PeyWebhookFields("codi.pn.payment_received", "01M3QR5E7XHXMNZDEPFH3JAWS0",
+                "01M3QR5E7XHXMNZDEPFH3JAWS0", 10050L, null, Instant.ofEpochSecond(1790724758L)), fields);
         assertTrue(fields.complete());
+    }
+
+    @Test
+    void theIntentIdSentAsMetadataComesBackInsideExternalMetadata() {
+        UUID intentId = UUID.fromString("7f3c9d10-2222-4444-8888-1234567890cd");
+        PeyWebhookFields fields = reader.read("""
+                {"amount":150,"codiQrId":"35a13c183a","datePaid":1790724818,
+                 "metadata":{"clabe":"000000000000000000","externalMetadata":{"intentId":"%s"}},
+                 "transactionId":"01M3QR8H0RH0XBCKYYD242YXNV","type":"codi.qr.payment_received"}
+                """.formatted(intentId)).orElseThrow();
+
+        assertEquals(intentId, fields.intentRef());
+    }
+
+    @Test
+    void anIntentRefThatIsNotAUuidIsIgnoredNeverGuessed() {
+        for (String bad : new String[]{"\"no-es-uuid\"", "123", "null", "\"\"", "{}"}) {
+            PeyWebhookFields fields = reader.read("{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"x\","
+                    + "\"metadata\":{\"externalMetadata\":{\"intentId\":" + bad + "}}}").orElseThrow();
+            assertNull(fields.intentRef(), bad);
+        }
+        assertNull(reader.read("{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"x\",\"metadata\":\"x\"}")
+                .orElseThrow().intentRef());
+    }
+
+    @Test
+    void datePaidInSecondsBecomesAnInstantAndAnythingElseIsUnknown() {
+        assertEquals(Instant.ofEpochSecond(1790724818L), paidAt("1790724818"));
+        assertNull(paidAt("0"));
+        assertNull(paidAt("-5"));
+        assertNull(paidAt("\"1790724818\""));
+        assertNull(paidAt("1.5"));
+        assertNull(paidAt("99999999999999999999"));
+    }
+
+    private Instant paidAt(String datePaidJson) {
+        return reader.read("{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"x\",\"datePaid\":" + datePaidJson + "}")
+                .orElseThrow().paidAt();
     }
 
     @Test

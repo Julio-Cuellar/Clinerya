@@ -81,18 +81,6 @@ public class PaymentCasesConfig {
         return holdId -> new HoldView(holdId, HoldStatus.UNKNOWN, null);
     }
 
-    /**
-     * Mientras B8 no aporte el outbox real, confirmar por override D5 falla de forma explícita (y la
-     * transacción se revierte) en vez de perder el evento {@code confirmed} en silencio.
-     */
-    @Bean
-    @ConditionalOnMissingBean(PaymentOutboxPort.class)
-    public PaymentOutboxPort unavailablePaymentOutbox() {
-        return event -> {
-            throw new IllegalStateException("No hay outbox de pagos configurado: el override D5 no puede confirmar");
-        };
-    }
-
     /** Mientras B12 no aporte las notificaciones in-app, los casos se abren sin aviso. */
     @Bean
     @ConditionalOnMissingBean(CaseNotificationPort.class)

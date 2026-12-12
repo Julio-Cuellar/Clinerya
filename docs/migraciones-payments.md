@@ -291,3 +291,16 @@ Se pierden el ledger, los casos y los reembolsos: con cobros reales se exporta a
 `tools/migrations/payments_m_casos_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía (unicidad del ledger y de la primaria, casos, bitácora, reembolsos, sin FK entre módulos); B) base con datos de M2: backfill y su idempotencia, y el script de verificación; C) reversión y reaplicación. `PaymentCasesIT` corre contra PostgreSQL real si se define `PAYMENTS_IT_JDBC_URL`.
 
 **Evidencia:** el entorno de esta ejecución no tiene PostgreSQL, Docker ni Flyway: el script de esquema y el `*IT` **no se ejecutaron** (solo `bash -n` y `tools/migrations/check_migrations.py`). El SQL de la migración no se ha ejecutado nunca: correrlos antes de integrar. Las pruebas unitarias de dominio y adaptadores (sin base) corrieron en verde.
+
+## B8 · `V20261213_0900__payments_webhook_dispatch` (CLINYA-67)
+
+**Objetivo:** que B8 vincule cada webhook de la bandeja con su intent y lo procese en una sola transacción (D-5). Plan v4.19: §3, §4 (UNKNOWN → RISK_PENDING por referencia), E-5.
+
+| Columna / objeto (`payments.pey_webhook_inbox`) | Para qué |
+|---|---|
+| `intent_ref UUID` | `metadata.externalMetadata.intentId` del cuerpo (lo que Payments mandó al emitir). Resuelve un intent `UNKNOWN`, que no guardó el cobro. Nulo si falta o no es UUID. |
+| `paid_at TIMESTAMPTZ` | `datePaid` de Pey (segundos) normalizado. La elegibilidad temporal se decide con él. |
+| `payment_intent_id UUID` | Intent al que B8 vinculó la fila; `ck_pey_webhook_inbox_processed_link` (`NOT VALID`) lo exige cuando `status = 'PROCESSED'`. Sin FK (id de correlación interno). |
+| `idx_pey_webhook_inbox_charge` | Señal `previousWebhooksForIntent` del antifraude. |
+
+Aditiva; las filas anteriores quedan con las columnas nuevas en `NULL` (B8 las lee: sin `paid_at` van a revisión, nunca se inventa). **Reversión:** ver la cabecera del archivo. **Pruebas:** `tools/migrations/payments_webhook_dispatch_schema_test.sh` (A base vacía, B filas anteriores, C reversión y reaplicación; ejecutado contra PostgreSQL real) y `tools/migrations/payments_b8_b9_it.sh` (`PaymentWebhookPipelineIT`).

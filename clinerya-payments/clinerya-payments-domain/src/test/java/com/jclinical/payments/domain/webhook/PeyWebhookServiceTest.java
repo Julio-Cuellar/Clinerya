@@ -44,6 +44,19 @@ class PeyWebhookServiceTest {
     }
 
     @Test
+    void theIntentRefAndPaidAtTravelToTheInboxSoB8CanLinkAndClassify() {
+        java.util.UUID ref = java.util.UUID.fromString("7f3c9d10-2222-4444-8888-1234567890cd");
+        parsed = new PeyWebhookFields("codi.qr.payment_received", "01JEXYZ", "chg_1", 15000L, ref,
+                Instant.ofEpochSecond(1614265000));
+
+        assertEquals(WebhookOutcome.ACCEPTED, service.receive(ID, TIMESTAMP, SIGNATURE, BODY));
+
+        InboxEntry entry = inbox.entries.get(0);
+        assertEquals(ref, entry.intentRef());
+        assertEquals(Instant.ofEpochSecond(1614265000), entry.paidAt());
+    }
+
+    @Test
     void replaysAndDuplicateTransactionsAreAcknowledgedSoPeyStopsRetrying() {
         inbox.next = InboxResult.REPLAY;
         assertEquals(WebhookOutcome.ACCEPTED_REPLAY, service.receive(ID, TIMESTAMP, SIGNATURE, BODY));
