@@ -1,0 +1,139 @@
+package com.jclinical.payments.domain.intent;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+
+import static com.jclinical.payments.domain.intent.PaymentIntentStatus.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Tabla de transiciones legales de plan v4.19 §4. La tabla esperada se escribe aquí a mano,
+ * independiente de la implementación: toda pareja (desde, hacia) que no esté listada debe fallar.
+ */
+class PaymentIntentTransitionsTest {
+
+    /** Todo estado vivo (todos salvo ISSUE_FAILED y CLOSED) puede pasar a REVIEW_REQUIRED. */
+    private static final Map<PaymentIntentStatus, Set<PaymentIntentStatus>> EXPECTED = Map.ofEntries(
+            Map.entry(ASSESSING, EnumSet.of(ISSUING, ISSUE_FAILED, REVIEW_REQUIRED)),
+            Map.entry(ISSUING, EnumSet.of(ISSUED, ISSUE_FAILED, UNKNOWN, CANCELLED, REVIEW_REQUIRED)),
+            Map.entry(ISSUED, EnumSet.of(RISK_PENDING, EXPIRED, CANCELLED, REVIEW_REQUIRED)),
+            Map.entry(ISSUE_FAILED, EnumSet.noneOf(PaymentIntentStatus.class)),
+            Map.entry(UNKNOWN, EnumSet.of(ISSUED, ISSUE_FAILED, REVIEW_REQUIRED, RISK_PENDING)),
+            Map.entry(RISK_PENDING, EnumSet.of(PAID, REVIEW_REQUIRED)),
+            Map.entry(PAID, EnumSet.of(REVIEW_REQUIRED)),
+            Map.entry(REVIEW_REQUIRED, EnumSet.of(PAID, CLOSED)),
+            Map.entry(EXPIRED, EnumSet.of(CLOSED, REVIEW_REQUIRED, RISK_PENDING)),
+            Map.entry(CANCELLED, EnumSet.of(CLOSED, REVIEW_REQUIRED)),
+            Map.entry(CLOSED, EnumSet.noneOf(PaymentIntentStatus.class)));
+
+    @Test
+    void theStateSetIsExactlyTheOneOfSection4() {
+        assertEquals(
+                Set.of("ASSESSING", "ISSUING", "ISSUED", "ISSUE_FAILED", "UNKNOWN", "RISK_PENDING",
+                        "PAID", "REVIEW_REQUIRED", "EXPIRED", "CANCELLED", "CLOSED"),
+                java.util.Arrays.stream(values()).map(Enum::name).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    void theExpectedTableCoversEveryState() {
+        assertEquals(EnumSet.allOf(PaymentIntentStatus.class), EXPECTED.keySet());
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaymentIntentStatus.class)
+    void everyPairIsAllowedExactlyWhenListed(PaymentIntentStatus from) {
+        for (PaymentIntentStatus to : PaymentIntentStatus.values()) {
+            boolean expected = EXPECTED.get(from).contains(to);
+            assertEquals(expected, PaymentIntentTransitions.isAllowed(from, to),
+                    from + " -> " + to + (expected ? " debe ser legal" : " debe ser ilegal"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaymentIntentStatus.class)
+    void allowedFromReturnsTheExpectedSet(PaymentIntentStatus from) {
+        assertEquals(EXPECTED.get(from), PaymentIntentTransitions.allowedFrom(from));
+    }
+
+    @ParameterizedTest
+    @EnumSource(PaymentIntentStatus.class)
+    void aStateNeverTransitionsToItself(PaymentIntentStatus status) {
+        assertFalse(PaymentIntentTransitions.isAllowed(status, status));
+    }
+
+    @Test
+    void requireAllowedAcceptsLegalTransitions() {
+        PaymentIntentTransitions.requireAllowed(ASSESSING, ISSUING);
+        PaymentIntentTransitions.requireAllowed(ISSUING, UNKNOWN);
+        PaymentIntentTransitions.requireAllowed(REVIEW_REQUIRED, CLOSED);
+    }
+
+    @Test
+    void requireAllowedRejectsIllegalOnesWithAnErrorThatNamesBothStates() {
+        IllegalPaymentIntentTransitionException error = assertThrows(IllegalPaymentIntentTransitionException.class,
+                () -> PaymentIntentTransitions.requireAllowed(CLOSED, ISSUING));
+        assertEquals(CLOSED, error.from());
+        assertEquals(ISSUING, error.to());
+        assertTrue(error.getMessage().contains("CLOSED") && error.getMessage().contains("ISSUING"));
+    }
+
+    @Test
+    void nullArgumentsAreRejected() {
+        assertThrows(NullPointerException.class, () -> PaymentIntentTransitions.isAllowed(null, ISSUING));
+        assertThrows(NullPointerException.class, () -> PaymentIntentTransitions.isAllowed(ISSUING, null));
+        assertThrows(NullPointerException.class, () -> PaymentIntentTransitions.allowedFrom(null));
+        assertThrows(NullPointerException.class, () -> PaymentIntentTransitions.requireAllowed(null, null));
+    }
+
+    @Test
+    void allowedFromReturnsACopyThatCannotCorruptTheTable() {
+        Set<PaymentIntentStatus> copy = PaymentIntentTransitions.allowedFrom(ASSESSING);
+        try {
+            copy.add(PAID);
+        } catch (UnsupportedOperationException ignored) {
+            // también es válido que sea inmodificable
+        }
+        assertFalse(PaymentIntentTransitions.isAllowed(ASSESSING, PAID));
+    }
+
+    @Test
+    void liveStatesAreEveryStateExceptIssueFailedAndClosed() {
+        // Es el mismo predicado del índice único parcial de M-unknown.
+        Set<PaymentIntentStatus> live = EnumSet.allOf(PaymentIntentStatus.class);
+        live.remove(ISSUE_FAILED);
+        live.remove(CLOSED);
+        for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
+            assertEquals(live.contains(status), status.isLive(), status.name());
+        }
+    }
+
+    @Test
+    void onlyIssueFailedAndClosedAreTerminalForTheIntentAndFreeTheRequest() {
+        for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
+            assertEquals(status == ISSUE_FAILED || status == CLOSED, !status.isLive(), status.name());
+            assertEquals(!status.isLive(), PaymentIntentTransitions.allowedFrom(status).isEmpty(), status.name());
+        }
+    }
+
+    @Test
+    void newIntentsStartInAssessing() {
+        assertEquals(ASSESSING, PaymentIntentTransitions.INITIAL_STATUS);
+    }
+
+    @Test
+    void databaseValuesRoundTrip() {
+        for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
+            assertEquals(status, PaymentIntentStatus.fromDatabase(status.name()));
+        }
+        assertThrows(IllegalArgumentException.class, () -> PaymentIntentStatus.fromDatabase("PENDING"));
+        assertThrows(NullPointerException.class, () -> PaymentIntentStatus.fromDatabase(null));
+    }
+}
