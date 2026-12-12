@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -188,6 +189,28 @@ class BookingToolsTest {
     }
 
     @Test
+    void choosingAnOptionWithADepositDoesNotConfirmAndKeepsTheRequest() {
+        UUID requestId = UUID.randomUUID();
+        conversations.save(withRequest(requestId));
+        requests.depositRequired = true;
+        LocalDateTime friday = LocalDateTime.of(2026, 10, 2, 10, 0);
+        ConversationOption proposed = new ConversationOption(
+                "propuesta:" + requestId + "|" + friday + "|" + friday.plusMinutes(30), "Vie 02/10 10:00");
+
+        ToolOutcome outcome = new ChooseProposalTool(requests, conversations)
+                .run(context(NOW, List.of(proposed, new ConversationOption(ChooseProposalTool.NONE, "Ninguno me funciona")), ana),
+                        Map.of("opcion", proposed.id()));
+
+        assertEquals(List.of(requestId + "|" + friday), requests.chosen);
+        assertEquals(true, outcome.content().get("pago_pendiente"));
+        assertFalse(outcome.content().containsKey("cita_agendada"));
+        assertTrue(outcome.closing() != null && outcome.closing().contains("anticipo")
+                && !outcome.closing().contains("quedó agendada"), String.valueOf(outcome.closing()));
+        assertEquals(requestId, conversations.findById(conversation.id()).orElseThrow().requestId(),
+                "la solicitud sigue viva: la confirmacion llega cuando se pague");
+    }
+
+    @Test
     void noneOfTheProposalsReleasesThem() {
         UUID requestId = UUID.randomUUID();
         conversations.save(withRequest(requestId));
@@ -223,6 +246,7 @@ class BookingToolsTest {
         final List<UUID> declined = new ArrayList<>();
         final UUID nextId = UUID.randomUUID();
         boolean taken;
+        boolean depositRequired;
 
         @Override
         public UUID submit(NewAppointmentRequest request) {
@@ -235,6 +259,15 @@ class BookingToolsTest {
         public UUID chooseOption(UUID clinicId, UUID requestId, LocalDateTime start, LocalDateTime end) {
             chosen.add(requestId + "|" + start);
             return UUID.randomUUID();
+        }
+
+        @Override
+        public ChoiceResult choose(UUID clinicId, UUID requestId, LocalDateTime start, LocalDateTime end) {
+            if (!depositRequired) {
+                return ChoiceResult.booked(chooseOption(clinicId, requestId, start, end));
+            }
+            chosen.add(requestId + "|" + start);
+            return ChoiceResult.pendingPayment();
         }
 
         @Override public void declineOptions(UUID clinicId, UUID requestId) { declined.add(requestId); }

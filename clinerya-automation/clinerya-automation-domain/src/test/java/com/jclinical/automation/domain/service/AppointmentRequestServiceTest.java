@@ -463,6 +463,10 @@ class AppointmentRequestServiceTest {
 
     static final class InMemoryRequests implements AppointmentRequestRepositoryPort {
         final Map<UUID, AppointmentRequest> byId = new LinkedHashMap<>();
+        /** Cuando es true, el siguiente CAS pierde la carrera (otra transaccion movio la solicitud antes). */
+        boolean loseNextCas;
+        /** Orden de las operaciones de escritura, para verificar el orden de bloqueos (§6.1). */
+        final List<String> writes = new ArrayList<>();
 
         @Override
         public AppointmentRequest save(AppointmentRequest request) {
@@ -493,9 +497,14 @@ class AppointmentRequestServiceTest {
         @Override
         public boolean compareAndSet(Status expected, AppointmentRequest next) {
             AppointmentRequest current = byId.get(next.id());
+            if (loseNextCas) {
+                loseNextCas = false;
+                return false;
+            }
             if (current == null || !current.clinicId().equals(next.clinicId()) || current.status() != expected) {
                 return false;
             }
+            writes.add("cas:" + next.status());
             byId.put(next.id(), next);
             return true;
         }
@@ -511,10 +520,15 @@ class AppointmentRequestServiceTest {
         @Override
         public boolean expireIfSweepable(UUID requestId, UUID clinicId, java.time.Instant sweepCutoff) {
             AppointmentRequest current = byId.get(requestId);
+            if (loseNextCas) {
+                loseNextCas = false;
+                return false;
+            }
             if (current == null || !current.clinicId().equals(clinicId) || current.status() != Status.AWAITING_PAYMENT
                     || current.paymentEventAdopted() || !current.validUntil().isBefore(sweepCutoff)) {
                 return false;
             }
+            writes.add("cas:EXPIRED");
             byId.put(requestId, current.expired());
             return true;
         }
@@ -534,6 +548,9 @@ class AppointmentRequestServiceTest {
         UUID lastPatient;
         UUID lastService;
         String rejectBookingWith;
+        String rejectRenewWith;
+        /** Bitacora ordenada de llamadas a la agenda: lock, renew:x, release:x, book:x. */
+        final List<String> calls = new ArrayList<>();
 
         @Override
         public UUID book(UUID clinicId, UUID holdId, UUID patientId, String reason, UUID serviceId) {
@@ -555,8 +572,10 @@ class AppointmentRequestServiceTest {
 
         @Override
         public HoldInfo renew(UUID clinicId, UUID holdId, java.time.Instant requestedExpiresAt) {
-            if (!active.containsKey(holdId)) {
-                throw new SlotNoLongerAvailableException("El cupo apartado ya venció o fue liberado.");
+            calls.add("renew:" + holdId);
+            if (rejectRenewWith != null || !active.containsKey(holdId)) {
+                throw new SlotNoLongerAvailableException(rejectRenewWith != null ? rejectRenewWith
+                        : "El cupo apartado ya venció o fue liberado.");
             }
             renewed.put(holdId, requestedExpiresAt);
             return new HoldInfo(holdId, requestedExpiresAt);
@@ -564,17 +583,20 @@ class AppointmentRequestServiceTest {
 
         @Override
         public void lockSchedule(UUID clinicId, UUID doctorStaffId) {
+            calls.add("lock");
             locked.add(doctorStaffId);
         }
 
         @Override
         public void release(UUID clinicId, UUID holdId) {
+            calls.add("release:" + holdId);
             active.remove(holdId);
             released.add(holdId);
         }
 
         @Override
         public UUID book(UUID clinicId, UUID holdId, UUID patientId, String reason) {
+            calls.add("book:" + holdId);
             if (rejectBookingWith != null) {
                 throw new SlotNoLongerAvailableException(rejectBookingWith);
             }

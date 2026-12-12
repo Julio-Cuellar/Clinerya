@@ -12,12 +12,14 @@ import com.jclinical.automation.domain.model.PatientNotification;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +97,33 @@ class AgentRequestOutcomeServiceTest {
         Optional<PatientNotification> again = service.onRequestResolved(event(Outcome.BOOKED, null, List.of()));
 
         assertTrue(again.isEmpty());
+    }
+
+
+    @Test
+    void aPaymentRequiredOutcomeAsksForTheDepositWithoutConfirmingAndKeepsTheRequest() {
+        AppointmentRequestResolvedEvent event = new AppointmentRequestResolvedEvent(UUID.randomUUID(), clinicId, requestId,
+                conversation.id(), Outcome.PAYMENT_REQUIRED, "Dra. Beatriz Ramos", thursday, thursday.plusMinutes(30), null,
+                List.of(), NOW, UUID.randomUUID(), UUID.randomUUID(), 50_000L, Instant.parse("2026-09-27T22:00:00Z"));
+
+        PatientNotification notice = service.onRequestResolved(event).orElseThrow();
+
+        String text = notice.reply().text();
+        assertTrue(text.contains("anticipo") && text.contains("$500.00") && text.contains("Jue 01/10 16:00"), text);
+        assertFalse(text.contains("confirmó") || text.contains("confirmada"), text);
+        assertEquals(requestId, current().requestId(), "la confirmacion posterior (A5) debe llegar a esta conversacion");
+    }
+
+    @Test
+    void anExpiredRequestThatWasWaitingForPaymentMentionsTheDeposit() {
+        AppointmentRequestResolvedEvent event = new AppointmentRequestResolvedEvent(UUID.randomUUID(), clinicId, requestId,
+                conversation.id(), Outcome.EXPIRED, "Dra. Beatriz Ramos", thursday, thursday.plusMinutes(30), null,
+                List.of(), NOW, UUID.randomUUID(), UUID.randomUUID(), 50_000L, Instant.parse("2026-09-27T22:00:00Z"));
+
+        PatientNotification notice = service.onRequestResolved(event).orElseThrow();
+
+        assertTrue(notice.reply().text().contains("anticipo"), notice.reply().text());
+        assertNull(current().requestId());
     }
 
     private Conversation current() {
