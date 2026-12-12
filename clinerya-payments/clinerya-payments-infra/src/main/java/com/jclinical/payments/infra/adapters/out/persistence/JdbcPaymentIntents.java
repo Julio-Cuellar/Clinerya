@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +37,33 @@ public class JdbcPaymentIntents implements PaymentIntentPort {
             WHERE id = ? AND status = ?
             """;
 
+    /**
+     * Override D5: la guarda O-Q (pago liquidado registrado) vive también en el {@code WHERE}. Completa
+     * las columnas de cobro desde la transacción primaria del ledger porque {@code PAID} las exige
+     * ({@code ck_payment_intents_paid_has_amount}).
+     */
+    private static final String OVERRIDE_TO_PAID = """
+            UPDATE payments.payment_intents i
+            SET status = 'PAID',
+                paid_amount_cents = COALESCE(i.paid_amount_cents, p.amount_cents),
+                paid_at = COALESCE(i.paid_at, p.paid_at),
+                pey_transaction_id = COALESCE(i.pey_transaction_id, p.transaction_id),
+                updated_at = now(), version = i.version + 1
+            FROM (SELECT CAST(? AS uuid) AS intent_id) x
+            LEFT JOIN payments.payment_transactions p
+                   ON p.intent_id = x.intent_id AND p.transaction_class = 'PRIMARY'
+            WHERE i.id = x.intent_id AND i.status = 'REVIEW_REQUIRED'
+              AND (p.transaction_id IS NOT NULL OR (i.paid_at IS NOT NULL AND i.paid_amount_cents IS NOT NULL))
+            """;
+
+    private static final String REVIEW_WITHOUT_CASE = "SELECT " + SNAPSHOT_COLUMNS + """
+             FROM payments.payment_intents i
+            WHERE i.status = 'REVIEW_REQUIRED'
+              AND NOT EXISTS (SELECT 1 FROM payments.payment_review_cases c WHERE c.intent_id = i.id)
+            ORDER BY i.updated_at, i.id
+            LIMIT ?
+            """;
+
     protected final JdbcTemplate jdbc;
 
     public JdbcPaymentIntents(JdbcTemplate jdbc) {
@@ -50,6 +78,16 @@ public class JdbcPaymentIntents implements PaymentIntentPort {
     @Override
     public boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next) {
         return jdbc.update(CAS, next.name(), intentId, expected.name()) == 1;
+    }
+
+    @Override
+    public boolean overrideReviewToPaid(UUID intentId) {
+        return jdbc.update(OVERRIDE_TO_PAID, intentId) == 1;
+    }
+
+    @Override
+    public List<IntentSnapshot> findReviewRequiredWithoutCase(int limit) {
+        return jdbc.query(REVIEW_WITHOUT_CASE, (rs, rowNum) -> map(rs), limit);
     }
 
     static IntentSnapshot map(ResultSet rs) throws SQLException {

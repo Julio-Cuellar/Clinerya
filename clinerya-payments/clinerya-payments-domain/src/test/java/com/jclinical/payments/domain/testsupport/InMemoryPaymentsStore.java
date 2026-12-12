@@ -8,10 +8,12 @@ import com.jclinical.payments.domain.ledger.LedgerImmutableFieldMismatchExceptio
 import com.jclinical.payments.domain.ledger.PaymentLedgerPort;
 import com.jclinical.payments.domain.ledger.PaymentTransaction;
 import com.jclinical.payments.domain.ledger.TransactionClass;
+import com.jclinical.payments.domain.review.AccountingDisposition;
 import com.jclinical.payments.domain.review.CaseLogEntry;
 import com.jclinical.payments.domain.review.CaseOpenResult;
 import com.jclinical.payments.domain.review.ReviewCase;
 import com.jclinical.payments.domain.review.ReviewCasePort;
+import com.jclinical.payments.domain.review.ReviewCaseStatus;
 import com.jclinical.payments.domain.tx.Atomic;
 
 import java.time.Instant;
@@ -34,9 +36,9 @@ public class InMemoryPaymentsStore implements PaymentLedgerPort, PaymentIntentPo
     public final Map<String, PaymentTransaction> ledger = new LinkedHashMap<>();
     public final Map<UUID, ReviewCase> cases = new LinkedHashMap<>();
     public final List<CaseLogEntry> caseLog = new ArrayList<>();
-    /** Primary de la columna del intent (Gate 1) cuando el ledger aún no lo tiene. */
     public Runnable beforeAppend = () -> { };
     public Runnable beforeCas = () -> { };
+    public Runnable beforeOverride = () -> { };
     public int appendCalls;
 
     public void put(IntentSnapshot intent) {
@@ -124,6 +126,38 @@ public class InMemoryPaymentsStore implements PaymentLedgerPort, PaymentIntentPo
         return true;
     }
 
+    @Override
+    public boolean overrideReviewToPaid(UUID intentId) {
+        Runnable hook = beforeOverride;
+        beforeOverride = () -> { };
+        hook.run();
+        IntentSnapshot current = intents.get(intentId);
+        if (current == null || current.status() != PaymentIntentStatus.REVIEW_REQUIRED) {
+            return false;
+        }
+        Optional<PaymentTransaction> primary = findPrimary(intentId);
+        boolean columns = current.paidAt() != null && current.paidAmountCents() != null;
+        if (!columns && primary.isEmpty()) {
+            return false;
+        }
+        IntentSnapshot paid = current.withStatus(PaymentIntentStatus.PAID);
+        if (!columns) {
+            paid = paid.withPayment(primary.get().transactionId(), primary.get().amountCents(), primary.get().paidAt());
+        }
+        intents.put(intentId, paid);
+        return true;
+    }
+
+    @Override
+    public List<IntentSnapshot> findReviewRequiredWithoutCase(int limit) {
+        return intents.values().stream()
+                .filter(i -> i.status() == PaymentIntentStatus.REVIEW_REQUIRED)
+                .filter(i -> cases.values().stream().noneMatch(c -> c.intentId().equals(i.id())))
+                .limit(limit)
+                .map(i -> lockAndFind(i.id()).orElseThrow())
+                .toList();
+    }
+
     // ---- cases ----
     @Override
     public CaseOpenResult openIfAbsent(ReviewCase newCase, CaseLogEntry openedEntry) {
@@ -151,6 +185,45 @@ public class InMemoryPaymentsStore implements PaymentLedgerPort, PaymentIntentPo
     @Override
     public List<ReviewCase> findByTransaction(String transactionId) {
         return cases.values().stream().filter(c -> transactionId.equals(c.transactionId())).toList();
+    }
+
+    @Override
+    public boolean setDisposition(UUID caseId, AccountingDisposition disposition) {
+        ReviewCase c = cases.get(caseId);
+        if (c == null || c.status() != ReviewCaseStatus.OPEN) {
+            return false;
+        }
+        cases.put(caseId, new ReviewCase(c.id(), c.clinicId(), c.intentId(), c.transactionId(), c.type(), c.status(),
+                disposition, c.note(), c.openedAt(), c.resolvedAt(), c.resolutionNote()));
+        return true;
+    }
+
+    @Override
+    public boolean resolve(UUID caseId, Instant at, String resolutionNote) {
+        ReviewCase c = cases.get(caseId);
+        if (c == null || c.status() != ReviewCaseStatus.OPEN || resolutionNote == null
+                || (c.transactionId() != null && c.disposition() == null)) {
+            return false;   // imita ck_payment_review_cases_resolved
+        }
+        cases.put(caseId, new ReviewCase(c.id(), c.clinicId(), c.intentId(), c.transactionId(), c.type(),
+                ReviewCaseStatus.RESOLVED, c.disposition(), c.note(), c.openedAt(), at, resolutionNote));
+        return true;
+    }
+
+    @Override
+    public void appendLog(CaseLogEntry entry) {
+        caseLog.add(entry);
+    }
+
+    @Override
+    public List<CaseLogEntry> log(UUID caseId) {
+        return caseLog.stream().filter(e -> e.caseId().equals(caseId)).toList();
+    }
+
+    @Override
+    public List<ReviewCase> findOpenByClinic(UUID clinicId, int limit) {
+        return cases.values().stream().filter(c -> c.clinicId().equals(clinicId) && c.status() == ReviewCaseStatus.OPEN)
+                .limit(limit).toList();
     }
 
     public List<ReviewCase> casesOf(UUID intentId) {

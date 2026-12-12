@@ -11,7 +11,10 @@ import com.jclinical.payments.domain.ledger.LedgerReprocessService;
 import com.jclinical.payments.domain.ledger.PaymentLedgerPort;
 import com.jclinical.payments.domain.refund.PaymentRefundPort;
 import com.jclinical.payments.domain.refund.RefundService;
+import com.jclinical.payments.domain.review.CaseNotificationPort;
+import com.jclinical.payments.domain.review.PaymentOutboxPort;
 import com.jclinical.payments.domain.review.ReviewCasePort;
+import com.jclinical.payments.domain.review.ReviewCaseService;
 import com.jclinical.payments.domain.tx.Atomic;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcInboxTransactionSource;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcPaymentIntents;
@@ -78,10 +81,39 @@ public class PaymentCasesConfig {
         return holdId -> new HoldView(holdId, HoldStatus.UNKNOWN, null);
     }
 
+    /**
+     * Mientras B8 no aporte el outbox real, confirmar por override D5 falla de forma explícita (y la
+     * transacción se revierte) en vez de perder el evento {@code confirmed} en silencio.
+     */
+    @Bean
+    @ConditionalOnMissingBean(PaymentOutboxPort.class)
+    public PaymentOutboxPort unavailablePaymentOutbox() {
+        return event -> {
+            throw new IllegalStateException("No hay outbox de pagos configurado: el override D5 no puede confirmar");
+        };
+    }
+
+    /** Mientras B12 no aporte las notificaciones in-app, los casos se abren sin aviso. */
+    @Bean
+    @ConditionalOnMissingBean(CaseNotificationPort.class)
+    public CaseNotificationPort noopCaseNotificationPort() {
+        return CaseNotificationPort.NONE;
+    }
+
     @Bean
     public HardConflictService hardConflictService(PaymentLedgerPort ledger, PaymentIntentPort intents,
-                                                   ReviewCasePort cases, HoldReadPort holds, Atomic atomic) {
-        return new HardConflictService(ledger, intents, cases, holds, atomic, Clock.systemUTC(), UUID::randomUUID);
+                                                   ReviewCasePort cases, HoldReadPort holds, Atomic atomic,
+                                                   CaseNotificationPort notifications) {
+        return new HardConflictService(ledger, intents, cases, holds, atomic, notifications, Clock.systemUTC(),
+                UUID::randomUUID);
+    }
+
+    @Bean
+    public ReviewCaseService reviewCaseService(ReviewCasePort cases, PaymentIntentPort intents,
+                                               PaymentLedgerPort ledger, PaymentOutboxPort outbox,
+                                               CaseNotificationPort notifications, Atomic atomic) {
+        return new ReviewCaseService(cases, intents, ledger, outbox, notifications, atomic, Clock.systemUTC(),
+                UUID::randomUUID);
     }
 
     @Bean

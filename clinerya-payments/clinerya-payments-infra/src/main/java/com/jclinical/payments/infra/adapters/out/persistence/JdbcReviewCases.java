@@ -54,6 +54,29 @@ public class JdbcReviewCases implements ReviewCasePort {
     private static final String SELECT_BY_TRANSACTION = "SELECT " + COLUMNS
             + " FROM payments.payment_review_cases WHERE transaction_id = ? ORDER BY opened_at, case_type";
 
+    private static final String SET_DISPOSITION = """
+            UPDATE payments.payment_review_cases
+            SET accounting_disposition = ?, updated_at = now(), version = version + 1
+            WHERE id = ? AND status = 'OPEN'
+            """;
+
+    /** CAS OPEN -> RESOLVED; la guarda de disposición evita violar {@code ck_payment_review_cases_resolved}. */
+    private static final String RESOLVE = """
+            UPDATE payments.payment_review_cases
+            SET status = 'RESOLVED', resolved_at = ?, resolution_note = ?, updated_at = now(), version = version + 1
+            WHERE id = ? AND status = 'OPEN'
+              AND (transaction_id IS NULL OR accounting_disposition IS NOT NULL)
+            """;
+
+    private static final String SELECT_LOG = """
+            SELECT case_id, action, actor_staff_id, actor_role, from_status, to_status, note, created_at
+            FROM payments.payment_review_case_log WHERE case_id = ? ORDER BY id
+            """;
+
+    private static final String SELECT_OPEN_BY_CLINIC = "SELECT " + COLUMNS
+            + " FROM payments.payment_review_cases WHERE clinic_id = ? AND status = 'OPEN'"
+            + " ORDER BY opened_at, id LIMIT ?";
+
     protected final JdbcTemplate jdbc;
 
     public JdbcReviewCases(JdbcTemplate jdbc) {
@@ -91,7 +114,28 @@ public class JdbcReviewCases implements ReviewCasePort {
         return jdbc.query(SELECT_BY_TRANSACTION, (rs, rowNum) -> map(rs), transactionId);
     }
 
-    void appendLog(CaseLogEntry entry) {
+    @Override
+    public boolean setDisposition(UUID caseId, AccountingDisposition disposition) {
+        return jdbc.update(SET_DISPOSITION, disposition.name(), caseId) == 1;
+    }
+
+    @Override
+    public boolean resolve(UUID caseId, Instant resolvedAt, String resolutionNote) {
+        return jdbc.update(RESOLVE, Timestamp.from(resolvedAt), resolutionNote, caseId) == 1;
+    }
+
+    @Override
+    public List<CaseLogEntry> log(UUID caseId) {
+        return jdbc.query(SELECT_LOG, (rs, rowNum) -> mapLog(rs), caseId);
+    }
+
+    @Override
+    public List<ReviewCase> findOpenByClinic(UUID clinicId, int limit) {
+        return jdbc.query(SELECT_OPEN_BY_CLINIC, (rs, rowNum) -> map(rs), clinicId, limit);
+    }
+
+    @Override
+    public void appendLog(CaseLogEntry entry) {
         jdbc.update(INSERT_LOG, entry.caseId(), entry.action(), entry.actorStaffId(), entry.actorRole(),
                 entry.fromStatus(), entry.toStatus(), entry.note(), Timestamp.from(entry.at()));
     }
@@ -112,5 +156,17 @@ public class JdbcReviewCases implements ReviewCasePort {
                 rs.getTimestamp("opened_at").toInstant(),
                 resolved,
                 rs.getString("resolution_note"));
+    }
+
+    static CaseLogEntry mapLog(ResultSet rs) throws SQLException {
+        return new CaseLogEntry(
+                rs.getObject("case_id", UUID.class),
+                rs.getString("action"),
+                rs.getObject("actor_staff_id", UUID.class),
+                rs.getString("actor_role"),
+                rs.getString("from_status"),
+                rs.getString("to_status"),
+                rs.getString("note"),
+                rs.getTimestamp("created_at").toInstant());
     }
 }

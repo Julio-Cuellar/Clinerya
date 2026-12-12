@@ -433,4 +433,24 @@ class HardConflictServiceTest {
         assertEquals(1, store.findByTransaction("tx_1").size());
         assertEquals(ReviewCaseType.LATE, store.findByTransaction("tx_1").get(0).type());
     }
+
+    // ---- notificación de casos nuevos (puerto de B11) ----
+
+    @Test
+    void everyNewCaseIsNotifiedOnceAndAReplayNeverNotifiesAgain() {
+        com.jclinical.payments.domain.testsupport.RecordingNotifications notifications =
+                new com.jclinical.payments.domain.testsupport.RecordingNotifications();
+        HardConflictService notifying = new HardConflictService(store, store, store, holds, store, notifications,
+                Clock.fixed(NOW, ZoneOffset.UTC), () -> new UUID(0, ids.incrementAndGet()));
+        store.put(intent(ISSUED));
+
+        notifying.record(payment("tx_1"));
+        assertTrue(notifications.sent.isEmpty(), "la primaria limpia no abre caso");
+        notifying.record(payment("tx_2"));
+        notifying.record(payment("tx_2"));
+
+        assertEquals(1, notifications.sent.size());
+        assertEquals(ReviewCaseType.DUPLICATE, notifications.sent.get(0).type());
+        assertEquals(CLINIC, notifications.sent.get(0).clinicId());
+    }
 }

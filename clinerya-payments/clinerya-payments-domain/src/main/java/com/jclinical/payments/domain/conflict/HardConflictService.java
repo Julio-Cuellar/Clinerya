@@ -12,6 +12,7 @@ import com.jclinical.payments.domain.ledger.PaymentLedgerPort;
 import com.jclinical.payments.domain.ledger.PaymentTransaction;
 import com.jclinical.payments.domain.ledger.TransactionClass;
 import com.jclinical.payments.domain.review.CaseLogEntry;
+import com.jclinical.payments.domain.review.CaseNotificationPort;
 import com.jclinical.payments.domain.review.CaseOpenResult;
 import com.jclinical.payments.domain.review.ReviewCase;
 import com.jclinical.payments.domain.review.ReviewCasePort;
@@ -53,9 +54,18 @@ public class HardConflictService {
     private final Atomic atomic;
     private final Clock clock;
     private final Supplier<UUID> ids;
+    private final CaseNotificationPort notifications;
 
     public HardConflictService(PaymentLedgerPort ledger, PaymentIntentPort intents, ReviewCasePort cases,
                                HoldReadPort holds, Atomic atomic, Clock clock, Supplier<UUID> ids) {
+        this(ledger, intents, cases, holds, atomic, CaseNotificationPort.NONE, clock, ids);
+    }
+
+    /** Con aviso in-app de cada caso nuevo (se invoca dentro de la transacción: ver {@link CaseNotificationPort}). */
+    public HardConflictService(PaymentLedgerPort ledger, PaymentIntentPort intents, ReviewCasePort cases,
+                               HoldReadPort holds, Atomic atomic, CaseNotificationPort notifications, Clock clock,
+                               Supplier<UUID> ids) {
+        this.notifications = notifications;
         this.ledger = ledger;
         this.intents = intents;
         this.cases = cases;
@@ -157,6 +167,9 @@ public class HardConflictService {
         CaseOpenResult result = cases.openIfAbsent(
                 ReviewCase.open(caseId, intent.clinicId(), intent.id(), transactionId, type, null, now),
                 CaseLogEntry.opened(caseId, type, null, now));
+        if (result.created()) {
+            notifications.caseOpened(intent.clinicId(), result.reviewCase().id(), type);
+        }
         return result.reviewCase();
     }
 

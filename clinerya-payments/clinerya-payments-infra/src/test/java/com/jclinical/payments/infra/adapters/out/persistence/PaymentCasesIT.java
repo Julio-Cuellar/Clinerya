@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -102,5 +103,38 @@ class PaymentCasesIT {
         assertEquals("tx_1", snapshot.primaryTransactionId());
         assertTrue(intents.compareAndSetStatus(INTENT, PaymentIntentStatus.ISSUED, PaymentIntentStatus.REVIEW_REQUIRED));
         assertFalse(intents.compareAndSetStatus(INTENT, PaymentIntentStatus.ISSUED, PaymentIntentStatus.REVIEW_REQUIRED));
+    }
+
+    @Test
+    void overrideToPaidNeedsASettledPaymentAndFillsThePaidColumnsFromTheLedger() {
+        jdbc.update("UPDATE payments.payment_intents SET status = 'REVIEW_REQUIRED' WHERE id = ?", INTENT);
+        assertFalse(intents.overrideReviewToPaid(INTENT), "sin pago liquidado no hay override (O-Q)");
+        assertEquals(1, intents.findReviewRequiredWithoutCase(10).size());
+
+        ledger.append(tx("tx_1", 15_000, TransactionClass.PRIMARY));
+        assertTrue(intents.overrideReviewToPaid(INTENT));
+        assertFalse(intents.overrideReviewToPaid(INTENT), "el segundo override pierde el compare-and-set");
+
+        IntentSnapshot paid = intents.lockAndFind(INTENT).orElseThrow();
+        assertEquals(PaymentIntentStatus.PAID, paid.status());
+        assertEquals(15_000L, paid.paidAmountCents());
+        assertEquals(PAID_AT, paid.paidAt());
+    }
+
+    @Test
+    void aCaseWithMoneyDoesNotResolveWithoutDispositionAndTheLogKeepsInsertionOrder() {
+        ledger.append(tx("tx_1", 15_000, TransactionClass.PRIMARY));
+        UUID id = UUID.randomUUID();
+        cases.openIfAbsent(ReviewCase.open(id, CLINIC, INTENT, "tx_1", ReviewCaseType.SLOT_LOST, null, PAID_AT),
+                CaseLogEntry.opened(id, ReviewCaseType.SLOT_LOST, null, PAID_AT));
+
+        assertFalse(cases.resolve(id, PAID_AT, "nota de resolucion"));
+        assertTrue(cases.setDisposition(id, com.jclinical.payments.domain.review.AccountingDisposition.REFUND));
+        assertTrue(cases.resolve(id, PAID_AT, "nota de resolucion"));
+        assertFalse(cases.resolve(id, PAID_AT, "nota de resolucion"));
+        cases.appendLog(new CaseLogEntry(id, "RESOLVED", null, "ADMIN", "OPEN", "RESOLVED", "nota", PAID_AT));
+
+        assertEquals(List.of("OPENED", "RESOLVED"), cases.log(id).stream().map(CaseLogEntry::action).toList());
+        assertTrue(cases.findOpenByClinic(CLINIC, 10).isEmpty());
     }
 }

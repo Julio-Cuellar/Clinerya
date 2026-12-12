@@ -92,4 +92,39 @@ class JdbcPaymentIntentsTest {
         assertNull(snapshot.paidAt());
         assertTrue(snapshot.hasRecordedPayment());
     }
+
+    @Test
+    void theOverrideIsACompareAndSetFromReviewRequiredGuardedByASettledPaymentInTheWhereClause() {
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1, 0);
+
+        assertTrue(intents.overrideReviewToPaid(ID));
+        assertFalse(intents.overrideReviewToPaid(ID));
+
+        List<Object> call = java.util.Arrays.asList(
+                mockingDetails(jdbc).getInvocations().iterator().next().getArguments());
+        String sql = call.get(0).toString();
+        assertTrue(sql.contains("SET status = 'PAID'"));
+        assertTrue(sql.contains("i.status = 'REVIEW_REQUIRED'"));
+        assertTrue(sql.contains("p.transaction_class = 'PRIMARY'"));
+        assertTrue(sql.contains("p.transaction_id IS NOT NULL OR (i.paid_at IS NOT NULL AND i.paid_amount_cents IS NOT NULL)"));
+        assertTrue(sql.contains("paid_amount_cents = COALESCE(i.paid_amount_cents, p.amount_cents)"));
+        assertTrue(sql.contains("paid_at = COALESCE(i.paid_at, p.paid_at)"));
+        assertTrue(sql.contains("version = i.version + 1"));
+        assertEquals(List.of(ID), call.subList(1, call.size()));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void intentsInReviewWithoutAnyCaseAreListedOldestFirstWithTheBatchLimit() {
+        intents.findReviewRequiredWithoutCase(50);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), eq(50));
+        String text = sql.getValue();
+        assertTrue(text.contains("i.status = 'REVIEW_REQUIRED'"));
+        assertTrue(text.contains("NOT EXISTS (SELECT 1 FROM payments.payment_review_cases c WHERE c.intent_id = i.id)"));
+        assertTrue(text.contains("ORDER BY i.updated_at, i.id"));
+        assertTrue(text.contains("LIMIT ?"));
+        assertFalse(text.contains("FOR UPDATE"), "se bloquea cada intent al abrir su caso, no todo el lote");
+    }
 }

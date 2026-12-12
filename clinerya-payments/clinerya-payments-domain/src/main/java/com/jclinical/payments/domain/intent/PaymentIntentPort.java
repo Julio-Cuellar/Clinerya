@@ -1,5 +1,6 @@
 package com.jclinical.payments.domain.intent;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,4 +23,21 @@ public interface PaymentIntentPort {
      *         Solo quien obtiene {@code true} produce efectos.
      */
     boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next);
+
+    /**
+     * Override D5 (B11): {@code REVIEW_REQUIRED → PAID} por compare-and-set, solo si el intent ya
+     * tiene un pago liquidado y registrado (una transacción {@code PRIMARY} en el ledger o
+     * {@code paid_at}/{@code paid_amount_cents}); completa esas columnas desde la transacción primaria
+     * si faltan, porque {@code PAID} las exige (CHECK). La misma guarda va en el {@code WHERE}
+     * (defensa en profundidad).
+     *
+     * @return {@code true} si actualizó exactamente 1 fila
+     */
+    boolean overrideReviewToPaid(UUID intentId);
+
+    /**
+     * @return hasta {@code limit} intents en {@code REVIEW_REQUIRED} sin ningún caso de revisión (F-06),
+     *         los más antiguos primero
+     */
+    List<IntentSnapshot> findReviewRequiredWithoutCase(int limit);
 }

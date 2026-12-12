@@ -38,6 +38,11 @@ public record IntentSnapshot(
         return primaryTransactionId != null || (paidAt != null && paidAmountCents != null);
     }
 
+    public IntentSnapshot withId(UUID newId) {
+        return new IntentSnapshot(newId, clinicId, appointmentRequestId, attemptNumber, holdId, status, chargeId,
+                amountCents, currency, expiresAt, primaryTransactionId, paidAmountCents, paidAt, failureReason);
+    }
+
     public IntentSnapshot withStatus(PaymentIntentStatus newStatus) {
         return new IntentSnapshot(id, clinicId, appointmentRequestId, attemptNumber, holdId, newStatus, chargeId,
                 amountCents, currency, expiresAt, primaryTransactionId, paidAmountCents, paidAt, failureReason);
