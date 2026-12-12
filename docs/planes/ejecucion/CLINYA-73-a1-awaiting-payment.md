@@ -8,7 +8,7 @@ Agente: Claude C1. Rama: `CLINYA-73-a1-awaiting-payment`. Plan: CLINYA-2 v4.19, 
 |---|---|---|
 | 1 Agenda | `267dd52` | `renewHold` (E13: CAS desde ACTIVE bajo el bloqueo del médico, nunca acorta, rechaza `expires_at <= now`), `HoldTime` (única conversión Instant↔hora civil, I11), CAS en `releaseHold`/`bookHeldSlot`. |
 | 2 Automation | `04113aa` | Migración M5, estados `AWAITING_PAYMENT`/`PAYMENT_FAILED`/`PAYMENT_BOOKING_FAILED`, columnas de pago, `consumed_events`, `DepositDecisionPort`, `PaymentWindowPolicy`, `HoldInfo`, `renew`/`lockSchedule`, CAS y barrido del repositorio. |
-| 3 Contrato y flujos | (ver `git log`, tercer commit) | `request.resolved` ampliado, `PAYMENT_REQUIRED`, `accept`/`choose` con anticipo (C-3/C-5), chat sin confirmar cita, barrido E10 por solicitud, wiring Spring. |
+| 3 Contrato y flujos | `df4ff8f` | `request.resolved` ampliado, `PAYMENT_REQUIRED`, `accept`/`choose` con anticipo (C-3/C-5), chat sin confirmar cita, barrido E10 por solicitud, wiring Spring. |
 
 ## 2. Pruebas
 
