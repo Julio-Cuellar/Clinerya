@@ -46,7 +46,7 @@ public final class DomainEventRoutingInventory {
             Map.entry(DomainEventRoutingKeys.BILLING_INVOICE_PAID, "accounting"),
             Map.entry(DomainEventRoutingKeys.BILLING_PAYMENT_FAILED, "notifications"),
             Map.entry(DomainEventRoutingKeys.BILLING_ENTITLEMENT_CHANGED, "notifications"),
-            Map.entry(DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED, "automation"),
+            Map.entry(DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED, "automation,payments"),
             Map.entry(DomainEventRoutingKeys.WHATSAPP_MESSAGE_RECEIVED, "automation"));
 
     /** Claves que hoy no tienen consumidor: se enlazan al buzon {@code domain.unconsumed}. */

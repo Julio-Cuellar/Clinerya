@@ -23,10 +23,15 @@ public class PaymentsRabbitConfig {
     public static final String BOOKING_FAILED_QUEUE = "payments.booking.failed";
 
     /**
-     * Cola de {@code payment.retry.requested}. <b>Reservada para B6b</b>: hasta que exista el consumidor (y el
-     * productor, A6, aun no expone el reintento) los mensajes se conservan en la cola; no hay listener
-     * ({@code @RabbitListener}) sobre ella a proposito. Se declara ahora para que la clave tenga destino
-     * enlazado y {@code mandatory} no devuelva el evento.
+     * B6: cola propia de Payments para {@code appointment.request.resolved} (Automation tiene la suya; cada consumidor
+     * recibe su copia). Comparte con la de Automation la clave de dead letter, que es la clave del evento.
+     */
+    public static final String REQUEST_RESOLVED_QUEUE = "payments.request.resolved";
+
+    /**
+     * Cola de {@code payment.retry.requested} (B6b). El listener existe solo con la emision habilitada
+     * ({@code app.payments.codi.issuance-enabled}); mientras tanto los mensajes se conservan en la cola. Siempre se
+     * declara para que la clave tenga destino enlazado y {@code mandatory} no devuelva el evento.
      */
     public static final String RETRY_REQUESTED_QUEUE = "payments.retry.requested";
 
@@ -41,7 +46,18 @@ public class PaymentsRabbitConfig {
                 DomainEventRoutingKeys.APPOINTMENT_BOOKING_FAILED);
     }
 
-    /** Reservada para B6b: ver {@link #RETRY_REQUESTED_QUEUE}. Sin listener hasta entonces. */
+    @Bean
+    public Queue paymentsRequestResolvedQueue() {
+        return EventQueues.consumerQueue(REQUEST_RESOLVED_QUEUE, DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED);
+    }
+
+    @Bean
+    public Binding paymentsRequestResolvedBinding(Queue paymentsRequestResolvedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(paymentsRequestResolvedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED);
+    }
+
+    /** B6b: ver {@link #RETRY_REQUESTED_QUEUE}. */
     @Bean
     public Queue paymentsRetryRequestedQueue() {
         return EventQueues.consumerQueue(RETRY_REQUESTED_QUEUE, DomainEventRoutingKeys.PAYMENT_RETRY_REQUESTED);
