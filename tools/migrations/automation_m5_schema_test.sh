@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Prueba de la migracion M5 (CLINYA-73, A1): automation.appointment_requests espera el anticipo.
 # Requiere PostgreSQL (createdb/dropdb/psql en el PATH, con un rol que pueda crear bases). Sigue el patron
-# de payments_m2_schema_test.sh. Cubre base vacia y base con datos previos (regla 1.7): aplica V60 y V74
-# sobre un stub minimo de automation.conversations, inserta una solicitud heredada y despues aplica M5.
+# de payments_m2_schema_test.sh. Cubre base vacia y base con datos previos (regla 1.7): aplica V60, V68 y V74
+# sobre un stub minimo de automation.conversations y automation.clinic_channel_settings (tablas de
+# migraciones anteriores que V68 altera), inserta una solicitud heredada y despues aplica M5.
+# Prerrequisitos de la cadena: V74 altera automation.agent_pending_actions, que crea V68.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -36,8 +38,10 @@ createdb -- "$db_name"
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_name" <<'SQL'
 CREATE SCHEMA automation;
 CREATE TABLE automation.conversations (id uuid PRIMARY KEY);
+CREATE TABLE automation.clinic_channel_settings (clinic_id uuid PRIMARY KEY);
 SQL
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_name" --file="$migrations/V60__automation_appointment_requests.sql"
+psql -X -v ON_ERROR_STOP=1 --dbname="$db_name" --file="$migrations/V68__automation_conversational_agent.sql"
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_name" --file="$migrations/V74__automation_request_service.sql"
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_name" <<'SQL'
 INSERT INTO automation.conversations (id) VALUES ('10000000-0000-0000-0000-000000000001');

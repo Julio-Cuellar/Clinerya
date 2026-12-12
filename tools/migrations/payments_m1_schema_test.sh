@@ -25,11 +25,12 @@ fail() {
     exit 1
 }
 
+# Crea una base temporal y deja su nombre en la variable NEW_DB. No se invoca dentro de $(...): un
+# subshell perderia el registro en dbs y cleanup no borraria las bases.
 new_db() {
-    local name="m1_test_${1}_${suffix}"
-    dbs+=("$name")
-    createdb -- "$name"
-    printf '%s' "$name"
+    NEW_DB="m1_test_${1}_${suffix}"
+    dbs+=("$NEW_DB")
+    createdb -- "$NEW_DB"
 }
 
 assert_scalar() {
@@ -55,7 +56,7 @@ clinic2=20000000-0000-0000-0000-000000000002
 bank=a0000000-0000-0000-0000-000000000001
 
 # ---------- Escenario A: base vacia ----------
-db_a=$(new_db a)
+new_db a; db_a=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$migration" >/dev/null
 
 run "$db_a" "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id)
@@ -84,8 +85,19 @@ assert_scalar "$db_a" 'enabled vale FALSE por defecto (sin anticipo)' \
     "SELECT enabled::int FROM payments.deposit_policies WHERE clinic_id = '$clinic2';" '0'
 
 bad_clinic=20000000-0000-0000-0000-0000000000ff
-assert_rejected "$db_a" 'modo desconocido se rechaza' 'ck_deposit_policies_mode' \
+# Un modo desconocido lo rechazan dos CHECK a la vez; PostgreSQL evalua los CHECK por orden alfabetico y
+# reporta el primero que falla (ck_deposit_policies_amount), de modo que ck_deposit_policies_mode no se
+# ve en una insercion normal. Se comprueba (1) el rechazo de la fila y (2) el CHECK de modo por si solo,
+# quitando el de monto dentro de una transaccion que nunca se confirma (el error aborta el script SQL
+# enviado por --command y la conexion se cierra sin COMMIT).
+assert_rejected "$db_a" 'modo desconocido se rechaza' 'violates check constraint' \
     "INSERT INTO payments.deposit_policies (clinic_id, mode, fixed_amount_cents, qr_ttl_seconds) VALUES ('$bad_clinic', 'MIXED', 100, 600);"
+assert_rejected "$db_a" 'el CHECK de modo rechaza un modo desconocido aunque no exista el de monto' 'ck_deposit_policies_mode' \
+    "BEGIN; ALTER TABLE payments.deposit_policies DROP CONSTRAINT ck_deposit_policies_amount;
+     INSERT INTO payments.deposit_policies (clinic_id, mode, fixed_amount_cents, qr_ttl_seconds) VALUES ('$bad_clinic', 'MIXED', 100, 600);
+     COMMIT;"
+assert_scalar "$db_a" 'la comprobacion anterior no dejo cambios (el CHECK de monto sigue existiendo)' \
+    "SELECT count(*) FROM pg_constraint WHERE conname = 'ck_deposit_policies_amount' AND conrelid = 'payments.deposit_policies'::regclass;" '1'
 assert_rejected "$db_a" 'FIXED con monto 0 se rechaza' 'ck_deposit_policies_amount' \
     "INSERT INTO payments.deposit_policies (clinic_id, mode, fixed_amount_cents, qr_ttl_seconds) VALUES ('$bad_clinic', 'FIXED', 0, 600);"
 assert_rejected "$db_a" 'FIXED sin monto se rechaza' 'ck_deposit_policies_amount' \
@@ -111,7 +123,7 @@ assert_scalar "$db_a" 'M1 no guarda secretos: ninguna columna se llama key, secr
     "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'payments' AND table_name IN ('clinic_pey_accounts', 'deposit_policies') AND column_name ~ '(secret|password|^api_key$|^key$)';" '0'
 
 # ---------- Escenario B: base con datos de payments ----------
-db_b=$(new_db b)
+new_db b; db_b=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m2" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m_unknown" >/dev/null
 run "$db_b" "INSERT INTO payments.payment_intents (id, clinic_id, doctor_staff_id, appointment_request_id, patient_id, patient_hmac, channel, status, amount_cents)
@@ -123,7 +135,7 @@ assert_scalar "$db_b" 'con datos previos: las tablas de M1 existen y estan vacia
     "SELECT (SELECT count(*) FROM payments.clinic_pey_accounts) + (SELECT count(*) FROM payments.deposit_policies);" '0'
 
 # ---------- Escenario C: reversion y reaplicacion ----------
-db_c=$(new_db c)
+new_db c; db_c=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$migration" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" >/dev/null <<'SQL'
 BEGIN;
