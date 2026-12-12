@@ -44,8 +44,8 @@ import java.util.stream.Collectors;
  * lo declara como bean y reemplaza este.
  *
  * <p>Propiedad {@code app.payments.pey.settled-event-types} (lista separada por comas, por defecto
- * {@code payment.completed}): tipos de evento de la bandeja que significan pago liquidado.
- * Provisional hasta tener la documentación de Pey.
+ * {@code codi.qr.payment_received,codi.pn.payment_received}, los dos eventos documentados por Pey):
+ * tipos de evento de la bandeja que significan pago liquidado.
  */
 @Configuration
 public class PaymentCasesConfig {
@@ -124,7 +124,7 @@ public class PaymentCasesConfig {
     @Bean
     public InboxTransactionSource inboxTransactionSource(
             JdbcTemplate jdbc, ObjectMapper objectMapper,
-            @Value("${app.payments.pey.settled-event-types:payment.completed}") String settledEventTypes) {
+            @Value("${app.payments.pey.settled-event-types:codi.qr.payment_received,codi.pn.payment_received}") String settledEventTypes) {
         return new JdbcInboxTransactionSource(jdbc, objectMapper, parseTypes(settledEventTypes));
     }
 

@@ -35,7 +35,7 @@ class PeyWebhookControllerTest {
     private static final String SECRET = "whsec_" + Base64.getEncoder().encodeToString(KEY);
     private static final long NOW = 1_765_300_000L;
     private static final String BODY =
-            "{\"type\":\"payment.completed\",\"data\":{\"transactionId\":\"01JEXYZ\",\"chargeId\":\"chg_1\",\"amountCents\":15000}}";
+            "{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"01JEXYZ\",\"codiQrId\":\"chg_1\",\"amount\":150}";
 
     private final List<InboxEntry> stored = new ArrayList<>();
     private InboxResult next = InboxResult.NEW;

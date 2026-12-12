@@ -6,22 +6,26 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jclinical.payments.domain.webhook.PeyWebhookFields;
 import com.jclinical.payments.domain.webhook.PeyWebhookPayloadReader;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
- * Lee solo los campos mínimos del cuerpo de Pey.
+ * Lee solo los campos mínimos del cuerpo de Pey, según su documentación
+ * (docs.pey.mx/docs/webhooks/codi/qr y /pn): cuerpo plano con {@code type}, {@code transactionId},
+ * {@code codiQrId} (solo en QR) y {@code amount} en pesos MXN (número decimal).
  *
- * <p><b>Rutas provisionales:</b> hasta tener el webhook real (B3 verifica la documentación de Pey),
- * se usan las de los cuerpos sintéticos. Si Pey usa otras, solo cambian estas constantes y sus
- * pruebas. El monto solo se acepta como entero en centavos; un decimal o un texto se ignora (null)
- * y la conciliación lo trata como monto desconocido.
+ * <p>El monto se convierte a centavos de forma exacta; un texto, un negativo, cero o una fracción de
+ * centavo se ignoran (null) y la conciliación lo trata como monto desconocido. En un pago por push no
+ * hay {@code codiQrId}: la respuesta de emisión de Pey devuelve el {@code transactionId}, así que ese es
+ * el identificador del cobro ({@code chargeId}) que enlaza con el intent.
  */
 public class JacksonPeyWebhookPayloadReader implements PeyWebhookPayloadReader {
 
     static final String TYPE = "/type";
-    static final String TRANSACTION_ID = "/data/transactionId";
-    static final String CHARGE_ID = "/data/chargeId";
-    static final String PAID_AMOUNT_CENTS = "/data/amountCents";
+    static final String TRANSACTION_ID = "/transactionId";
+    static final String CHARGE_ID = "/codiQrId";
+    static final String PUSH_PREFIX = "codi.pn.";
+    static final String PAID_AMOUNT_PESOS = "/amount";
 
     private final ObjectMapper objectMapper;
 
@@ -40,16 +44,33 @@ public class JacksonPeyWebhookPayloadReader implements PeyWebhookPayloadReader {
         if (root == null || !root.isObject()) {
             return Optional.empty();
         }
+        String type = text(root.at(TYPE));
+        String transactionId = text(root.at(TRANSACTION_ID));
+        String chargeId = text(root.at(CHARGE_ID));
+        if (chargeId == null && type != null && type.startsWith(PUSH_PREFIX)) {
+            chargeId = transactionId;
+        }
         return Optional.of(new PeyWebhookFields(
-                text(root.at(TYPE)), text(root.at(TRANSACTION_ID)), text(root.at(CHARGE_ID)),
-                cents(root.at(PAID_AMOUNT_CENTS))));
+                type, transactionId, chargeId,
+                centsFromPesos(root.at(PAID_AMOUNT_PESOS))));
     }
 
     private static String text(JsonNode node) {
         return node.isTextual() && !node.asText().isBlank() ? node.asText() : null;
     }
 
-    private static Long cents(JsonNode node) {
-        return node.isIntegralNumber() && node.canConvertToLong() && node.asLong() >= 0 ? node.asLong() : null;
+    private static Long centsFromPesos(JsonNode node) {
+        if (!node.isNumber()) {
+            return null;
+        }
+        try {
+            BigDecimal cents = node.decimalValue().movePointRight(2);
+            if (cents.signum() <= 0 || cents.stripTrailingZeros().scale() > 0) {
+                return null;
+            }
+            return cents.longValueExact();
+        } catch (ArithmeticException | NumberFormatException ex) {
+            return null;
+        }
     }
 }

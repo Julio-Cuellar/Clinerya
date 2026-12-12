@@ -10,7 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -26,8 +26,10 @@ import java.util.UUID;
  */
 public class JdbcInboxTransactionSource implements InboxTransactionSource {
 
-    static final String PAID_AT = "/data/paidAt";
-    static final String CURRENCY = "/data/currency";
+    static final String PAID_AT = "/datePaid";
+    /** Pey solo cobra CoDi y documenta todos sus montos en MXN; el webhook no trae moneda. */
+    static final String CODI_EVENT_PREFIX = "codi.";
+    static final String CODI_CURRENCY = "MXN";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -47,7 +49,7 @@ public class JdbcInboxTransactionSource implements InboxTransactionSource {
         List<String> types = List.copyOf(settledEventTypes);
         String placeholders = String.join(", ", types.stream().map(t -> "?").toList());
         String sql = """
-                SELECT b.webhook_id, b.status, b.transaction_id, i.id AS intent_id, b.charge_id,
+                SELECT b.webhook_id, b.status, b.event_type, b.transaction_id, i.id AS intent_id, b.charge_id,
                        b.paid_amount_cents, b.raw_body
                 FROM payments.pey_webhook_inbox b
                 LEFT JOIN payments.payment_intents i ON i.pey_charge_id = b.charge_id
@@ -75,7 +77,7 @@ public class JdbcInboxTransactionSource implements InboxTransactionSource {
                 rs.getObject("intent_id", UUID.class),
                 rs.getString("charge_id"),
                 rs.getObject("paid_amount_cents", Long.class),
-                currency(body),
+                currency(rs.getString("event_type")),
                 paidAt(body));
     }
 
@@ -91,21 +93,21 @@ public class JdbcInboxTransactionSource implements InboxTransactionSource {
     }
 
     private static Instant paidAt(JsonNode body) {
-        if (body == null || !body.at(PAID_AT).isTextual()) {
+        if (body == null || !body.at(PAID_AT).isIntegralNumber() || !body.at(PAID_AT).canConvertToLong()) {
+            return null;
+        }
+        long seconds = body.at(PAID_AT).asLong();
+        if (seconds <= 0) {
             return null;
         }
         try {
-            return Instant.parse(body.at(PAID_AT).asText());
-        } catch (DateTimeParseException ex) {
+            return Instant.ofEpochSecond(seconds);
+        } catch (DateTimeException ex) {
             return null;
         }
     }
 
-    private static String currency(JsonNode body) {
-        if (body == null || !body.at(CURRENCY).isTextual()) {
-            return null;
-        }
-        String value = body.at(CURRENCY).asText();
-        return value.matches("[A-Z]{3}") ? value : null;
+    private static String currency(String eventType) {
+        return eventType != null && eventType.startsWith(CODI_EVENT_PREFIX) ? CODI_CURRENCY : null;
     }
 }
