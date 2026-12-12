@@ -79,7 +79,7 @@ export function PatientsPanel({
 
   return (
     <section className="dashboard-grid">
-      <article className="panel full">
+      <article className="panel full patients-list-panel">
         <div className="panel-heading">
           <h2>Pacientes</h2>
           <span className="badge neutral">{patients.length}</span>
