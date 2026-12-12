@@ -378,7 +378,7 @@ export function SettingsScreen({
                     Plan vigente de la clínica y consumo frente a sus límites.
                   </p>
                 </div>
-                <PlanSettingsPanel clinicId={clinicId} />
+                <PlanSettingsPanel clinicId={clinicId} platformAdmin={user.platformAdmin} />
               </div>
             )}
 

@@ -54,9 +54,16 @@ export function OnboardingGate({
   }, [loadPlan]);
 
   useEffect(() => {
-    if (!clinicId || !isOwner) return;
-    planApi.manualAssignmentAvailable(clinicId).then(() => setCanAssign(true)).catch(() => setCanAssign(false));
-  }, [clinicId, isOwner]);
+    if (!clinicId || !isOwner || user.platformAdmin !== true) {
+      setCanAssign(false);
+      return;
+    }
+    let cancelled = false;
+    planApi.manualAssignmentAvailable(clinicId)
+      .then(() => { if (!cancelled) setCanAssign(true); })
+      .catch(() => { if (!cancelled) setCanAssign(false); });
+    return () => { cancelled = true; };
+  }, [clinicId, isOwner, user.platformAdmin]);
 
   const stage = !clinicId || !loaded
     ? "app"

@@ -13,6 +13,8 @@ export interface UserProfile {
   id: string;
   email: string;
   fullName: string;
+  /** Indica si el usuario administra la plataforma. */
+  platformAdmin?: boolean;
   phone?: string;
   avatarUrl?: string;
   emailVerified: boolean;
