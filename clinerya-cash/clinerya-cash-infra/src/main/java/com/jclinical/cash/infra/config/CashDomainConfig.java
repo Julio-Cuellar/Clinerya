@@ -91,6 +91,7 @@ public class CashDomainConfig {
     @org.springframework.boot.autoconfigure.condition.ConditionalOnBean({RegisterPeyTicketUseCase.class,
             com.jclinical.cash.domain.ports.out.PeyCashAccountPort.class})
     public com.jclinical.cash.domain.ports.in.HandleConfirmedPeyPaymentUseCase handleConfirmedPeyPaymentUseCase(
+            @org.springframework.beans.factory.annotation.Qualifier("registerPeyTicketUseCase")
             RegisterPeyTicketUseCase registerPeyTicket,
             com.jclinical.cash.domain.ports.out.PeyCashAccountPort accounts) {
         return new com.jclinical.cash.domain.service.ConfirmedPeyPaymentService(registerPeyTicket, accounts);
