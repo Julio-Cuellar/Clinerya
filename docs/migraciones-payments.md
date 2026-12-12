@@ -153,3 +153,50 @@ Se pierden las notificaciones guardadas. Con cobros reales se exportan antes.
 | Base vacía con M2 y luego M3 | 78 migraciones; `validate` válido. |
 | Base con datos (la del escenario B de M2) | M3 aplicada; las filas de billing y de payments quedan intactas; `validate` válido. |
 | `JdbcPeyWebhookInboxIT` contra esa base (`PAYMENTS_IT_JDBC_URL=...`) | 3/3: nuevo, reintento y duplicado de transacción con `duplicate_of`; cuerpo crudo intacto; los cuerpos no legibles se guardan una vez por `webhook_id`; con 8 entregas concurrentes de la misma transacción queda exactamente 1 `RECEIVED` y 7 `DUPLICATE`. |
+
+## M-unknown · `V20261212_1100__payments_m_unknown` (CLINYA-2, plan v4.19 §4 y §5)
+
+**Objetivo:** habilitar los estados `UNKNOWN` y `CLOSED` del intent, garantizar un solo intent vivo por solicitud, deduplicar comandos ya consumidos y registrar el evento origen del intent. Va antes de B6 (fase 0).
+
+### Objetos
+
+| Objeto | Para qué |
+|---|---|
+| `ck_payment_intents_status` (reemplazado) | Agrega `UNKNOWN` y `CLOSED` a los 9 estados de M2 (11 en total, los de §4). |
+| `ux_payment_intents_live_request` (único parcial sobre `appointment_request_id`) | Un solo intent vivo por solicitud: todo estado salvo `ISSUE_FAILED` y `CLOSED`. `EXPIRED`, `CANCELLED`, `REVIEW_REQUIRED`, `UNKNOWN` y `PAID` siguen bloqueando; solo `ISSUE_FAILED` y `CLOSED` permiten un intent nuevo. |
+| `payment_intents.source_event_id` `UUID` nullable + `ux_payment_intents_source_event` (único) | `eventId` de `request.resolved` que originó el intent. Nullable porque las filas anteriores no lo tienen; los `NULL` no chocan entre sí. |
+| `payment_intents.patient_hmac_kid` `VARCHAR(50)` nullable + `ck_payment_intents_patient_hmac_kid` | Versión de la llave HMAC con que se calculó `patient_hmac` (formato `[A-Za-z0-9._-]{1,50}`). Nullable: las filas anteriores no la registraron y no se inventa un valor. |
+| `payments.consumed_commands(command_id PK, outcome, request_id, reason, created_at)` | Un comando o evento rechazado no inserta intent, así que `source_event_id` no lo deduplica: el rechazo y la creación insertan aquí, en la misma TX que el outbox. Un replay lee el mismo `outcome` y nunca crea el intent rechazado. `outcome` es un código en mayúsculas (`^[A-Z][A-Z0-9_]*$`, p. ej. `REJECTED_EXPIRED`); `reason` es texto corto sin PII. Sin FK (regla 1.6). |
+| `idx_consumed_commands_request` | Consulta por solicitud. |
+
+### Orden y dependencias
+
+Depende de M2 (`V20261209_2100`). No toca tablas de otros módulos.
+
+### Compatibilidad y precondición
+
+Es aditiva salvo el `CHECK` (solo se amplía). El índice único de intent vivo se crea tras una comprobación: si alguna solicitud ya tuviera más de un intent vivo, la migración se detiene con el mensaje `M-unknown: N solicitud(es) tienen mas de un intent vivo`, sin cambios parciales (Flyway ejecuta el script en una transacción). Ningún código escribe aún en `payment_intents`, así que no se espera ese caso.
+
+### Reversión
+
+```sql
+BEGIN;
+DROP TABLE payments.consumed_commands;
+DROP INDEX payments.ux_payment_intents_live_request;
+DROP INDEX payments.ux_payment_intents_source_event;
+ALTER TABLE payments.payment_intents DROP COLUMN patient_hmac_kid;
+ALTER TABLE payments.payment_intents DROP COLUMN source_event_id;
+ALTER TABLE payments.payment_intents DROP CONSTRAINT ck_payment_intents_status;
+ALTER TABLE payments.payment_intents ADD CONSTRAINT ck_payment_intents_status CHECK (status IN (
+    'ASSESSING', 'ISSUING', 'ISSUED', 'ISSUE_FAILED', 'RISK_PENDING',
+    'PAID', 'REVIEW_REQUIRED', 'EXPIRED', 'CANCELLED'));
+DELETE FROM flyway_schema_history WHERE version = '20261212.1100';
+COMMIT;
+```
+Antes hay que migrar o borrar los intents en `UNKNOWN` o `CLOSED` (el `CHECK` anterior los rechaza) y se pierde el registro de comandos consumidos. Con cobros reales se exporta antes y la reversión requiere autorización aparte.
+
+### Pruebas
+
+`tools/migrations/payments_m_unknown_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía con M2 y M-unknown: estados aceptados y rechazados, un solo intent vivo y qué estados liberan la solicitud, `source_event_id` único, `patient_hmac_kid`, `consumed_commands` (replay, formato de `outcome`, sin FK); B) base con datos de M2: las filas se conservan; C) precondición con dos intents vivos; D) reversión y reaplicación. La tabla de transiciones legales del dominio está en `PaymentIntentTransitions` (`clinerya-payments-domain`, paquete `intent`) con pruebas por tabla.
+
+**Evidencia:** el entorno de esta ejecución no tiene PostgreSQL, Docker ni Flyway, así que el script de esquema **no se ejecutó**; solo se comprobó su sintaxis con `bash -n` y `tools/migrations/check_migrations.py`. Debe correrse en un entorno con PostgreSQL antes de integrar.
