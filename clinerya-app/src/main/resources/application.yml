@@ -88,6 +88,36 @@ app:
       # encendida y sin llave el arranque falla.
       patient-hmac-secret: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_SECRET:}
       patient-hmac-kid: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_KID:v1}
+    jobs:
+      # B12: jobs de expiracion y conciliacion (huerfanos ASSESSING/ISSUING, RISK_PENDING sin completed, ISSUED vencido,
+      # cierre de EXPIRED/CANCELLED, UNKNOWN sin webhook) y sus metricas. APAGADOS por defecto: al encenderlos se
+      # consulta a Pey (solo getCharge, nunca se emite) y exigen la clave de Pey. Duraciones ISO-8601.
+      enabled: ${APP_PAYMENTS_JOBS_ENABLED:false}
+      interval-ms: ${APP_PAYMENTS_JOBS_INTERVAL_MS:60000}
+      initial-delay-ms: ${APP_PAYMENTS_JOBS_INITIAL_DELAY_MS:30000}
+      # Intents por etapa y por ejecucion / consultas getCharge por etapa y por ejecucion (limita la carga sobre Pey).
+      batch-size: ${APP_PAYMENTS_JOBS_BATCH_SIZE:50}
+      lookup-batch-size: ${APP_PAYMENTS_JOBS_LOOKUP_BATCH_SIZE:20}
+      # N de F-05: debe superar el timeout de renewHold + el timeout total de PeyClient + un margen (el arranque lo valida).
+      orphan-after: ${APP_PAYMENTS_JOBS_ORPHAN_AFTER:PT3M}
+      # Gracia sobre expires_at antes de expirar un ISSUED (I12): margen operativo; la autoridad temporal es paidAt.
+      expiry-grace: ${APP_PAYMENTS_JOBS_EXPIRY_GRACE:PT120S}
+      # Espera desde EXPIRED/CANCELLED antes de cerrar (un webhook retrasado aun puede llevar EXPIRED a RISK_PENDING).
+      close-after: ${APP_PAYMENTS_JOBS_CLOSE_AFTER:PT5M}
+      # Si el cierre no se puede probar en este tiempo pasa a revision manual (§4).
+      close-give-up-after: ${APP_PAYMENTS_JOBS_CLOSE_GIVE_UP_AFTER:PT24H}
+      risk-pending:
+        # D-7: alerta si RISK_PENDING lleva mas de 5 min; R-04c: FRAUD_TIMEOUT pasado este plazo.
+        alert-after: ${APP_PAYMENTS_JOBS_RISK_ALERT_AFTER:PT5M}
+        timeout-after: ${APP_PAYMENTS_JOBS_RISK_TIMEOUT_AFTER:PT15M}
+      unknown:
+        alert-after: ${APP_PAYMENTS_JOBS_UNKNOWN_ALERT_AFTER:PT10M}
+        # Sin webhook en este plazo => revision manual. No puede ser menor que la vigencia maxima del QR (se valida).
+        review-after: ${APP_PAYMENTS_JOBS_UNKNOWN_REVIEW_AFTER:PT1H}
+      reconcile:
+        # Tipos de evento de la bandeja con los que se registra un pago que getCharge encontro y el webhook no trajo.
+        event-type-qr: ${APP_PAYMENTS_JOBS_EVENT_TYPE_QR:codi.qr.payment_received}
+        event-type-push: ${APP_PAYMENTS_JOBS_EVENT_TYPE_PUSH:codi.pn.payment_received}
     pey:
       # Vigencia maxima de un QR en Pey, en segundos (B2). Default 3600; debe ser >= 360 (minimo de Pey).
       max-qr-ttl-seconds: ${APP_PAYMENTS_PEY_MAX_QR_TTL_SECONDS:3600}

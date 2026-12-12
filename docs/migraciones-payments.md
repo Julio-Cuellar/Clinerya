@@ -304,3 +304,15 @@ Se pierden el ledger, los casos y los reembolsos: con cobros reales se exporta a
 | `idx_pey_webhook_inbox_charge` | Señal `previousWebhooksForIntent` del antifraude. |
 
 Aditiva; las filas anteriores quedan con las columnas nuevas en `NULL` (B8 las lee: sin `paid_at` van a revisión, nunca se inventa). **Reversión:** ver la cabecera del archivo. **Pruebas:** `tools/migrations/payments_webhook_dispatch_schema_test.sh` (A base vacía, B filas anteriores, C reversión y reaplicación; ejecutado contra PostgreSQL real) y `tools/migrations/payments_b8_b9_it.sh` (`PaymentWebhookPipelineIT`).
+
+## B12 · `V20261213_1130__payments_jobs_status_index` (CLINYA-78)
+
+**Objetivo:** que cada ejecución de los jobs de expiración y conciliación (cada minuto, con lotes) lea solo lo atascado. Solo índices; no cambia columnas, datos ni restricciones. Plan v4.19: §4 (filas que nombran a B12), E3, D-7, I12.
+
+| Índice | Para qué |
+|---|---|
+| `idx_payment_intents_stuck_status` (`status, updated_at`, parcial: `ASSESSING`, `ISSUING`, `UNKNOWN`, `RISK_PENDING`, `EXPIRED`, `CANCELLED`) | candidatos huérfanos / sin `completed` / sin webhook / por cerrar. `ISSUED` ya tiene `idx_payment_intents_issued_expiry` (M2). |
+| `idx_pey_webhook_inbox_intent_ref` (`intent_ref`, parcial `RECEIVED`/`FAILED`) | la prueba «no hay fila `RECEIVED`/`FAILED` para ese cobro» mira también el metadato del intent (un `UNKNOWN` no guardó el cobro). |
+| `idx_pey_webhook_inbox_unparseable` (`received_at`, parcial `UNPARSEABLE`) | buscar si alguna fila ilegible menciona un cobro. |
+
+**Reversión** (solo borra índices): ver la cabecera del archivo. **Pruebas:** `tools/migrations/payments_jobs_status_index_schema_test.sh` (A base vacía, B datos previos, C reversión y reaplicación) y `tools/migrations/payments_b12_jobs_it.sh` (`JdbcPaymentJobsStoreIT` y `PaymentJobsFlowIT` contra PostgreSQL real; Pey siempre es un doble).
