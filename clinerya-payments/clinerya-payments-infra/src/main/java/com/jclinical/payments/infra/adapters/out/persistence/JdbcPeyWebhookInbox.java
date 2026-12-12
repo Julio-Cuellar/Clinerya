@@ -23,8 +23,8 @@ public class JdbcPeyWebhookInbox implements PeyWebhookInboxPort {
     private static final String INSERT = """
             INSERT INTO payments.pey_webhook_inbox
                 (webhook_id, webhook_timestamp, event_type, transaction_id, charge_id, paid_amount_cents,
-                 raw_body, status, duplicate_of, received_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 raw_body, status, duplicate_of, received_at, intent_ref, paid_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             """;
 
@@ -63,7 +63,9 @@ public class JdbcPeyWebhookInbox implements PeyWebhookInboxPort {
                 entry.rawBody(),
                 status,
                 duplicateOf,
-                Timestamp.from(entry.receivedAt()));
+                Timestamp.from(entry.receivedAt()),
+                entry.intentRef(),
+                entry.paidAt() == null ? null : Timestamp.from(entry.paidAt()));
     }
 
     private boolean exists(String webhookId) {

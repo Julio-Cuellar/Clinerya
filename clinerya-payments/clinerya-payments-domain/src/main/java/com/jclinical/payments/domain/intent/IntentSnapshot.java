@@ -63,4 +63,16 @@ public record IntentSnapshot(
         return new IntentSnapshot(id, clinicId, appointmentRequestId, attemptNumber, holdId, status, chargeId,
                 amountCents, currency, expiresAt, transactionId, paidCents, paidInstant, failureReason);
     }
+
+    /** @return copia con el id del cobro de Pey (B8 lo enlaza cuando el intent estaba en {@code UNKNOWN}). */
+    public IntentSnapshot withChargeId(String newChargeId) {
+        return new IntentSnapshot(id, clinicId, appointmentRequestId, attemptNumber, holdId, status, newChargeId,
+                amountCents, currency, expiresAt, primaryTransactionId, paidAmountCents, paidAt, failureReason);
+    }
+
+    /** @return copia con otro código de motivo ({@code failure_reason}). */
+    public IntentSnapshot withFailureReason(String reason) {
+        return new IntentSnapshot(id, clinicId, appointmentRequestId, attemptNumber, holdId, status, chargeId,
+                amountCents, currency, expiresAt, primaryTransactionId, paidAmountCents, paidAt, reason);
+    }
 }

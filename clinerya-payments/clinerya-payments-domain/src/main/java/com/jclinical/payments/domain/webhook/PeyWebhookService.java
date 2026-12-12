@@ -54,7 +54,7 @@ public final class PeyWebhookService {
         String body = new String(rawBody, StandardCharsets.UTF_8);
         Optional<PeyWebhookFields> fields = reader.read(body);
         boolean parsed = fields.map(PeyWebhookFields::complete).orElse(false);
-        PeyWebhookFields read = fields.orElse(new PeyWebhookFields(null, null, null, null));
+        PeyWebhookFields read = fields.orElse(new PeyWebhookFields(null, null, null, null, null, null));
         InboxEntry entry = new InboxEntry(
                 webhookId.strip(),
                 Instant.ofEpochSecond(Long.parseLong(webhookTimestamp.strip())),
@@ -64,7 +64,9 @@ public final class PeyWebhookService {
                 read.paidAmountCents(),
                 body,
                 parsed,
-                now);
+                now,
+                read.intentRef(),
+                read.paidAt());
 
         InboxResult result = inbox.store(entry);
         if (result == InboxResult.REPLAY) {
