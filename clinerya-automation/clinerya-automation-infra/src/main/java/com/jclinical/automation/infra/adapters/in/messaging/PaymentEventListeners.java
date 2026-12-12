@@ -2,6 +2,7 @@ package com.jclinical.automation.infra.adapters.in.messaging;
 
 import com.jclinical.automation.domain.ports.in.HandlePaymentEventsUseCase;
 import com.jclinical.automation.infra.config.AutomationRabbitConfig;
+import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
@@ -47,5 +48,12 @@ public class PaymentEventListeners {
     public void onRetryRejected(PaymentRetryRejectedEvent event) {
         log.debug("payment.retry.rejected recibido");
         payments.onRetryRejected(event);
+    }
+
+    /** A5: el pago se convierte en cita (o en {@code appointment.booking.failed}) en una sola TX local. */
+    @RabbitListener(queues = AutomationRabbitConfig.PAYMENT_CONFIRMED_QUEUE, containerFactory = "domainEventListenerContainerFactory")
+    public void onConfirmed(PaymentCodiConfirmedEvent event) {
+        log.debug("payment.codi.confirmed recibido");
+        payments.onConfirmed(event);
     }
 }

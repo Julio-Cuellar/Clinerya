@@ -26,7 +26,7 @@ class AutomationPaymentTopologyTest {
 
     private static final Set<String> CONSUMED_KEYS = Set.of(DomainEventRoutingKeys.PAYMENT_CODI_ISSUED,
             DomainEventRoutingKeys.PAYMENT_CODI_SUSPENDED, DomainEventRoutingKeys.PAYMENT_CODI_FAILED,
-            DomainEventRoutingKeys.PAYMENT_RETRY_REJECTED);
+            DomainEventRoutingKeys.PAYMENT_RETRY_REJECTED, DomainEventRoutingKeys.PAYMENT_CODI_CONFIRMED);
 
     private final AutomationRabbitConfig automation = new AutomationRabbitConfig();
     private final DomainEventsTopologyConfig shared = new DomainEventsTopologyConfig();
@@ -36,6 +36,7 @@ class AutomationPaymentTopologyTest {
     private List<Queue> queues() {
         return new ArrayList<>(List.of(automation.automationPaymentIssuedQueue(), automation.automationPaymentSuspendedQueue(),
                 automation.automationPaymentFailedQueue(), automation.automationPaymentRetryRejectedQueue(),
+                automation.automationPaymentConfirmedQueue(),
                 shared.paymentsDeadLetterQueue()));
     }
 
@@ -44,7 +45,8 @@ class AutomationPaymentTopologyTest {
                 automation.automationPaymentIssuedBinding(automation.automationPaymentIssuedQueue(), domain),
                 automation.automationPaymentSuspendedBinding(automation.automationPaymentSuspendedQueue(), domain),
                 automation.automationPaymentFailedBinding(automation.automationPaymentFailedQueue(), domain),
-                automation.automationPaymentRetryRejectedBinding(automation.automationPaymentRetryRejectedQueue(), domain)));
+                automation.automationPaymentRetryRejectedBinding(automation.automationPaymentRetryRejectedQueue(), domain),
+                automation.automationPaymentConfirmedBinding(automation.automationPaymentConfirmedQueue(), domain)));
         for (Declarable declarable : shared.paymentsDeadLetterBindings(shared.paymentsDeadLetterQueue(), dlx)
                 .getDeclarables()) {
             bindings.add((Binding) declarable);
@@ -61,7 +63,7 @@ class AutomationPaymentTopologyTest {
 
     @Test
     void eachQueueDeadLettersIntoItsOwnKey() {
-        for (Queue queue : queues().subList(0, 4)) {
+        for (Queue queue : queues().subList(0, 5)) {
             assertEquals(DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE, queue.getArguments().get("x-dead-letter-exchange"));
             String key = (String) queue.getArguments().get("x-dead-letter-routing-key");
             assertTrue(CONSUMED_KEYS.contains(key), key);

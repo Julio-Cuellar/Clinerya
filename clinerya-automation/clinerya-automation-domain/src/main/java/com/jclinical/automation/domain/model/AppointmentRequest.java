@@ -181,6 +181,25 @@ public record AppointmentRequest(
                 respondedAt);
     }
 
+    /**
+     * El pago confirmado se convirtio en cita (A5): {@code -> BOOKED}. Conserva {@code activeIntentId} (el intent pagado)
+     * para que un {@code confirmed} repetido con otro eventId sea un no-op idempotente, y apunta {@code holdId} al
+     * apartado realmente reservado.
+     */
+    public AppointmentRequest bookedByPayment(UUID reservedHoldId, UUID newAppointmentId, UUID intentId, int attempt,
+                                              LocalDateTime now) {
+        return payment(Status.BOOKED, reservedHoldId, validUntil, true, intentId, attempt, newAppointmentId,
+                respondedAt == null ? now : respondedAt);
+    }
+
+    /**
+     * El pago se confirmo pero la agenda rechazo la cita (A5): {@code -> PAYMENT_BOOKING_FAILED}, terminal; lo cierra B11
+     * con un caso. Conserva el intent pagado.
+     */
+    public AppointmentRequest paymentBookingFailed(UUID intentId, int attempt) {
+        return payment(Status.PAYMENT_BOOKING_FAILED, holdId, validUntil, true, intentId, attempt, appointmentId, respondedAt);
+    }
+
     private AppointmentRequest payment(Status newStatus, UUID newHoldId, Instant newValidUntil, boolean adopted,
                                        UUID intentId, int attempt, UUID newAppointmentId, LocalDateTime newRespondedAt) {
         return new AppointmentRequest(id, clinicId, conversationId, patientId, patientName, patientPhone, doctorStaffId,

@@ -13,8 +13,13 @@ import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort.HoldInfo;
+import com.jclinical.automation.domain.ports.out.SlotBookingPort.PaidBooking;
+import com.jclinical.automation.domain.model.AppointmentRequestResolvedEvent;
+import com.jclinical.automation.domain.model.AppointmentRequestResolvedEvent.Outcome;
+import com.jclinical.core.events.AppointmentBookingFailedEvent;
 import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.core.events.DomainEventRoutingKeys;
+import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
@@ -22,6 +27,9 @@ import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.core.events.PaymentRetryRequestedEvent;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -43,6 +51,9 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     private static final System.Logger LOG = System.getLogger(PaymentEventService.class.getName());
 
     static final int MAX_CAS_ATTEMPTS = 3;
+
+    /** TTL del apartado nuevo que reserva un pago tardio desde PAYMENT_FAILED: se consume en la misma TX. */
+    private static final int PAID_HOLD_MINUTES = 1;
 
     /** Solicitudes sin cita que ya no pueden cobrar: un {@code issued} que llega aqui deja un QR cobrable sin reserva. */
     private static final Set<Status> TERMINAL_WITHOUT_APPOINTMENT = Set.of(Status.EXPIRED, Status.REJECTED, Status.DECLINED);
@@ -137,6 +148,95 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                 });
     }
 
+    // ---- A5: confirmed ----------------------------------------------------------------------------
+
+    /**
+     * Pago confirmado. Orden de §6.1: bloqueo del medico (en {@link #consume}), apartado (dentro de
+     * {@code bookPaidHold}) y solicitud (CAS al final). El rechazo de negocio de la agenda llega como resultado, no
+     * como excepcion: la TX hace commit del inbox, el CAS a {@code PAYMENT_BOOKING_FAILED} y el outbox de
+     * {@code booking.failed}. Solo los errores tecnicos (y un CAS perdido tras reservar) lanzan y revierten todo.
+     */
+    @Override
+    public void onConfirmed(PaymentCodiConfirmedEvent event) {
+        consume("confirmed", event.eventId(), event.clinicId(), event.requestId(), event.intentId(), event.attemptNumber(),
+                () -> publishBookingFailed(event.clinicId(), event.requestId(), event.intentId(), event.attemptNumber(), null,
+                        AppointmentBookingFailedEvent.REQUEST_NOT_BOOKABLE),
+                request -> confirm(request, event));
+    }
+
+    private Step confirm(AppointmentRequest request, PaymentCodiConfirmedEvent event) {
+        UUID intentId = event.intentId();
+        int attempt = event.attemptNumber();
+        boolean alreadyHandled = (request.status() == Status.BOOKED || request.status() == Status.PAYMENT_BOOKING_FAILED)
+                && intentId.equals(request.activeIntentId());
+        if (alreadyHandled) {
+            return noOp("confirmed", request, "intent ya resuelto");
+        }
+        if (!isBookable(request, intentId, attempt)) {
+            // F-01: nunca se descarta en silencio. Un pago de un intento anterior o de una solicitud ya cerrada es LATE.
+            publishBookingFailed(request.clinicId(), request.id(), intentId, attempt, request.holdId(),
+                    AppointmentBookingFailedEvent.REQUEST_NOT_BOOKABLE);
+            return Step.APPLIED;
+        }
+        UUID holdId = request.holdId();
+        if (request.status() == Status.PAYMENT_FAILED) {
+            // El apartado se libero al fallar el cobro: si el horario sigue libre se aparta de nuevo (no se revive uno liberado).
+            try {
+                holdId = booking.hold(request.clinicId(), request.doctorStaffId(), request.start(), request.end(), request.id(),
+                        PAID_HOLD_MINUTES).holdId();
+            } catch (SlotNoLongerAvailableException taken) {
+                return failBooking(request, intentId, attempt, request.holdId(), "SLOT_TAKEN");
+            }
+        }
+        PaidBooking result = booking.bookPaidHold(request.clinicId(), holdId, request.patientId(),
+                AppointmentRequestService.BOOKING_REASON, request.serviceId());
+        if (!result.isBooked()) {
+            booking.release(request.clinicId(), holdId);
+            return failBooking(request, intentId, attempt, holdId, result.rejection().name());
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        AppointmentRequest booked = request.bookedByPayment(holdId, result.appointmentId(), intentId, attempt, now);
+        if (!requests.compareAndSetPayment(request.status(), request.activeAttempt(), request.activeIntentId(), booked)) {
+            // La cita ya se creo en esta TX: no se puede releer y decidir otra vez. Se revierte todo y el redelivery decide.
+            throw new IllegalStateException("La solicitud " + request.id() + " cambio mientras se agendaba el pago; se reintentara.");
+        }
+        events.publish(DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED, new AppointmentRequestResolvedEvent(
+                UUID.randomUUID(), booked.clinicId(), booked.id(), booked.conversationId(), Outcome.BOOKED, booked.doctorName(),
+                booked.start(), booked.end(), null, List.of(), now, booked.holdId(), booked.doctorStaffId(),
+                booked.depositCents(), booked.validUntil()));
+        LOG.log(System.Logger.Level.INFO, "Pago confirmado agendado request={0} attempt={1}", request.id(), attempt);
+        return Step.APPLIED;
+    }
+
+    /** Estados que aceptan un {@code confirmed}: AWAITING_PAYMENT (regla de adopcion) o PAYMENT_FAILED con {@code n == activeAttempt}. */
+    private static boolean isBookable(AppointmentRequest request, UUID intentId, int attempt) {
+        return switch (request.status()) {
+            case AWAITING_PAYMENT -> PaymentAdoption.decide(request, intentId, attempt).applies();
+            case PAYMENT_FAILED -> attempt == request.activeAttempt()
+                    && (request.activeIntentId() == null || request.activeIntentId().equals(intentId));
+            default -> false;
+        };
+    }
+
+    private Step failBooking(AppointmentRequest request, UUID intentId, int attempt, UUID holdId, String reason) {
+        AppointmentRequest failed = request.paymentBookingFailed(intentId, attempt);
+        if (!requests.compareAndSetPayment(request.status(), request.activeAttempt(), request.activeIntentId(), failed)) {
+            throw new IllegalStateException("La solicitud " + request.id() + " cambio al cerrar el pago; se reintentara.");
+        }
+        publishBookingFailed(request.clinicId(), request.id(), intentId, attempt, holdId, reason);
+        notify(request, "Recibimos tu anticipo, pero no pudimos agendar el horario. La clínica revisará tu caso y te "
+                + "contactará.");
+        return Step.APPLIED;
+    }
+
+    /** {@code eventId} = UUIDv5 del intent: un confirmed duplicado produce el mismo id y se deduplica aguas abajo. */
+    private void publishBookingFailed(UUID clinicId, UUID requestId, UUID intentId, int attempt, UUID holdId, String reason) {
+        events.publish(DomainEventRoutingKeys.APPOINTMENT_BOOKING_FAILED, new AppointmentBookingFailedEvent(
+                DeterministicIds.uuidV5(intentId, DomainEventRoutingKeys.APPOINTMENT_BOOKING_FAILED), clinicId, requestId,
+                intentId, attempt, holdId, reason, Instant.now(clock)));
+        LOG.log(System.Logger.Level.WARNING, "booking.failed request={0} intent={1} reason={2}", requestId, intentId, reason);
+    }
+
     // ---- accion de reintento --------------------------------------------------------------------
 
     @Override
@@ -179,6 +279,12 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
      */
     void consume(String kind, UUID eventId, UUID clinicId, UUID requestId, UUID intentId, int attemptNumber,
                  Function<AppointmentRequest, Step> step) {
+        consume(kind, eventId, clinicId, requestId, intentId, attemptNumber, () -> { }, step);
+    }
+
+    /** {@code whenUnknown} corre si la solicitud no existe (el pago confirmado nunca se descarta en silencio). */
+    void consume(String kind, UUID eventId, UUID clinicId, UUID requestId, UUID intentId, int attemptNumber,
+                 Runnable whenUnknown, Function<AppointmentRequest, Step> step) {
         require(kind, eventId, clinicId, requestId, intentId, attemptNumber);
         if (!inbox.markConsumed(eventId)) {
             LOG.log(System.Logger.Level.DEBUG, "Evento de pago repetido kind={0} event={1}: sin efectos", kind, eventId);
@@ -188,12 +294,14 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         if (unlocked == null) {
             LOG.log(System.Logger.Level.WARNING, "Evento de pago kind={0} para una solicitud desconocida request={1}", kind,
                     requestId);
+            whenUnknown.run();
             return;
         }
         booking.lockSchedule(clinicId, unlocked.doctorStaffId());
         for (int attempt = 1; attempt <= MAX_CAS_ATTEMPTS; attempt++) {
             AppointmentRequest request = requests.findByIdAndClinicId(requestId, clinicId).orElse(null);
             if (request == null) {
+                whenUnknown.run();
                 return;
             }
             if (step.apply(request) != Step.LOST_CAS) {

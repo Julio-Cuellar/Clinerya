@@ -4,6 +4,7 @@ import com.jclinical.automation.domain.ports.in.HandlePaymentEventsUseCase;
 import com.jclinical.automation.domain.ports.in.RetryPaymentUseCase;
 import com.jclinical.automation.infra.config.AutomationRabbitConfig;
 import com.jclinical.automation.infra.config.TransactionalPaymentEvents;
+import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
@@ -42,11 +43,15 @@ class PaymentEventListenersTest {
         PaymentCodiFailedEvent failed = new PaymentCodiFailedEvent(id, id, id, id, 1, "ISSUE_FAILED", Instant.now());
         PaymentRetryRejectedEvent rejected = new PaymentRetryRejectedEvent(id, id, id, id, 2, "LIVE", Instant.now());
 
+        PaymentCodiConfirmedEvent confirmed = new PaymentCodiConfirmedEvent(id, id, id, id, 1, 5L, Instant.now(), Instant.now());
+
+        listeners.onConfirmed(confirmed);
         listeners.onIssued(issued);
         listeners.onSuspended(suspended);
         listeners.onFailed(failed);
         listeners.onRetryRejected(rejected);
 
+        verify(useCase).onConfirmed(confirmed);
         verify(useCase).onIssued(issued);
         verify(useCase).onSuspended(suspended);
         verify(useCase).onFailed(failed);
@@ -64,7 +69,8 @@ class PaymentEventListenersTest {
 
         assertTrue(queues.containsAll(Set.of(AutomationRabbitConfig.PAYMENT_ISSUED_QUEUE,
                 AutomationRabbitConfig.PAYMENT_SUSPENDED_QUEUE, AutomationRabbitConfig.PAYMENT_FAILED_QUEUE,
-                AutomationRabbitConfig.PAYMENT_RETRY_REJECTED_QUEUE)), queues.toString());
+                AutomationRabbitConfig.PAYMENT_RETRY_REJECTED_QUEUE, AutomationRabbitConfig.PAYMENT_CONFIRMED_QUEUE)),
+                queues.toString());
     }
 
     @Test

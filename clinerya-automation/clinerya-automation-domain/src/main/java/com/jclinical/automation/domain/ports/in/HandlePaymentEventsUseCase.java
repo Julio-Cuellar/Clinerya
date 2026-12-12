@@ -1,5 +1,6 @@
 package com.jclinical.automation.domain.ports.in;
 
+import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
@@ -23,4 +24,11 @@ public interface HandlePaymentEventsUseCase {
 
     /** Payments rechazo el comando de reintento: CAS correlacionado de vuelta a {@code PAYMENT_FAILED}. */
     void onRetryRejected(PaymentRetryRejectedEvent event);
+
+    /**
+     * Pago confirmado (A5): bloqueo del medico, apartado y solicitud en una sola TX; reserva la cita y aplica el CAS a
+     * {@code BOOKED}. Todo {@code confirmed} que no pueda convertirse en cita publica
+     * {@code appointment.booking.failed} en la misma TX del inbox (F-01): nunca se descarta en silencio.
+     */
+    void onConfirmed(PaymentCodiConfirmedEvent event);
 }

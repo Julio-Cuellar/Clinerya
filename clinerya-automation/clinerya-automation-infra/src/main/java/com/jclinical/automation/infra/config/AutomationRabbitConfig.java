@@ -29,6 +29,7 @@ public class AutomationRabbitConfig {
     public static final String PAYMENT_SUSPENDED_QUEUE = "automation.payment.codi.suspended";
     public static final String PAYMENT_FAILED_QUEUE = "automation.payment.codi.failed";
     public static final String PAYMENT_RETRY_REJECTED_QUEUE = "automation.payment.retry.rejected";
+    public static final String PAYMENT_CONFIRMED_QUEUE = "automation.payment.codi.confirmed";
 
     @Bean
     public Queue automationRequestResolvedQueue() {
@@ -221,5 +222,17 @@ public class AutomationRabbitConfig {
                                                          TopicExchange domainEventsExchange) {
         return EventQueues.bindToDomainEvents(automationPaymentRetryRejectedQueue, domainEventsExchange,
                 DomainEventRoutingKeys.PAYMENT_RETRY_REJECTED);
+    }
+
+    /** A5: Cash (B10) consume la misma clave con su propia cola; esta es la de Automation. */
+    @Bean
+    public Queue automationPaymentConfirmedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_CONFIRMED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_CONFIRMED);
+    }
+
+    @Bean
+    public Binding automationPaymentConfirmedBinding(Queue automationPaymentConfirmedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentConfirmedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_CONFIRMED);
     }
 }

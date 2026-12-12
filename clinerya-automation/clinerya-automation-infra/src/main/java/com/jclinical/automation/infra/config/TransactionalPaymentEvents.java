@@ -3,6 +3,7 @@ package com.jclinical.automation.infra.config;
 import com.jclinical.automation.domain.ports.in.HandlePaymentEventsUseCase;
 import com.jclinical.automation.domain.ports.in.RetryPaymentUseCase;
 import com.jclinical.automation.domain.service.PaymentEventService;
+import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
@@ -48,6 +49,12 @@ public class TransactionalPaymentEvents implements HandlePaymentEventsUseCase, R
     @Transactional
     public void onRetryRejected(PaymentRetryRejectedEvent event) {
         payments.onRetryRejected(event);
+    }
+
+    @Override
+    @Transactional
+    public void onConfirmed(PaymentCodiConfirmedEvent event) {
+        payments.onConfirmed(event);
     }
 
     @Override
