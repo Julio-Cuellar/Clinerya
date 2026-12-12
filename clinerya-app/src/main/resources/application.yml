@@ -69,7 +69,28 @@ app:
       clinic-id: ${APP_BILLING_PLATFORM_CLINIC_ID:}
       vat-rate: ${APP_BILLING_PLATFORM_VAT_RATE:0.16}
   payments:
+    codi:
+      # Limite de un cobro CoDi en centavos de MXN (B2). Default 100 000 000 (1 000 000 MXN): cota tecnica holgada;
+      # el limite regulatorio vigente (Q-L3) se fija por entorno. Debe ser > 0.
+      max-charge-cents: ${APP_PAYMENTS_CODI_MAX_CHARGE_CENTS:100000000}
+      # B6/B6b: emision del CoDi al llegar request.resolved / payment.retry.requested. APAGADA por defecto: al
+      # encenderla se llama a Pey (exige clave de Pey, cuenta por clinica y secreto del seudonimo antifraude).
+      issuance-enabled: ${APP_PAYMENTS_CODI_ISSUANCE_ENABLED:false}
+      # Canal: QR (por defecto) o PUSH (exige telefono del paciente).
+      channel: ${APP_PAYMENTS_CODI_CHANNEL:QR}
+      max-reissues: ${APP_PAYMENTS_CODI_MAX_REISSUES:2}
+      # Margen del hold sobre la vigencia del QR (ISO-8601).
+      hold-margin: ${APP_PAYMENTS_CODI_HOLD_MARGIN:PT10M}
+      # Concepto visible para el pagador (max. 40 caracteres, sin datos personales).
+      concept: ${APP_PAYMENTS_CODI_CONCEPT:Anticipo de cita}
+    antifraud:
+      # Llave del seudonimo del paciente (HMAC). SIN valor por defecto: solo variable de entorno; con la emision
+      # encendida y sin llave el arranque falla.
+      patient-hmac-secret: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_SECRET:}
+      patient-hmac-kid: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_KID:v1}
     pey:
+      # Vigencia maxima de un QR en Pey, en segundos (B2). Default 3600; debe ser >= 360 (minimo de Pey).
+      max-qr-ttl-seconds: ${APP_PAYMENTS_PEY_MAX_QR_TTL_SECONDS:3600}
       # Webhook publico de Pey (Standard Webhooks). Sin secreto se rechaza toda notificacion (503).
       # El secreto sale solo de variables de entorno (formato whsec_<base64>).
       webhook:

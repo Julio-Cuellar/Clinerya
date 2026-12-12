@@ -59,6 +59,23 @@ class PaymentsRabbitConfigTest {
     void theQueueNamesAreTheDocumentedOnes() {
         assertEquals("payments.booking.failed", PaymentsRabbitConfig.BOOKING_FAILED_QUEUE);
         assertEquals("payments.retry.requested", PaymentsRabbitConfig.RETRY_REQUESTED_QUEUE);
+        assertEquals("payments.request.resolved", PaymentsRabbitConfig.REQUEST_RESOLVED_QUEUE);
+    }
+
+    @Test
+    void requestResolvedQueueIsItsOwnQueueBoundToTheResolvedKeyAndDeadLettersIntoIt() {
+        Topology topology = load();
+
+        Queue queue = queue(topology, PaymentsRabbitConfig.REQUEST_RESOLVED_QUEUE);
+
+        assertTrue(queue.isDurable());
+        assertEquals(DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE, queue.getArguments().get("x-dead-letter-exchange"));
+        assertEquals(DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED,
+                queue.getArguments().get("x-dead-letter-routing-key"));
+        assertTrue(topology.bindings().stream().anyMatch(b ->
+                DomainEventRoutingKeys.DOMAIN_EVENTS_EXCHANGE.equals(b.getExchange())
+                        && PaymentsRabbitConfig.REQUEST_RESOLVED_QUEUE.equals(b.getDestination())
+                        && DomainEventRoutingKeys.APPOINTMENT_REQUEST_RESOLVED.equals(b.getRoutingKey())));
     }
 
     @Test
