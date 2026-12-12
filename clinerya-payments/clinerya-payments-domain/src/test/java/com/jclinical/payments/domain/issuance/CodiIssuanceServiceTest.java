@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -48,6 +49,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * antifraude y base en memoria. Sin red, sin Pey real.
  */
 class CodiIssuanceServiceTest {
+    private static final byte[] QR_PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+
 
     private static final Instant NOW = Instant.parse("2026-12-14T16:00:00Z");
     private static final Instant VALID_UNTIL = NOW.plus(Duration.ofMinutes(30));
@@ -97,7 +100,7 @@ class CodiIssuanceServiceTest {
         });
         renewal = new HoldRenewalPort.HoldRenewal.Renewed(NOW.plus(Duration.ofMinutes(30)));
         peyResult = new PeyChargeResult.Accepted(new PeyCharge("ref", "IDC-1", DEPOSIT,
-                NOW.plusSeconds(900), "00020101021226QR"));
+                NOW.plusSeconds(900), "00020101021226QR", QR_PNG));
         service = build();
     }
 
@@ -205,6 +208,7 @@ class CodiIssuanceServiceTest {
         assertEquals("IDC-1", row.chargeId);
         assertEquals(NOW.plusSeconds(900), row.expiresAt);
         assertEquals("00020101021226QR", row.qrPayload);
+        assertArrayEquals(QR_PNG, row.qrImage);
         assertEquals(PATIENT, row.patientId);
         assertEquals(EVENT_ID, row.sourceEventId);
         assertEquals(1, row.intent.attemptNumber());

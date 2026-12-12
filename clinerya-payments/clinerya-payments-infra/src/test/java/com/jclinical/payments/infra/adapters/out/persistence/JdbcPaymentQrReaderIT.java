@@ -72,6 +72,17 @@ class JdbcPaymentQrReaderIT {
     }
 
     @Test
+    void theStoredImageComesBackAsBytesAndAnIntentWithoutImageReturnsNull() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7};
+        UUID withImage = intent(CLINIC, "ISSUED", 1, 50_000L, QR, EXPIRES);
+        jdbc.update("UPDATE payments.payment_intents SET qr_image = ? WHERE id = ?", png, withImage);
+        UUID withoutImage = intent(CLINIC, "ISSUED", 1, 50_000L, QR, EXPIRES);
+
+        assertTrue(java.util.Arrays.equals(png, reader.findQr(CLINIC, withImage).orElseThrow().qrImagePng()));
+        assertNull(reader.findQr(CLINIC, withoutImage).orElseThrow().qrImagePng());
+    }
+
+    @Test
     void aMissingExpiryComesBackAsNull() {
         UUID id = intent(CLINIC, "ISSUED", 1, 100L, QR, null);
 

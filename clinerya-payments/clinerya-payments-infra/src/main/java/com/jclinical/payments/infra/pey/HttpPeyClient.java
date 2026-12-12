@@ -67,6 +67,7 @@ public final class HttpPeyClient implements PeyClient {
             body.put("amount", pesos(request.amountCents()));
             if (!qr) body.put("phoneNumber", request.phoneNumber());
             if (request.bankAccountId() != null) body.put("bankAccountId", request.bankAccountId());
+            if (qr) body.put("generateImage", true);
             body.put("concept", request.concept());
             body.put("expiration", request.expirationSeconds());
             body.putObject("metadata").put(PeyApi.METADATA_INTENT_ID, request.intentId().toString());
@@ -189,8 +190,31 @@ public final class HttpPeyClient implements PeyClient {
             String qrString = qr ? text(json, "qrString") : null;
             if (chargeId == null || chargeId.isBlank() || (qr && (qrString == null || qrString.isBlank()))) return null;
             return new PeyCharge(request.intentId().toString(), chargeId, request.amountCents(),
-                    clock.instant().plusSeconds(request.expirationSeconds()), qrString);
+                    clock.instant().plusSeconds(request.expirationSeconds()), qrString,
+                    qr ? qrImage(json.get("qrImage")) : null);
         } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Tope de la imagen decodificada: un QR CoDi pesa pocos KB; más que esto no es un QR de Pey. */
+    static final int MAX_QR_IMAGE_BYTES = 256 * 1024;
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+
+    /**
+     * {@code qrImage}: PNG en base64. La imagen es un extra: si falta o no es un PNG razonable se descarta sin
+     * invalidar el cobro que Pey ya creó (la falla aquí no debe convertirse en UNKNOWN ni en una reemisión).
+     */
+    private static byte[] qrImage(JsonNode node) {
+        if (node == null || !node.isTextual() || node.asText().isBlank()) return null;
+        try {
+            byte[] png = java.util.Base64.getDecoder().decode(node.asText());
+            if (png.length < PNG_SIGNATURE.length || png.length > MAX_QR_IMAGE_BYTES) return null;
+            for (int i = 0; i < PNG_SIGNATURE.length; i++) {
+                if (png[i] != PNG_SIGNATURE[i]) return null;
+            }
+            return png;
+        } catch (IllegalArgumentException e) {
             return null;
         }
     }

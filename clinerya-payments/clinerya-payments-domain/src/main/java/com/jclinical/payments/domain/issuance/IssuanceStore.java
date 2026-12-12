@@ -51,10 +51,16 @@ public interface IssuanceStore {
     boolean casStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next, String failureReason);
 
     /**
-     * CAS {@code ISSUING → ISSUED} que persiste el cobro de Pey ({@code pey_charge_id}, {@code expires_at}) y el
-     * texto del QR (dato sensible: nunca se loguea).
+     * CAS {@code ISSUING → ISSUED} que persiste el cobro de Pey ({@code pey_charge_id}, {@code expires_at}), el
+     * texto del QR y, si Pey lo entregó, su imagen PNG ({@code qrImagePng} puede ser {@code null}). Son datos
+     * sensibles: nunca se loguean.
      */
-    boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload);
+    boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload, byte[] qrImagePng);
+
+    /** Sin imagen del QR. */
+    default boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload) {
+        return markIssued(intentId, chargeId, expiresAt, qrPayload, null);
+    }
 
     /**
      * CAS {@code ISSUING → CANCELLED}: Pey creo un cobro que no sirve (su vigencia excede el hold renovado, D-2).

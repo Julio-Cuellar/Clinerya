@@ -55,4 +55,22 @@ class PaymentQrTest {
         assertThrows(IllegalArgumentException.class, () -> qr(SECRET_QR, -5L, 1));
         assertThrows(IllegalArgumentException.class, () -> qr(SECRET_QR, 100L, 0));
     }
+
+    @Test
+    void theImageIsOptionalAndNeverAppearsInToString() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 1, 2, 3};
+        PaymentQr withImage = new PaymentQr(java.util.UUID.randomUUID(), 1, "00020101", null, 1500L, png);
+        PaymentQr withoutImage = new PaymentQr(java.util.UUID.randomUUID(), 1, "00020101", null, 1500L);
+
+        org.junit.jupiter.api.Assertions.assertArrayEquals(png, withImage.qrImagePng());
+        org.junit.jupiter.api.Assertions.assertNull(withoutImage.qrImagePng());
+        org.junit.jupiter.api.Assertions.assertEquals("PaymentQr[redacted]", withImage.toString());
+    }
+
+    @Test
+    void anEmptyImageIsTreatedAsNoImage() {
+        PaymentQr qr = new PaymentQr(java.util.UUID.randomUUID(), 1, "00020101", null, 1500L, new byte[0]);
+
+        org.junit.jupiter.api.Assertions.assertNull(qr.qrImagePng());
+    }
 }

@@ -31,6 +31,7 @@ final class InMemoryIssuanceStore implements IssuanceStore, Atomic {
         String chargeId;
         Instant expiresAt;
         String qrPayload;
+        byte[] qrImage;
     }
 
     final Map<UUID, ConsumedCommand> commands = new LinkedHashMap<>();
@@ -152,8 +153,12 @@ final class InMemoryIssuanceStore implements IssuanceStore, Atomic {
     }
 
     @Override
-    public boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload) {
-        return chargeAndMove(intentId, PaymentIntentStatus.ISSUED, chargeId, expiresAt, qrPayload, null);
+    public boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload, byte[] qrImagePng) {
+        boolean moved = chargeAndMove(intentId, PaymentIntentStatus.ISSUED, chargeId, expiresAt, qrPayload, null);
+        if (moved) {
+            intents.get(intentId).qrImage = qrImagePng;
+        }
+        return moved;
     }
 
     @Override

@@ -132,6 +132,27 @@ class JdbcIssuanceStoreIT {
     }
 
     @Test
+    void markIssuedPersistsTheQrImageBytesAndTheOldOverloadLeavesItNull() {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+        Instant expires = Instant.parse("2026-12-14T16:15:00Z");
+        store.createIntent(intent(INTENT, REQUEST, 1), PATIENT, EVENT);
+        store.casStatus(INTENT, PaymentIntentStatus.ASSESSING, PaymentIntentStatus.ISSUING, null);
+
+        assertTrue(store.markIssued(INTENT, "IDC-1", expires, "qr-text", png));
+
+        assertTrue(java.util.Arrays.equals(png, jdbc.queryForObject(
+                "SELECT qr_image FROM payments.payment_intents WHERE id = ?", byte[].class, INTENT)));
+
+        UUID other = UUID.fromString("10000000-0000-0000-0000-0000000000a2");
+        store.createIntent(intent(other, UUID.fromString("30000000-0000-0000-0000-000000000002"), 1), PATIENT,
+                UUID.fromString("a0000000-0000-0000-0000-000000000002"));
+        store.casStatus(other, PaymentIntentStatus.ASSESSING, PaymentIntentStatus.ISSUING, null);
+        assertTrue(store.markIssued(other, "IDC-2", expires, "qr-text"));
+        assertEquals(null, jdbc.queryForObject("SELECT qr_image FROM payments.payment_intents WHERE id = ?",
+                byte[].class, other));
+    }
+
+    @Test
     void markIssuedPersistsTheChargeExpiryAndTheQrOnlyFromIssuing() {
         store.createIntent(intent(INTENT, REQUEST, 1), PATIENT, EVENT);
         Instant expires = Instant.parse("2026-12-14T16:15:00Z");

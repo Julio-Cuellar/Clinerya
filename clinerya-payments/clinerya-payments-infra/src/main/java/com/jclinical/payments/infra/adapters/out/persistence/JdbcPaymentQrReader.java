@@ -22,7 +22,7 @@ import java.util.UUID;
 public class JdbcPaymentQrReader implements PaymentQrPort {
 
     private static final String FIND = """
-            SELECT id, attempt_number, qr_payload, expires_at, amount_cents
+            SELECT id, attempt_number, qr_payload, qr_image, expires_at, amount_cents
               FROM payments.payment_intents
              WHERE id = ? AND clinic_id = ? AND status = 'ISSUED' AND qr_payload IS NOT NULL
             """;
@@ -40,7 +40,7 @@ public class JdbcPaymentQrReader implements PaymentQrPort {
         return jdbc.query(FIND, (rs, row) -> {
             Timestamp expires = rs.getTimestamp("expires_at");
             return new PaymentQr(rs.getObject("id", UUID.class), rs.getInt("attempt_number"), rs.getString("qr_payload"),
-                    expires == null ? null : expires.toInstant(), rs.getLong("amount_cents"));
+                    expires == null ? null : expires.toInstant(), rs.getLong("amount_cents"), rs.getBytes("qr_image"));
         }, intentId, clinicId).stream().findFirst();
     }
 }

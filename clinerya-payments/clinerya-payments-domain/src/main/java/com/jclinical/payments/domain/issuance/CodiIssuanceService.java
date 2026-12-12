@@ -329,7 +329,7 @@ public class CodiIssuanceService {
             }
             return persistOnUnknown(intent, charge, chargeExpiresAt);
         }
-        if (store.markIssued(intent.id(), charge.chargeId(), chargeExpiresAt, charge.qrPayload())) {
+        if (store.markIssued(intent.id(), charge.chargeId(), chargeExpiresAt, charge.qrPayload(), charge.qrImagePng())) {
             events.publish(DomainEventRoutingKeys.PAYMENT_CODI_ISSUED, new PaymentCodiIssuedEvent(
                     PaymentEventIds.eventId(intent.id(), PURPOSE_ISSUED), intent.clinicId(), intent.requestId(),
                     intent.id(), intent.attemptNumber(), chargeExpiresAt, clock.instant()));

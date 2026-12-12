@@ -106,9 +106,51 @@ class HttpPeyClientTest {
         assertEquals(600, body.get("expiration").asInt());
         assertEquals(intent.toString(), body.get("metadata").get("intentId").asText());
         assertFalse(body.has("numRef"));
-        assertFalse(body.has("generateImage"));
+        assertTrue(body.get("generateImage").asBoolean());
         assertFalse(body.has("phoneNumber"));
         assertFalse(call.body().contains("Idempotency"));
+    }
+
+    /** PNG 1x1 válido (firma + IHDR + IDAT + IEND). */
+    private static final String PNG_B64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    private PeyCharge qrCharge(String qrImageJson) {
+        status = 201;
+        responseBody = "{\"id\":\"AB12CD34EF\",\"qrString\":\"q\"" + qrImageJson + "}";
+        PeyChargeResult result = client(Duration.ofSeconds(2)).createCharge(
+                new PeyChargeRequest(UUID.randomUUID(), 15000, PeyChargeMode.QR, "01BANK", "Consulta", 600, null));
+        return assertInstanceOf(PeyChargeResult.Accepted.class, result).charge();
+    }
+
+    @Test void qrKeepsTheDecodedPngImageWhenPeyReturnsIt() {
+        PeyCharge charge = qrCharge(",\"qrImage\":\"" + PNG_B64 + "\"");
+
+        assertArrayEquals(java.util.Base64.getDecoder().decode(PNG_B64), charge.qrImagePng());
+        assertEquals("q", charge.qrPayload());
+    }
+
+    @Test void aMissingOrNullImageStillAcceptsTheChargeWithoutImage() {
+        assertNull(qrCharge("").qrImagePng());
+        assertNull(qrCharge(",\"qrImage\":null").qrImagePng());
+    }
+
+    @Test void anInvalidImageNeverFailsTheChargeThatPeyAlreadyCreated() {
+        String notPng = java.util.Base64.getEncoder().encodeToString("<html>no es png</html>".getBytes(StandardCharsets.UTF_8));
+        String tooBig = java.util.Base64.getEncoder().encodeToString(
+                java.util.stream.IntStream.range(0, 300_000).mapToObj(i -> "x").collect(java.util.stream.Collectors.joining())
+                        .getBytes(StandardCharsets.UTF_8));
+        for (String bad : new String[]{"\"%%%not-base64%%%\"", "\"" + notPng + "\"", "\"\"", "123", "\"" + tooBig + "\""}) {
+            PeyCharge charge = qrCharge(",\"qrImage\":" + bad);
+            assertNull(charge.qrImagePng(), bad.substring(0, Math.min(20, bad.length())));
+            assertEquals("AB12CD34EF", charge.chargeId());
+        }
+    }
+
+    @Test void theImageNeverReachesTheLogs() {
+        qrCharge(",\"qrImage\":\"" + PNG_B64 + "\"");
+
+        assertTrue(logs.list.stream().noneMatch(e -> e.getFormattedMessage().contains(PNG_B64)));
     }
 
     @Test void amountsAreSentAsExactPesos() {

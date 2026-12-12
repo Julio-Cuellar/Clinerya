@@ -11,8 +11,16 @@ import java.time.Instant;
  * @param amountCents centavos; 0 solo en consultas donde el monto no se conoce (QR sin pagos)
  * @param expiresAt emisión: reloj de Payments + expiración; null cuando se reconstruye desde una consulta
  * @param qrPayload {@code qrString} de Pey; null en push y en consultas
+ * @param qrImagePng {@code qrImage} de Pey ya decodificada: PNG validado (firma y tamaño); null si no vino o no era
+ *        válida (el cobro existe igual y el paciente puede recibir el texto). Es el medio de pago: nunca se loguea.
  */
-public record PeyCharge(String reference, String chargeId, long amountCents, Instant expiresAt, String qrPayload) {
+public record PeyCharge(String reference, String chargeId, long amountCents, Instant expiresAt, String qrPayload,
+        byte[] qrImagePng) {
+
+    public PeyCharge(String reference, String chargeId, long amountCents, Instant expiresAt, String qrPayload) {
+        this(reference, chargeId, amountCents, expiresAt, qrPayload, null);
+    }
+
     public PeyCharge {
         if (reference == null || reference.isBlank() || chargeId == null || chargeId.isBlank() || amountCents < 0)
             throw new IllegalArgumentException("Datos del cobro incompletos");

@@ -70,6 +70,13 @@ public class JdbcIssuanceStore implements IssuanceStore {
              WHERE id = ? AND status = 'ISSUING'
             """;
 
+    private static final String ISSUED_WITH_IMAGE = """
+            UPDATE payments.payment_intents
+               SET status = ?, pey_charge_id = ?, expires_at = ?, qr_payload = ?, qr_image = ?, failure_reason = NULL,
+                   updated_at = now(), version = version + 1
+             WHERE id = ? AND status = 'ISSUING'
+            """;
+
     private static final String ATTACH_TO_UNKNOWN = """
             UPDATE payments.payment_intents
                SET pey_charge_id = ?, expires_at = ?, qr_payload = ?, updated_at = now(), version = version + 1
@@ -153,9 +160,9 @@ public class JdbcIssuanceStore implements IssuanceStore {
     }
 
     @Override
-    public boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload) {
-        return jdbc.update(CHARGE_AND_MOVE, PaymentIntentStatus.ISSUED.name(), chargeId, Timestamp.from(expiresAt),
-                qrPayload, null, intentId) == 1;
+    public boolean markIssued(UUID intentId, String chargeId, Instant expiresAt, String qrPayload, byte[] qrImagePng) {
+        return jdbc.update(ISSUED_WITH_IMAGE, PaymentIntentStatus.ISSUED.name(), chargeId, Timestamp.from(expiresAt),
+                qrPayload, qrImagePng, intentId) == 1;
     }
 
     @Override
