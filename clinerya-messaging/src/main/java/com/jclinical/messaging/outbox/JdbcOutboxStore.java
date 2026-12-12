@@ -21,7 +21,7 @@ public class JdbcOutboxStore implements OutboxStore {
             """;
 
     private static final String CLAIM_SQL = """
-            SELECT id, routing_key, payload_type, payload, created_at
+            SELECT id, routing_key, payload_type, payload, created_at, attempts
               FROM messaging.outbox_events
              WHERE dead_at IS NULL
              ORDER BY seq
@@ -44,7 +44,8 @@ public class JdbcOutboxStore implements OutboxStore {
                 row.getString("routing_key"),
                 row.getString("payload_type"),
                 row.getString("payload"),
-                row.getTimestamp("created_at").toLocalDateTime()), limit);
+                row.getTimestamp("created_at").toLocalDateTime(),
+                row.getInt("attempts")), limit);
     }
 
     @Override
