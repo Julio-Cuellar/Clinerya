@@ -484,6 +484,11 @@ class CashSessionAndExpenseServiceTest {
         }
 
         @Override
+        public Optional<Ticket> findBySourceRef(UUID sourceRef) {
+            return Optional.empty();
+        }
+
+        @Override
         public Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId) {
             return Optional.empty();
         }

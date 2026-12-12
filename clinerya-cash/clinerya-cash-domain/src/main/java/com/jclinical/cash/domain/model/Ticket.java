@@ -20,6 +20,9 @@ import java.util.UUID;
 public class Ticket {
     private UUID id;
     private UUID clinicId;
+    @Builder.Default
+    private TicketSource source = TicketSource.MANUAL;
+    private UUID sourceRef;
     private UUID cashSessionId;
     private UUID patientId;
     private UUID quotationId;

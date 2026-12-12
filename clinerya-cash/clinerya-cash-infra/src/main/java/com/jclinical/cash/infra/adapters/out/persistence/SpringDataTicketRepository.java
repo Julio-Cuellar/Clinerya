@@ -20,6 +20,8 @@ public interface SpringDataTicketRepository extends JpaRepository<TicketEntity, 
 
     Optional<TicketEntity> findByIdAndClinicId(UUID id, UUID clinicId);
 
+    Optional<TicketEntity> findBySourceRef(UUID sourceRef);
+
     @Query("select t.cashSessionId from TicketEntity t where t.id = :id and t.clinicId = :clinicId")
     Optional<UUID> findCashSessionIdByIdAndClinicId(
             @Param("id") UUID id, @Param("clinicId") UUID clinicId);
