@@ -27,4 +27,13 @@ public final class DomainEventRoutingKeys {
     public static final String BILLING_ENTITLEMENT_CHANGED = "billing.entitlement.changed";
     public static final String APPOINTMENT_REQUEST_RESOLVED = "appointment.request.resolved";
     public static final String WHATSAPP_MESSAGE_RECEIVED = "whatsapp.message.received";
+
+    // Plan de pagos CLINYA-2 (A4/A5): eventos de Payments hacia Automation y comandos/eventos de vuelta.
+    public static final String PAYMENT_CODI_ISSUED = "payment.codi.issued";
+    public static final String PAYMENT_CODI_SUSPENDED = "payment.codi.suspended";
+    public static final String PAYMENT_CODI_CONFIRMED = "payment.codi.confirmed";
+    public static final String PAYMENT_CODI_FAILED = "payment.codi.failed";
+    public static final String PAYMENT_RETRY_REQUESTED = "payment.retry.requested";
+    public static final String PAYMENT_RETRY_REJECTED = "payment.retry.rejected";
+    public static final String APPOINTMENT_BOOKING_FAILED = "appointment.booking.failed";
 }

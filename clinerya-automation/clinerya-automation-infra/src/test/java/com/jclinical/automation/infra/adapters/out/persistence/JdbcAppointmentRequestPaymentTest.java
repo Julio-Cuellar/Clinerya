@@ -73,6 +73,23 @@ class JdbcAppointmentRequestPaymentTest {
     }
 
     @Test
+    void compareAndSetPaymentAlsoGuardsTheAttemptAndTheIntentSoOnlyOneEventWins() {
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1, 0);
+        AppointmentRequest next = awaiting();
+        UUID intent = UUID.randomUUID();
+
+        assertTrue(repository.compareAndSetPayment(Status.AWAITING_PAYMENT, 2, intent, next));
+        assertFalse(repository.compareAndSetPayment(Status.AWAITING_PAYMENT, 2, null, next), "otro evento ya la movio");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, org.mockito.Mockito.times(2)).update(sql.capture(), any(Object[].class));
+        String statement = sql.getAllValues().get(0).replaceAll("\\s+", " ");
+        assertTrue(statement.contains("WHERE id = ? AND clinic_id = ? AND status = ? AND active_attempt = ? "
+                + "AND active_intent_id IS NOT DISTINCT FROM ?"), statement);
+        assertTrue(statement.contains("payment_event_adopted = ?") && statement.contains("hold_id = ?"), statement);
+    }
+
+    @Test
     void expiringTheSweepableRequestRepeatsTheSinglePredicateOfI12InsideTheUpdate() {
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1, 0);
         UUID requestId = UUID.randomUUID();

@@ -1,0 +1,26 @@
+package com.jclinical.automation.domain.ports.in;
+
+import com.jclinical.core.events.PaymentCodiFailedEvent;
+import com.jclinical.core.events.PaymentCodiIssuedEvent;
+import com.jclinical.core.events.PaymentCodiSuspendedEvent;
+import com.jclinical.core.events.PaymentRetryRejectedEvent;
+
+/**
+ * Consumo de los eventos de Payments (A4/A5). Cada metodo se ejecuta dentro de UNA transaccion local (inbox, solicitud,
+ * agenda, outbox y cola al paciente comparten commit; el ACK de Rabbit ocurre despues), es idempotente por
+ * {@code eventId} (I6) y no supone orden. Lanza solo por errores tecnicos (reintento) o eventos malformados.
+ */
+public interface HandlePaymentEventsUseCase {
+
+    /** El intento quedo emitido: adopta el intento y marca el evento como aplicado. */
+    void onIssued(PaymentCodiIssuedEvent event);
+
+    /** El intento esta en verificacion: adopta, no libera el hold y avisa al paciente. */
+    void onSuspended(PaymentCodiSuspendedEvent event);
+
+    /** Cobro fallido sin cargo: {@code AWAITING_PAYMENT -> PAYMENT_FAILED}, libera el hold y avisa. */
+    void onFailed(PaymentCodiFailedEvent event);
+
+    /** Payments rechazo el comando de reintento: CAS correlacionado de vuelta a {@code PAYMENT_FAILED}. */
+    void onRetryRejected(PaymentRetryRejectedEvent event);
+}

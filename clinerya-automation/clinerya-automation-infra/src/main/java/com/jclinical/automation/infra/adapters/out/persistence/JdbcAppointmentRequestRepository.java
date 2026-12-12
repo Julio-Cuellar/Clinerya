@@ -49,6 +49,10 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
              WHERE id = ? AND clinic_id = ? AND status = ?
             """;
 
+    /** CAS de un evento de pago (I3, N-18): ademas del estado exige el intento y el intent leidos. */
+    private static final String COMPARE_AND_SET_PAYMENT_SQL = COMPARE_AND_SET_SQL.stripTrailing()
+            + " AND active_attempt = ? AND active_intent_id IS NOT DISTINCT FROM ?\n";
+
     /** Predicado unico de I12 repetido dentro del UPDATE: gana exactamente uno entre el barrido y la adopcion. */
     private static final String EXPIRE_SWEEPABLE_SQL = """
             UPDATE automation.appointment_requests SET status = 'EXPIRED'
@@ -119,6 +123,15 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
                 timestamp(next.respondedAt()), next.holdId(), Timestamp.valueOf(next.start()), Timestamp.valueOf(next.end()),
                 utc(next.validUntil()), next.paymentEventAdopted(), next.activeIntentId(), next.activeAttempt(),
                 next.depositCents(), next.id(), next.clinicId(), expected.name()) == 1;
+    }
+
+    @Override
+    public boolean compareAndSetPayment(Status expected, int expectedAttempt, UUID expectedIntentId, AppointmentRequest next) {
+        return jdbcTemplate.update(COMPARE_AND_SET_PAYMENT_SQL,
+                next.status().name(), codec.encode(next.proposedOptions()), next.appointmentId(), next.rejectionReason(),
+                timestamp(next.respondedAt()), next.holdId(), Timestamp.valueOf(next.start()), Timestamp.valueOf(next.end()),
+                utc(next.validUntil()), next.paymentEventAdopted(), next.activeIntentId(), next.activeAttempt(),
+                next.depositCents(), next.id(), next.clinicId(), expected.name(), expectedAttempt, expectedIntentId) == 1;
     }
 
     @Override
