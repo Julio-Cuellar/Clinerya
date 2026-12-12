@@ -1,7 +1,5 @@
 package com.jclinical.automation.infra.config;
 
-import com.jclinical.automation.domain.model.AppointmentRequest;
-import com.jclinical.automation.domain.ports.out.DepositDecisionPort;
 import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -13,14 +11,12 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 /**
  * M_barrido y la ventana de pago son propiedades de configuracion; una combinacion invalida debe impedir el
- * arranque (O-I), y mientras no exista la politica real el adaptador por defecto no exige anticipo.
+ * arranque (O-I). El cableado del anticipo vive en {@link AutomationDepositConfigTest}.
  */
 class AutomationPaymentConfigTest {
 
@@ -43,13 +39,6 @@ class AutomationPaymentConfigTest {
     @Test
     void anUnparseableDurationStopsTheStartup() {
         assertThrows(RuntimeException.class, () -> config.automationPaymentWindowPolicy("treinta minutos", "PT3M", "PT1M"));
-    }
-
-    @Test
-    void theDefaultDepositDecisionNeverRequiresADeposit() {
-        DepositDecisionPort port = config.automationDepositDecision();
-
-        assertFalse(port.decide(mock(AppointmentRequest.class)).required());
     }
 
     @Test

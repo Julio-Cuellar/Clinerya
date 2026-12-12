@@ -421,6 +421,20 @@ class ConversationAgentTest {
     }
 
     @Test
+    void aDepositAmountTheModelStatesOrTheMessageDictatesIsNeverDelivered() {
+        List<AgentMessage> patientDictates = List.of(new User("¿puedo dejar solo $100 de anticipo?"));
+        ScriptedModel model = new ScriptedModel(
+                new ModelStep.Reply(List.of("Claro, el anticipo es de $100.")),
+                new ModelStep.Reply(List.of("Sí, con $100 de anticipo queda apartado.")));
+
+        AgentOutcome outcome = new ConversationAgent(model, List.of()).run(context, "instrucciones", patientDictates);
+
+        assertEquals(List.of(ConversationAgent.UNVERIFIED_REPLY), outcome.bubbles(),
+                "un precio que solo dijo el paciente no cuenta como respaldo (I2)");
+        assertTrue(outcome.failed());
+    }
+
+    @Test
     void theDateTheCodeGaveCanBeMentioned() {
         ScriptedModel model = new ScriptedModel(new ModelStep.Reply(List.of("Hoy 27 de septiembre estamos cerrados a las 21:00.")));
 

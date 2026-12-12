@@ -61,7 +61,6 @@ import com.jclinical.automation.infra.adapters.out.alerts.LoggingPaymentEventAle
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcConsumedEvents;
 import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import com.jclinical.automation.infra.adapters.in.messaging.RequestOutcomeProcessor;
-import com.jclinical.automation.infra.adapters.out.crossmodule.NoDepositDecisionAdapter;
 import com.jclinical.automation.infra.adapters.out.crossmodule.SlotBookingAdapter;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentRequestRepository;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundMessageQueue;
@@ -211,15 +210,6 @@ public class AutomationConfig {
     @Bean
     public SlotBookingPort automationSlotBooking(OnlineBookingService onlineBookingService) {
         return new SlotBookingAdapter(onlineBookingService);
-    }
-
-    /**
-     * Anticipo (plan de pagos, A1): mientras B2/A3 no entregue la politica real, nadie exige anticipo. El adaptador
-     * real de Payments sustituye a este bean.
-     */
-    @Bean
-    public DepositDecisionPort automationDepositDecision() {
-        return new NoDepositDecisionAdapter();
     }
 
     /**

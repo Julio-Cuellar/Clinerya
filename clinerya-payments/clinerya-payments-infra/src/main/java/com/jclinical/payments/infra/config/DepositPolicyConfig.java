@@ -1,6 +1,8 @@
 package com.jclinical.payments.infra.config;
 
+import com.jclinical.core.payments.DepositQuotePort;
 import com.jclinical.payments.domain.account.ClinicPeyAccountPort;
+import com.jclinical.payments.domain.policy.ClinicDepositQuote;
 import com.jclinical.payments.domain.policy.DepositLimits;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
 import com.jclinical.payments.domain.policy.DepositPolicyService;
@@ -46,5 +48,16 @@ public class DepositPolicyConfig {
             @Value("${app.payments.pey.max-qr-ttl-seconds}") long maxQrTtlSeconds) {
         return new DepositPolicyService(policies, accounts,
                 new DepositLimits(maxChargeCents, Duration.ofSeconds(maxQrTtlSeconds)));
+    }
+
+    /**
+     * Contrato público de cotización para otros módulos (A3): solo existe cuando existe {@link DepositPolicyService},
+     * es decir, cuando los límites externos están configurados. Sin él, los consumidores no cotizan (fail-closed).
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "app.payments",
+            name = {"codi.max-charge-cents", "pey.max-qr-ttl-seconds"})
+    public DepositQuotePort depositQuotePort(DepositPolicyService depositPolicyService) {
+        return new ClinicDepositQuote(depositPolicyService);
     }
 }

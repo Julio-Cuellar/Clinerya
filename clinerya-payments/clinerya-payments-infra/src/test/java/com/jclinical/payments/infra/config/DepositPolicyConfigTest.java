@@ -1,5 +1,6 @@
 package com.jclinical.payments.infra.config;
 
+import com.jclinical.core.payments.DepositQuotePort;
 import com.jclinical.payments.domain.account.ClinicPeyAccountPort;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
 import com.jclinical.payments.domain.policy.DepositPolicyService;
@@ -48,5 +49,15 @@ class DepositPolicyConfigTest {
                         "app.payments.codi.max-charge-cents=5000000",
                         "app.payments.pey.max-qr-ttl-seconds=-1")
                 .run(context -> org.junit.jupiter.api.Assertions.assertNotNull(context.getStartupFailure()));
+    }
+
+    @Test
+    void thePublicQuotePortIsPublishedForOtherModulesOnlyWhenTheServiceExists() {
+        runner.run(context -> org.junit.jupiter.api.Assertions.assertEquals(0,
+                context.getBeanNamesForType(DepositQuotePort.class).length));
+        runner.withPropertyValues(
+                        "app.payments.codi.max-charge-cents=5000000",
+                        "app.payments.pey.max-qr-ttl-seconds=3600")
+                .run(context -> assertNotNull(context.getBean(DepositQuotePort.class)));
     }
 }
