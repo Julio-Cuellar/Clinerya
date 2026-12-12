@@ -8,6 +8,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import java.util.List;
@@ -15,6 +16,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -44,7 +48,8 @@ class RabbitOutboxEventSenderLoggingTest {
         }
     }
 
-    private final RabbitOutboxEventSender sender = new RabbitOutboxEventSender(mock(RabbitTemplate.class));
+    private final RabbitTemplate rabbit = mock(RabbitTemplate.class);
+    private final RabbitOutboxEventSender sender = new RabbitOutboxEventSender(rabbit, java.time.Duration.ofMillis(200));
 
     private final Logger senderLogger = (Logger) LoggerFactory.getLogger(RabbitOutboxEventSender.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -52,6 +57,12 @@ class RabbitOutboxEventSenderLoggingTest {
 
     @BeforeEach
     void attachAppender() {
+        // el broker confirma todo salvo que la prueba diga otra cosa
+        doAnswer(invocation -> {
+            invocation.getArgument(3, CorrelationData.class).getFuture()
+                    .complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbit).convertAndSend(anyString(), anyString(), any(Object.class), any(CorrelationData.class));
         previousLevel = senderLogger.getLevel();
         senderLogger.setLevel(Level.DEBUG);
         appender.start();
@@ -124,11 +135,42 @@ class RabbitOutboxEventSenderLoggingTest {
         assertFalse(infoLog().contains("+5215512345678"));
     }
 
-    @Test
-    void payloadIsAvailableAtDebugOnly() {
-        sender.send(EVENT_ID, "appointment.scheduled", new SensitivePayload("ghi789", 1));
+    private String allLevels() {
+        StringBuilder sb = new StringBuilder();
+        for (ILoggingEvent event : appender.list) {
+            sb.append(event.getLevel()).append(' ').append(event.getFormattedMessage()).append('\n');
+            if (event.getThrowableProxy() != null) {
+                sb.append(event.getThrowableProxy().getMessage()).append('\n');
+            }
+        }
+        return sb.toString();
+    }
 
-        assertTrue(debugLog().contains("ghi789"));
-        assertFalse(infoLog().contains("ghi789"));
+    /** B15: el payload no se escribe a NINGUN nivel, tampoco en DEBUG ni TRACE. */
+    @Test
+    void payloadIsNeverLoggedAtAnyLevel() {
+        senderLogger.setLevel(Level.TRACE);
+
+        sender.send(EVENT_ID, "appointment.scheduled", new SensitivePayload("ghi789", 77777));
+
+        assertFalse(allLevels().contains("ghi789"), allLevels());
+        assertFalse(allLevels().contains("77777"), allLevels());
+        assertTrue(allLevels().contains(EVENT_ID.toString()));
+    }
+
+    @Test
+    void failedDeliveriesAreLoggedWithoutThePayloadAtAnyLevel() {
+        senderLogger.setLevel(Level.TRACE);
+        doAnswer(invocation -> {
+            invocation.getArgument(3, CorrelationData.class).getFuture()
+                    .complete(new CorrelationData.Confirm(false, "overflow"));
+            return null;
+        }).when(rabbit).convertAndSend(anyString(), anyString(), any(Object.class), any(CorrelationData.class));
+
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> sender.send(EVENT_ID, "payment.codi.confirmed", new SensitivePayload("secret-hmac-1", 4242)));
+
+        assertFalse(allLevels().contains("secret-hmac-1"), allLevels());
+        assertFalse(allLevels().contains("4242"), allLevels());
     }
 }

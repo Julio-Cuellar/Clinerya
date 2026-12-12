@@ -34,13 +34,22 @@ class RabbitMessagingConfigTest {
     @Test
     void publishesPayloadToDomainExchangeAndRoutingKey() {
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        // B15: send espera el confirm correlacionado; el doble del broker lo confirma.
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(3, org.springframework.amqp.rabbit.connection.CorrelationData.class).getFuture()
+                    .complete(new org.springframework.amqp.rabbit.connection.CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbit).convertAndSend(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(Object.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.amqp.rabbit.connection.CorrelationData.class));
         RabbitOutboxEventSender sender = new RabbitOutboxEventSender(rabbit);
         Object payload = new Object();
 
         sender.send(java.util.UUID.randomUUID(), "agenda.appointment.created", payload);
 
-        verify(rabbit).convertAndSend(DomainEventRoutingKeys.DOMAIN_EVENTS_EXCHANGE,
-                "agenda.appointment.created", payload);
+        verify(rabbit).convertAndSend(eq(DomainEventRoutingKeys.DOMAIN_EVENTS_EXCHANGE),
+                eq("agenda.appointment.created"), same(payload),
+                org.mockito.ArgumentMatchers.any(org.springframework.amqp.rabbit.connection.CorrelationData.class));
     }
 
     /**
