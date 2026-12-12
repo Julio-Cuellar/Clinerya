@@ -510,6 +510,18 @@ class AppointmentRequestServiceTest {
         }
 
         @Override
+        public boolean compareAndSetPayment(Status expected, int expectedAttempt, UUID expectedIntentId, AppointmentRequest next) {
+            AppointmentRequest current = byId.get(next.id());
+            if (current == null || current.status() != expected || current.activeAttempt() != expectedAttempt
+                    || !java.util.Objects.equals(current.activeIntentId(), expectedIntentId)) {
+                return false;
+            }
+            writes.add("casPayment:" + next.status());
+            byId.put(next.id(), next);
+            return true;
+        }
+
+        @Override
         public List<AppointmentRequest> findAwaitingPaymentSweepable(java.time.Instant sweepCutoff) {
             return byId.values().stream()
                     .filter(request -> request.status() == Status.AWAITING_PAYMENT && !request.paymentEventAdopted()

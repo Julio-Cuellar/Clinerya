@@ -31,6 +31,16 @@ public interface AppointmentRequestRepositoryPort {
     boolean compareAndSet(Status expected, AppointmentRequest next);
 
     /**
+     * Compare-and-set de un evento de pago (I3, N-18): como {@link #compareAndSet} pero ademas exige que
+     * {@code active_attempt} y {@code active_intent_id} sigan siendo los leidos
+     * ({@code active_intent_id IS NOT DISTINCT FROM :esperado}, valido tambien para null). Asi la adopcion, el vinculo y
+     * el cierre de un intento compiten con el barrido y con otros eventos por la misma fila y gana uno solo.
+     *
+     * @return {@code true} solo si actualizo exactamente una fila
+     */
+    boolean compareAndSetPayment(Status expected, int expectedAttempt, UUID expectedIntentId, AppointmentRequest next);
+
+    /**
      * Solicitudes en AWAITING_PAYMENT que el barrido puede expirar (E10, predicado unico de I12): sin evento de
      * pago adoptado y con {@code valid_until < sweepCutoff}, donde {@code sweepCutoff = ahora - M_barrido}.
      */

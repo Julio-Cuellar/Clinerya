@@ -1,6 +1,7 @@
 package com.jclinical.automation.infra.config;
 
 import com.jclinical.core.events.DomainEventRoutingKeys;
+import com.jclinical.messaging.topology.EventQueues;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
@@ -24,6 +25,11 @@ public class AutomationRabbitConfig {
     public static final String REMINDER_RESCHEDULED_QUEUE = "automation.reminders.appointment.rescheduled";
     public static final String REMINDER_CANCELLED_QUEUE = "automation.reminders.appointment.cancelled";
     public static final String REMINDER_DELETED_QUEUE = "automation.reminders.appointment.deleted";
+    public static final String PAYMENT_ISSUED_QUEUE = "automation.payment.codi.issued";
+    public static final String PAYMENT_SUSPENDED_QUEUE = "automation.payment.codi.suspended";
+    public static final String PAYMENT_FAILED_QUEUE = "automation.payment.codi.failed";
+    public static final String PAYMENT_RETRY_REJECTED_QUEUE = "automation.payment.retry.rejected";
+    public static final String PAYMENT_CONFIRMED_QUEUE = "automation.payment.codi.confirmed";
 
     @Bean
     public Queue automationRequestResolvedQueue() {
@@ -168,5 +174,65 @@ public class AutomationRabbitConfig {
         return BindingBuilder.bind(automationDeadLetterQueue)
                 .to(domainEventsDeadLetterExchange)
                 .with(DomainEventRoutingKeys.APPOINTMENT_DELETED);
+    }
+
+    // ---- Eventos de pago de Payments (A4). Las colas nacen con EventQueues (DLX = jclinical.dlx, DLK = su clave);
+    // la DLQ payments.dlq y sus bindings los declara clinerya-messaging: aqui no se declara otra (duplicaria mensajes).
+
+    @Bean
+    public Queue automationPaymentIssuedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_ISSUED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_ISSUED);
+    }
+
+    @Bean
+    public Binding automationPaymentIssuedBinding(Queue automationPaymentIssuedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentIssuedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_ISSUED);
+    }
+
+    @Bean
+    public Queue automationPaymentSuspendedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_SUSPENDED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_SUSPENDED);
+    }
+
+    @Bean
+    public Binding automationPaymentSuspendedBinding(Queue automationPaymentSuspendedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentSuspendedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_SUSPENDED);
+    }
+
+    @Bean
+    public Queue automationPaymentFailedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_FAILED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_FAILED);
+    }
+
+    @Bean
+    public Binding automationPaymentFailedBinding(Queue automationPaymentFailedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentFailedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_FAILED);
+    }
+
+    @Bean
+    public Queue automationPaymentRetryRejectedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_RETRY_REJECTED_QUEUE, DomainEventRoutingKeys.PAYMENT_RETRY_REJECTED);
+    }
+
+    @Bean
+    public Binding automationPaymentRetryRejectedBinding(Queue automationPaymentRetryRejectedQueue,
+                                                         TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentRetryRejectedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_RETRY_REJECTED);
+    }
+
+    /** A5: Cash (B10) consume la misma clave con su propia cola; esta es la de Automation. */
+    @Bean
+    public Queue automationPaymentConfirmedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_CONFIRMED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_CONFIRMED);
+    }
+
+    @Bean
+    public Binding automationPaymentConfirmedBinding(Queue automationPaymentConfirmedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentConfirmedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_CONFIRMED);
     }
 }
