@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from antifraud.models import AssessmentRequested, PreQrRequest
+from antifraud.models import AssessmentCompleted, AssessmentRequested, PreQrRequest
+from antifraud.rules import assess_post, completed_event
 
 
 CONTRACT = Path(__file__).parents[2] / "docs" / "contracts" / "antifraud"
@@ -46,3 +47,25 @@ def test_contract_rejects_naive_requested_timestamp():
     payload["requestedAt"] = "2026-12-09T15:00:00"
     with pytest.raises(ValidationError):
         PreQrRequest.model_validate(payload)
+
+
+@pytest.mark.parametrize("decision", ["allow", "review", "block"])
+def test_python_post_worker_output_matches_shared_fixture_fields(decision):
+    requested = AssessmentRequested.model_validate(fixture(f"fraud-assessment-requested.{decision}.json"))
+    result = completed_event(requested, assess_post(requested))
+    actual = result.model_dump(mode="json")
+    expected = fixture(f"fraud-assessment-completed.{decision}.json")
+    # evaluatedAt is intentionally generated per execution; all contract fields match.
+    actual.pop("evaluatedAt")
+    expected.pop("evaluatedAt")
+    assert actual == expected
+    assert AssessmentCompleted.model_validate(actual | {"evaluatedAt": "2026-12-09T15:00:00Z"})
+
+
+def test_python_contract_json_round_trip_preserves_camel_case_and_integer_cents():
+    fixture_bytes = (CONTRACT / "fixtures" / "pre-qr-request.one-cent.json").read_bytes()
+    model = PreQrRequest.model_validate_json(fixture_bytes)
+    encoded = json.loads(model.model_dump_json(by_alias=True))
+    assert encoded["amountCents"] == 1
+    assert "amount_cents" not in encoded
+    assert encoded == fixture("pre-qr-request.one-cent.json")
