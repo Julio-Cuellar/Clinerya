@@ -1,8 +1,10 @@
 package com.jclinical.automation.domain.model;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -31,8 +33,29 @@ public record AppointmentRequest(
         /** Cita que esta solicitud reemplaza (reprogramar); null en una solicitud nueva. */
         UUID replacesAppointmentId,
         /** Servicio del catalogo de la cita (opcional). */
-        UUID serviceId
+        UUID serviceId,
+        /** Cota de pago (I12): instante UTC = {@code expires_at} del apartado, sin margen; null fuera del anticipo. */
+        Instant validUntil,
+        /** TRUE cuando un evento de pago se aplico al intento activo; el barrido solo toma las FALSE (M5). */
+        boolean paymentEventAdopted,
+        /** Intent de Payments vigente (correlativo, sin FK); null hasta que el primer evento lo asocia. */
+        UUID activeIntentId,
+        /** Numero monotonico del intento activo; 0 antes del primer intento (C-4). */
+        int activeAttempt,
+        /** Anticipo exigido en centavos de MXN; null si no hay anticipo. */
+        Long depositCents
 ) {
+    /** Solicitud sin datos de anticipo (todo el comportamiento anterior al plan de pagos). */
+    public AppointmentRequest(UUID id, UUID clinicId, UUID conversationId, UUID patientId, String patientName,
+                              String patientPhone, UUID doctorStaffId, String doctorName, LocalDateTime start,
+                              LocalDateTime end, UUID holdId, Status status, List<ProposedOption> proposedOptions,
+                              UUID appointmentId, String rejectionReason, LocalDateTime createdAt, LocalDateTime respondedAt,
+                              UUID replacesAppointmentId, UUID serviceId) {
+        this(id, clinicId, conversationId, patientId, patientName, patientPhone, doctorStaffId, doctorName, start, end, holdId,
+                status, proposedOptions, appointmentId, rejectionReason, createdAt, respondedAt, replacesAppointmentId, serviceId,
+                null, false, null, 0, null);
+    }
+
     public AppointmentRequest(UUID id, UUID clinicId, UUID conversationId, UUID patientId, String patientName,
                               String patientPhone, UUID doctorStaffId, String doctorName, LocalDateTime start,
                               LocalDateTime end, UUID holdId, Status status, List<ProposedOption> proposedOptions,
@@ -63,7 +86,16 @@ public record AppointmentRequest(
         REJECTED,
         /** El paciente no quiso ninguna de las opciones propuestas. */
         DECLINED,
-        EXPIRED
+        EXPIRED,
+        /**
+         * El medico acepto y el anticipo esta pendiente: no existe cita hasta {@code payment.codi.confirmed}.
+         * Su vencimiento lo decide el predicado unico de I12, no la ventana de 24 h.
+         */
+        AWAITING_PAYMENT,
+        /** El cobro fallo con seguridad (sin cargo): el paciente puede reintentar mientras el horario siga libre. */
+        PAYMENT_FAILED,
+        /** El pago se confirmo pero no se pudo agendar: terminal; lo cierra B11 con un caso. */
+        PAYMENT_BOOKING_FAILED
     }
 
     public record ProposedOption(UUID holdId, LocalDateTime start, LocalDateTime end) {}
@@ -100,10 +132,31 @@ public record AppointmentRequest(
         return copy(Status.EXPIRED, proposedOptions, appointmentId, rejectionReason, respondedAt);
     }
 
+    /**
+     * Entrada a AWAITING_PAYMENT (C-3/C-5): fija el apartado vigente y su horario, el anticipo y la cota de pago,
+     * y reinicia el intento (activeAttempt = 0, sin intent, sin evento adoptado, C-4). Las opciones propuestas
+     * se limpian; {@code respondedAt} conserva el instante de la respuesta del medico si ya existia.
+     *
+     * @param depositCents anticipo en centavos de MXN, positivo
+     * @param validUntil cota de pago en UTC (= vigencia del apartado, I12)
+     */
+    public AppointmentRequest awaitingPayment(UUID chosenHoldId, LocalDateTime newStart, LocalDateTime newEnd,
+                                              long depositCents, Instant validUntil, LocalDateTime now) {
+        Objects.requireNonNull(validUntil, "validUntil");
+        if (depositCents <= 0) {
+            throw new IllegalArgumentException("El anticipo debe ser positivo.");
+        }
+        return new AppointmentRequest(id, clinicId, conversationId, patientId, patientName, patientPhone, doctorStaffId,
+                doctorName, newStart, newEnd, chosenHoldId, Status.AWAITING_PAYMENT, List.of(), appointmentId,
+                rejectionReason, createdAt, respondedAt == null ? now : respondedAt, replacesAppointmentId, serviceId,
+                validUntil, false, null, 0, depositCents);
+    }
+
     private AppointmentRequest copy(Status newStatus, List<ProposedOption> options, UUID newAppointmentId,
                                     String reason, LocalDateTime newRespondedAt) {
         return new AppointmentRequest(id, clinicId, conversationId, patientId, patientName, patientPhone,
                 doctorStaffId, doctorName, start, end, holdId, newStatus, options, newAppointmentId, reason,
-                createdAt, newRespondedAt, replacesAppointmentId, serviceId);
+                createdAt, newRespondedAt, replacesAppointmentId, serviceId, validUntil, paymentEventAdopted,
+                activeIntentId, activeAttempt, depositCents);
     }
 }

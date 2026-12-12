@@ -4,6 +4,7 @@ import com.jclinical.agenda.domain.model.Appointment;
 import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.model.BookableSlot;
 import com.jclinical.agenda.domain.model.ClinicSchedule;
+import com.jclinical.agenda.domain.model.HoldTime;
 import com.jclinical.agenda.domain.model.SlotHold;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase.CreateAppointmentCommand;
@@ -14,6 +15,7 @@ import com.jclinical.agenda.domain.ports.out.SlotHoldRepositoryPort;
 import com.jclinical.agenda.domain.ports.out.StaffValidatorPort;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -36,6 +38,7 @@ public class OnlineBookingService implements OnlineBookingUseCase {
     private final StaffValidatorPort staffValidator;
     private final ManageAppointmentsUseCase appointmentCreator;
     private final Clock clock;
+    private final HoldTime holdTime;
 
     public OnlineBookingService(ClinicScheduleService clinicScheduleService, AppointmentRepositoryPort appointments,
                                 SlotHoldRepositoryPort holds, OnlineBookingSettingsPort settings,
@@ -48,6 +51,7 @@ public class OnlineBookingService implements OnlineBookingUseCase {
         this.staffValidator = staffValidator;
         this.appointmentCreator = appointmentCreator;
         this.clock = clock;
+        this.holdTime = HoldTime.of(clock);
     }
 
     @Override
@@ -103,16 +107,53 @@ public class OnlineBookingService implements OnlineBookingUseCase {
                 SlotHold.Status.ACTIVE, now));
     }
 
+    /**
+     * Libera un apartado vigente: bloqueo del medico y compare-and-set {@code ACTIVE -> RELEASED}. Si el
+     * apartado ya no esta {@code ACTIVE} (consumido, liberado, o cambiado por otra transaccion) no hace nada.
+     */
     @Override
     public void releaseHold(UUID clinicId, UUID holdId) {
-        holds.findByIdAndClinicId(holdId, clinicId)
-                .filter(hold -> hold.status() == SlotHold.Status.ACTIVE)
-                .ifPresent(hold -> holds.save(hold.withStatus(SlotHold.Status.RELEASED)));
+        holds.findByIdAndClinicId(holdId, clinicId).ifPresent(found -> {
+            holds.lockDoctorSchedule(found.clinicId(), found.doctorStaffId());
+            holds.transitionStatus(found.id(), found.clinicId(), SlotHold.Status.ACTIVE, SlotHold.Status.RELEASED);
+        });
+    }
+
+    /**
+     * Toma, dentro de la transaccion en curso, el bloqueo por medico que usan todas las mutaciones de
+     * apartados y citas. Permite a quien muta primero su propia fila (p. ej. la solicitud de Automation)
+     * respetar el orden global de bloqueos del plan (§6.1): medico, apartado, solicitud. Reentrante dentro
+     * de la misma transaccion.
+     */
+    public void lockDoctorSchedule(UUID clinicId, UUID doctorStaffId) {
+        holds.lockDoctorSchedule(clinicId, doctorStaffId);
+    }
+
+    @Override
+    public SlotHold renewHold(UUID clinicId, UUID holdId, Instant requestedExpiresAt) {
+        SlotHold found = holds.findByIdAndClinicId(holdId, clinicId)
+                .orElseThrow(() -> new SlotUnavailableException("El cupo apartado no existe."));
+        holds.lockDoctorSchedule(found.clinicId(), found.doctorStaffId());
+
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (!appointments.findActiveByDoctorAndRange(found.doctorStaffId(), found.clinicId(), found.start(), found.end()).isEmpty()
+                || holds.findActiveByDoctorAndRange(found.doctorStaffId(), found.clinicId(), found.start(), found.end(), now)
+                        .stream().anyMatch(other -> !other.id().equals(found.id()))) {
+            throw new SlotUnavailableException("El horario apartado ya no está libre.");
+        }
+        return holds.extendActive(found.id(), found.clinicId(), holdTime.toCivil(requestedExpiresAt), now)
+                .orElseThrow(() -> new SlotUnavailableException("El cupo apartado ya venció o fue liberado."));
+    }
+
+    @Override
+    public Instant expiryOf(SlotHold hold) {
+        return holdTime.toInstant(hold.expiresAt());
     }
 
     /**
      * El apartado se marca consumido antes de crear la cita para que la validacion de apartados de la
-     * agenda no lo cuente como choque; si la agenda rechaza la cita, se restaura tal como estaba.
+     * agenda no lo cuente como choque; si la agenda rechaza la cita, vuelve a {@code ACTIVE}. Ambos cambios
+     * son compare-and-set bajo el bloqueo del medico: si otra transaccion cambio el apartado, no se agenda.
      */
     @Override
     public UUID bookHeldSlot(BookHeldSlotCommand command) {
@@ -121,16 +162,16 @@ public class OnlineBookingService implements OnlineBookingUseCase {
         holds.lockDoctorSchedule(found.clinicId(), found.doctorStaffId());
 
         SlotHold hold = holds.findByIdAndClinicId(found.id(), found.clinicId()).orElse(found);
-        if (!hold.isActiveAt(LocalDateTime.now(clock))) {
+        if (!hold.isActiveAt(LocalDateTime.now(clock))
+                || !holds.transitionStatus(hold.id(), hold.clinicId(), SlotHold.Status.ACTIVE, SlotHold.Status.CONSUMED)) {
             throw new SlotUnavailableException("El cupo apartado ya venció o fue liberado.");
         }
-        holds.save(hold.withStatus(SlotHold.Status.CONSUMED));
         try {
             return appointmentCreator.createAppointment(null, hold.clinicId(), new CreateAppointmentCommand(
                     command.patientId(), hold.doctorStaffId(), null, null, null, List.of(),
                     hold.start(), hold.end(), command.reason(), null, false, command.serviceId())).getId();
         } catch (IllegalArgumentException | IllegalStateException rejected) {
-            holds.save(hold);
+            holds.transitionStatus(hold.id(), hold.clinicId(), SlotHold.Status.CONSUMED, SlotHold.Status.ACTIVE);
             throw new SlotUnavailableException(rejected.getMessage());
         }
     }

@@ -8,6 +8,7 @@ import com.jclinical.automation.domain.model.OutboundReply;
 import com.jclinical.automation.domain.model.PatientNotification;
 import com.jclinical.automation.domain.ports.in.HandleRequestOutcomeUseCase;
 import com.jclinical.automation.domain.ports.out.ConversationRepositoryPort;
+import com.jclinical.automation.domain.service.MoneyLabel;
 import com.jclinical.automation.domain.service.SlotLabel;
 
 import java.util.ArrayList;
@@ -63,7 +64,17 @@ public final class AgentRequestOutcomeService implements HandleRequestOutcomeUse
             }
             case EXPIRED -> {
                 save(conversation, null, List.of());
-                yield OutboundReply.text("Tu solicitud del " + label + " venció sin respuesta. ¿Quieres que busquemos otro horario?");
+                yield OutboundReply.text(event.depositCents() != null
+                        ? "No recibimos el anticipo a tiempo y tu solicitud del " + label + " venció. ¿Quieres que busquemos otro horario?"
+                        : "Tu solicitud del " + label + " venció sin respuesta. ¿Quieres que busquemos otro horario?");
+            }
+            // La cita NO esta agendada: se confirma hasta que llegue el pago. La solicitud sigue viva en la
+            // conversacion para que esa confirmacion (A5) llegue aqui.
+            case PAYMENT_REQUIRED -> {
+                save(conversation, event.requestId(), List.of());
+                yield OutboundReply.text(doctor + " aceptó tu solicitud del " + label + ". Para reservar el horario necesitas pagar un "
+                        + "anticipo de " + MoneyLabel.mxn(event.depositCents() == null ? 0 : event.depositCents())
+                        + ". Te enviamos aquí las instrucciones de pago; el horario se agenda en cuanto recibamos el pago.");
             }
         };
         return Optional.of(new PatientNotification(conversation.clinicId(), conversation.phone(), reply));

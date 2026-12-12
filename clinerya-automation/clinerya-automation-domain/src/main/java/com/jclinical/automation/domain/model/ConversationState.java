@@ -16,6 +16,8 @@ public enum ConversationState {
     ELEGIR_MEDICO,
     ELEGIR_CUPO,
     ESPERANDO_MEDICO,
+    /** El medico acepto y el anticipo esta pendiente: no hay cita hasta que se confirme el pago. */
+    ESPERANDO_PAGO,
     /** El medico propuso otros horarios; el paciente elige uno o los declina. */
     ELEGIR_OPCION_MEDICO,
     /** Paciente nuevo (CU-4): autoriza o no el contacto antes de dar sus datos. */
