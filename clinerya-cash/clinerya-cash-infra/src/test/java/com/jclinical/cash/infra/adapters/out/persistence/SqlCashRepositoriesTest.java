@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -147,6 +148,8 @@ class SqlCashRepositoriesTest {
         when(tickets.sumActiveCashAmountBySession(sessionId, TicketStatus.ACTIVE, PaymentMethod.CASH)).thenReturn(null);
         when(tickets.sumActiveAmountByQuotation(quotationId, clinicId, TicketStatus.ACTIVE)).thenReturn(null);
         assertEquals(BigDecimal.ZERO, ticketRepository.sumActiveCashAmountBySession(sessionId));
+        verify(tickets).sumActiveCashAmountBySession(sessionId, TicketStatus.ACTIVE, PaymentMethod.CASH);
+        verify(tickets, never()).sumActiveCashAmountBySession(sessionId, TicketStatus.ACTIVE, PaymentMethod.CODI);
         assertEquals(BigDecimal.ZERO, ticketRepository.sumActiveAmountByQuotation(quotationId, clinicId));
     }
 

@@ -4,6 +4,9 @@ import com.jclinical.cash.domain.model.CashExpense;
 import com.jclinical.cash.domain.model.CashSession;
 import com.jclinical.cash.domain.model.PaymentLine;
 import com.jclinical.cash.domain.model.Ticket;
+import com.jclinical.cash.domain.model.TicketSource;
+import com.jclinical.cash.domain.ports.in.RegisterPeyTicketUseCase;
+import com.jclinical.cash.domain.ports.out.PeyTicketPatientLookupPort;
 import com.jclinical.cash.domain.ports.out.CashBankAccountValidatorPort;
 import com.jclinical.cash.domain.ports.out.CashAppointmentPort;
 import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
@@ -15,6 +18,7 @@ import com.jclinical.cash.domain.ports.out.TicketRepositoryPort;
 import com.jclinical.cash.domain.service.CashExpenseService;
 import com.jclinical.cash.domain.service.CashSessionService;
 import com.jclinical.cash.domain.service.PendingAppointmentChargeService;
+import com.jclinical.cash.domain.service.PeyTicketRegistrationService;
 import com.jclinical.cash.domain.service.TicketService;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.cash.infra.adapters.out.persistence.CashExpenseEntity;
@@ -64,6 +68,22 @@ public class CashDomainConfig {
                 bankAccountValidator,
                 eventPublisher,
                 permissionChecker);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(PeyTicketRegistrationService.class)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(PeyTicketPatientLookupPort.class)
+    public PeyTicketRegistrationService peyTicketRegistrationService(
+            TicketRepositoryPort ticketRepository,
+            PeyTicketPatientLookupPort patientLookup,
+            com.jclinical.core.events.DomainEventPublisherPort eventPublisher) {
+        return new PeyTicketRegistrationService(ticketRepository, patientLookup, eventPublisher);
+    }
+
+    @Bean
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnBean(PeyTicketRegistrationService.class)
+    public RegisterPeyTicketUseCase registerPeyTicketUseCase(PeyTicketRegistrationService service) {
+        return new TransactionalPeyTicketUseCase(service);
     }
 
     @Bean
@@ -146,6 +166,8 @@ public class CashDomainConfig {
                 TicketEntity ticketEntity = TicketEntity.builder()
                         .id(domain.getId())
                         .clinicId(domain.getClinicId())
+                        .source(domain.getSource() == null ? TicketSource.MANUAL : domain.getSource())
+                        .sourceRef(domain.getSourceRef())
                         .cashSessionId(domain.getCashSessionId())
                         .patientId(domain.getPatientId())
                         .quotationId(domain.getQuotationId())
@@ -198,6 +220,8 @@ public class CashDomainConfig {
                 return Ticket.builder()
                         .id(entity.getId())
                         .clinicId(entity.getClinicId())
+                        .source(entity.getSource())
+                        .sourceRef(entity.getSourceRef())
                         .cashSessionId(entity.getCashSessionId())
                         .patientId(entity.getPatientId())
                         .quotationId(entity.getQuotationId())

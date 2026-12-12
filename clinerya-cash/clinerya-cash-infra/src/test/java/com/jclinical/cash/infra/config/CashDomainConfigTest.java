@@ -8,6 +8,7 @@ import com.jclinical.cash.domain.model.PaymentLine;
 import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.model.TicketStatus;
+import com.jclinical.cash.domain.model.TicketSource;
 import com.jclinical.cash.domain.ports.out.CashAppointmentPort;
 import com.jclinical.cash.domain.ports.out.CashBankAccountValidatorPort;
 import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
@@ -87,11 +88,17 @@ class CashDomainConfigTest {
                 .amount(new BigDecimal("50")).reference("spei").bankAccountId(UUID.randomUUID()).build();
         var ticket = ticket(List.of(paymentLine));
         ticket.setFullyPaid(false);
+        ticket.setSource(TicketSource.PEY);
+        ticket.setSourceRef(UUID.randomUUID());
 
         TicketEntity entity = mapper.toEntity(ticket);
 
         assertFalse(entity.isFullyPaid());
+        assertEquals(TicketSource.PEY, entity.getSource());
+        assertEquals(ticket.getSourceRef(), entity.getSourceRef());
         assertFalse(mapper.toDomain(entity).isFullyPaid());
+        assertEquals(TicketSource.PEY, mapper.toDomain(entity).getSource());
+        assertEquals(ticket.getSourceRef(), mapper.toDomain(entity).getSourceRef());
         assertSame(entity, entity.getPaymentLines().getFirst().getTicket());
         assertEquals(paymentLine.getBankAccountId(), mapper.toDomain(entity).getPaymentLines().getFirst().getBankAccountId());
         ticket.setPaymentLines(null);

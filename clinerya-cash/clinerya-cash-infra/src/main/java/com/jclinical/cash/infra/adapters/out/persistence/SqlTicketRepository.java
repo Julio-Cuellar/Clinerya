@@ -29,6 +29,11 @@ public class SqlTicketRepository implements TicketRepositoryPort {
     }
 
     @Override
+    public Optional<Ticket> findBySourceRef(UUID sourceRef) {
+        return springRepository.findBySourceRef(sourceRef).map(mapper::toDomain);
+    }
+
+    @Override
     public Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId) {
         return springRepository.findByIdAndClinicId(ticketId, clinicId).map(mapper::toDomain);
     }
