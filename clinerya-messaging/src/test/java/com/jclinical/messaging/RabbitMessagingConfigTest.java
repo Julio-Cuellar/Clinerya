@@ -59,6 +59,13 @@ class RabbitMessagingConfigTest {
     @Test
     void exhaustedMessageIsRepublishedToTheDeadLetterExchangeWithItsOriginalRoutingKey() {
         RabbitTemplate rabbit = mock(RabbitTemplate.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.getArgument(3, org.springframework.amqp.rabbit.connection.CorrelationData.class).getFuture()
+                    .complete(new org.springframework.amqp.rabbit.connection.CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbit).send(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(Message.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.amqp.rabbit.connection.CorrelationData.class));
         MessageProperties properties = new MessageProperties();
         properties.setReceivedRoutingKey(DomainEventRoutingKeys.BILLING_INVOICE_PAID);
         Message message = new Message("{}".getBytes(StandardCharsets.UTF_8), properties);
@@ -67,7 +74,8 @@ class RabbitMessagingConfigTest {
                 .recover(message, new ListenerExecutionFailedException("fallo", new IllegalStateException("x")));
 
         verify(rabbit).send(eq(DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE),
-                eq(DomainEventRoutingKeys.BILLING_INVOICE_PAID), same(message));
+                eq(DomainEventRoutingKeys.BILLING_INVOICE_PAID), same(message),
+                org.mockito.ArgumentMatchers.any(org.springframework.amqp.rabbit.connection.CorrelationData.class));
     }
 
     @Test
