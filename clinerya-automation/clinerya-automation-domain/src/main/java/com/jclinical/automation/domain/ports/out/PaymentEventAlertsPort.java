@@ -11,4 +11,23 @@ public interface PaymentEventAlertsPort {
      * {@code booking.failed(REQUEST_NOT_BOOKABLE)} y un caso.
      */
     void lateIssuedOnTerminalRequest(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber);
+
+    /** Por que el QR de un {@code issued} adoptado no se pudo entregar al paciente (A4b). */
+    enum QrFailure {
+        /** Payments no devolvio QR para ese intent y clinica (no existe, ya no esta {@code ISSUED} o no tiene texto). */
+        NOT_FOUND,
+        /** El QR leido es de otro intento que el anunciado por el evento. */
+        ATTEMPT_MISMATCH,
+        /** La vigencia del QR ya paso: un cobro vencido no se le manda al paciente. */
+        EXPIRED,
+        /** El mensaje no cabe en un solo texto de WhatsApp: se alerta en vez de truncar un codigo de pago. */
+        TOO_LONG
+    }
+
+    /**
+     * {@code PAYMENT_QR_NOT_DELIVERED} (A4b): {@code payment.codi.issued} se adopto pero el paciente no recibio el
+     * cobro. El evento ya quedo consumido (no se reintenta solo): la clinica debe contactar al paciente o reemitir.
+     * Solo ids y el motivo: nunca el telefono, el nombre ni el texto del QR (I9).
+     */
+    void qrNotDelivered(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber, QrFailure reason);
 }

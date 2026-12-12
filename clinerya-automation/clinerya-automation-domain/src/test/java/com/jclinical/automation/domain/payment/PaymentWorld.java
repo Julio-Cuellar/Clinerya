@@ -9,11 +9,14 @@ import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPor
 import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort.QrFailure;
 import com.jclinical.automation.domain.ports.out.SlotAvailabilityPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
 import com.jclinical.automation.domain.service.AppointmentRequestService;
 import com.jclinical.automation.domain.service.PaymentEventService;
 import com.jclinical.automation.domain.service.PaymentWindowPolicy;
+import com.jclinical.core.payments.PaymentQr;
+import com.jclinical.core.payments.PaymentQrPort;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -58,8 +61,9 @@ final class PaymentWorld {
     final Events events = new Events();
     final Outbound outbound = new Outbound();
     final Alerts alerts = new Alerts();
+    final Qrs qrs = new Qrs();
 
-    final PaymentEventService service = new PaymentEventService(requests, inbox, booking, events::publish, outbound, alerts,
+    final PaymentEventService service = new PaymentEventService(requests, inbox, booking, events::publish, outbound, alerts, qrs,
             new PaymentWindowPolicy(WINDOW, SWEEP_MARGIN, Duration.ofMinutes(1)), clock);
     final AppointmentRequestService sweeper;
 
@@ -302,8 +306,36 @@ final class PaymentWorld {
 
     record LateIssued(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber) {}
 
+    record QrNotDelivered(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber, QrFailure reason) {}
+
+    record QrLookup(UUID clinicId, UUID intentId) {}
+
+    /** Puerto de lectura del QR (contrato de core): guarda por clinica y registra cada consulta. */
+    static final class Qrs implements PaymentQrPort {
+        final Map<UUID, PaymentQr> byIntent = new HashMap<>();
+        final Map<UUID, UUID> clinicOfIntent = new HashMap<>();
+        final List<QrLookup> lookups = new ArrayList<>();
+
+        synchronized void put(UUID clinicId, PaymentQr qr) {
+            byIntent.put(qr.intentId(), qr);
+            clinicOfIntent.put(qr.intentId(), clinicId);
+        }
+
+        @Override
+        public synchronized Optional<PaymentQr> findQr(UUID clinicId, UUID intentId) {
+            lookups.add(new QrLookup(clinicId, intentId));
+            return clinicId.equals(clinicOfIntent.get(intentId)) ? Optional.ofNullable(byIntent.get(intentId)) : Optional.empty();
+        }
+    }
+
     static final class Alerts implements PaymentEventAlertsPort {
         final List<LateIssued> lateIssued = new ArrayList<>();
+        final List<QrNotDelivered> qrNotDelivered = new ArrayList<>();
+
+        @Override
+        public synchronized void qrNotDelivered(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber, QrFailure reason) {
+            qrNotDelivered.add(new QrNotDelivered(clinicId, requestId, intentId, attemptNumber, reason));
+        }
 
         @Override
         public synchronized void lateIssuedOnTerminalRequest(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber) {

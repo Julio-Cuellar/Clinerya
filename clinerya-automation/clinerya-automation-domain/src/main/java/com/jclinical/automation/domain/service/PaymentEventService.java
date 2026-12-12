@@ -11,6 +11,7 @@ import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPor
 import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort.QrFailure;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort.HoldInfo;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort.PaidBooking;
@@ -25,11 +26,14 @@ import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.core.events.PaymentRetryRequestedEvent;
+import com.jclinical.core.payments.PaymentQr;
+import com.jclinical.core.payments.PaymentQrPort;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -67,18 +71,21 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     private final DomainEventPublisherPort events;
     private final OutboundMessageQueuePort outbound;
     private final PaymentEventAlertsPort alerts;
+    private final PaymentQrPort qrs;
     private final PaymentWindowPolicy paymentPolicy;
     private final Clock clock;
 
     public PaymentEventService(AppointmentRequestRepositoryPort requests, ConsumedEventsPort inbox, SlotBookingPort booking,
                                DomainEventPublisherPort events, OutboundMessageQueuePort outbound,
-                               PaymentEventAlertsPort alerts, PaymentWindowPolicy paymentPolicy, Clock clock) {
+                               PaymentEventAlertsPort alerts, PaymentQrPort qrs, PaymentWindowPolicy paymentPolicy,
+                               Clock clock) {
         this.requests = requests;
         this.inbox = inbox;
         this.booking = booking;
         this.events = events;
         this.outbound = outbound;
         this.alerts = alerts;
+        this.qrs = qrs;
         this.paymentPolicy = paymentPolicy;
         this.clock = clock;
     }
@@ -95,8 +102,50 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                                 event.attemptNumber());
                         return Step.NO_OP;
                     }
-                    return applyToAwaiting(request, event.intentId(), event.attemptNumber(), "issued");
+                    Step step = applyToAwaiting(request, event.intentId(), event.attemptNumber(), "issued");
+                    if (step == Step.APPLIED) {
+                        deliverQr(request, event);
+                    }
+                    return step;
                 });
+    }
+
+    /**
+     * A4b: entrega el cobro al paciente. Solo se llama cuando el {@code issued} gano el CAS de adopcion, asi que un
+     * replay (inbox), un intento anterior u otro intent nunca llegan aqui. El evento no lleva el texto del QR
+     * (contrato congelado): se lee por {@link PaymentQrPort}, con la clinica del evento. Si no hay QR entregable el
+     * intento sigue adoptado (la solicitud no se barre) y se alerta; no se lanza, porque el redelivery no lo arreglaria.
+     * La vigencia se muestra en la zona del reloj de Automation, la misma con la que se expresan los horarios.
+     */
+    private void deliverQr(AppointmentRequest request, PaymentCodiIssuedEvent event) {
+        Optional<PaymentQr> found = qrs.findQr(request.clinicId(), event.intentId());
+        if (found.isEmpty()) {
+            qrNotDelivered(request, event, QrFailure.NOT_FOUND);
+            return;
+        }
+        PaymentQr qr = found.get();
+        if (qr.attemptNumber() != event.attemptNumber() || !qr.intentId().equals(event.intentId())) {
+            qrNotDelivered(request, event, QrFailure.ATTEMPT_MISMATCH);
+            return;
+        }
+        Instant validUntil = qr.expiresAt() != null ? qr.expiresAt() : event.expiresAt();
+        if (validUntil != null && !validUntil.isAfter(clock.instant())) {
+            qrNotDelivered(request, event, QrFailure.EXPIRED);
+            return;
+        }
+        LocalDateTime localValidUntil = validUntil == null ? null : LocalDateTime.ofInstant(validUntil, clock.getZone());
+        String text = PaymentQrMessage.text(qr.amountCents(), localValidUntil, qr.qrPayload());
+        if (text.length() > PaymentQrMessage.MAX_TEXT_LENGTH) {
+            qrNotDelivered(request, event, QrFailure.TOO_LONG);
+            return;
+        }
+        outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), OutboundReply.text(text), null, null,
+                List.of(PaymentQrMessage.singleLine(text))));
+        LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
+    }
+
+    private void qrNotDelivered(AppointmentRequest request, PaymentCodiIssuedEvent event, QrFailure reason) {
+        alerts.qrNotDelivered(request.clinicId(), request.id(), event.intentId(), event.attemptNumber(), reason);
     }
 
     @Override
