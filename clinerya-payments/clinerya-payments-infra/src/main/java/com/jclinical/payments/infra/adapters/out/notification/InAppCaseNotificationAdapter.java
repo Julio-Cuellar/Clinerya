@@ -18,7 +18,7 @@ import org.slf4j.LoggerFactory;
  */
 public class InAppCaseNotificationAdapter implements CaseNotificationPort {
 
-    static final String SOURCE_MODULE = "PAGOS";
+    static final String SOURCE_MODULE = "PAYMENTS";
     static final String ACTION_PATH = "/solicitudes-de-cita";
 
     private static final Logger log = LoggerFactory.getLogger(InAppCaseNotificationAdapter.class);

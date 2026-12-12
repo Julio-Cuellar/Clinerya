@@ -93,3 +93,20 @@ es `DebugEventListener`, sin dependencias nuevas), JaCoCo (el cambio de producci
 1. H4: ¿quién cablea el consumo de `payment.codi.confirmed` en Cash (cola + `PeyTicketPatientLookupPort`)? Hoy el anticipo se cobra y la cita se agenda, pero la caja/contabilidad no lo ven.
 2. H2: ¿qué severidad/texto debe tener el aviso a la clínica cuando se abre un caso (duplicado, monto distinto, tardío)?
 3. ¿Se quiere que este script corra en CI (requiere el stack docker) o solo como verificación manual de la integración?
+
+## 7. Cierre de los hallazgos H1–H4 (orquestador, rama `CLINYA-2-impl`)
+
+Corrida final: `python3 tools/e2e/pey_payment_flow_e2e.py --strict` → **134 PASS, 0 FAIL, 0 huecos** contra el stack reconstruido.
+
+| Id | Corrección | Commit | Prueba que lo demuestra |
+|---|---|---|---|
+| H1 | `DebugEventListener` solo registra el nombre de la clase del evento | `69ea31b` | `DebugEventListenerTest` + e2e transversal «sin teléfonos en logs» |
+| H2 | `InAppCaseNotificationAdapter` publica el aviso (módulo `PAYMENTS`, `sourceKey` `PAYMENT_CASE_<caso>`, sin datos personales ni montos); `PaymentCasesConfig` lo usa si hay publicador | `6c9eb38` + ajuste del módulo | `InAppCaseNotificationAdapterTest` (5), `PaymentCasesConfigTest` + e2e A(b) y B |
+| H3 | `compareAndSetStatus(.., failureReason)`: el conflicto duro fija la causa en la misma sentencia | `e4b776b` | 3 pruebas rojas→verdes de `HardConflictServiceTest` + e2e B |
+| H4 | Cola `cash.payment.codi.confirmed`, `PaymentConfirmedCashListener`, `ConfirmedPeyPaymentService` (cuenta CoDi de la clínica; sin cuenta falla explícito a la DLQ) y `PeyCashLookupAdapter` en el ensamblado | `d121313` + calificador del bean | `ConfirmedPeyPaymentServiceTest`, `PaymentConfirmedCashListenerTest`, `CashDomainConfigTest`, topología de eventos + e2e A |
+
+Defectos que solo se vieron al arrancar la aplicación real (las pruebas unitarias no los detectaban):
+
+1. Con la emisión encendida y sin servicio antifraude configurado, la aplicación no arranca (falta `FraudAssessmentPort`). Es correcto fallar cerrado, pero el mensaje no dice qué propiedad falta (`clinerya.antifraud.base-url`).
+2. Dos beans de `RegisterPeyTicketUseCase` (servicio y envoltorio transaccional) hacían ambigua la inyección del manejador de H4; se pide el transaccional por nombre y una prueba lo fija.
+3. Del Pey simulado, no del producto: al reiniciarlo reutilizaba ids de cobro y chocaba con el índice único de `pey_charge_id`; el intent se quedó en `ISSUING` sin registrar ERROR. Un id repetido de Pey real dejaría el mismo síntoma hasta que B12 lo mueva a `UNKNOWN`.

@@ -27,7 +27,7 @@ class InAppCaseNotificationAdapterTest {
         assertEquals(1, published.size());
         NotificationCommand n = published.get(0);
         assertEquals(CLINIC, n.clinicId());
-        assertEquals("PAGOS", n.sourceModule());
+        assertEquals("PAYMENTS", n.sourceModule());
         assertEquals("PAYMENT_CASE_" + CASE, n.sourceKey());
         assertEquals("/solicitudes-de-cita", n.actionPath());
         assertNull(n.expiresAt());
