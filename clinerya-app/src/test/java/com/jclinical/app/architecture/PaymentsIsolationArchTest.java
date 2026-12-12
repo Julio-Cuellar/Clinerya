@@ -1,6 +1,7 @@
 package com.jclinical.app.architecture;
 
 import com.jclinical.automation.archfixture.AutomationHoldingPeyKey;
+import com.jclinical.automation.archfixture.AutomationQuotingThroughPaymentsInternals;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -33,6 +34,27 @@ class PaymentsIsolationArchTest {
             .that().resideInAPackage("com.jclinical.automation..")
             .should().dependOnClassesThat().resideInAPackage("com.jclinical.payments.infra..")
             .because("la automatizacion solo usa los puertos de entrada y los eventos de pagos");
+
+    /**
+     * A3 (CLINYA-74): la automatización cotiza el anticipo solo por el contrato público de core
+     * ({@code com.jclinical.core.payments}); no conoce ninguna clase de Payments.
+     */
+    static final ArchRule AUTOMATION_QUOTES_ONLY_THROUGH_THE_CORE_CONTRACT = noClasses()
+            .that().resideInAPackage("com.jclinical.automation..")
+            .should().dependOnClassesThat().resideInAPackage("com.jclinical.payments..")
+            .because("el anticipo se cotiza por el puerto publico de core, no por clases internas de Payments (1.5/1.6)");
+
+    @Test
+    void theAutomationQuotesDepositsOnlyThroughTheCoreContract() {
+        AUTOMATION_QUOTES_ONLY_THROUGH_THE_CORE_CONTRACT.check(CLASSES);
+    }
+
+    @Test
+    void theContractRuleCatchesAnAutomationClassUsingPaymentsInternals() {
+        JavaClasses violation = new ClassFileImporter().importClasses(AutomationQuotingThroughPaymentsInternals.class);
+
+        assertThrows(AssertionError.class, () -> AUTOMATION_QUOTES_ONLY_THROUGH_THE_CORE_CONTRACT.check(violation));
+    }
 
     @Test
     void onlyThePaymentsModuleSeesThePeyKey() {

@@ -4,8 +4,9 @@ import com.jclinical.automation.domain.model.AppointmentRequest;
 import com.jclinical.automation.domain.ports.out.DepositDecisionPort;
 
 /**
- * Adaptador por defecto de la decision de anticipo: nunca lo exige. Es el comportamiento actual de Automation
- * y se mantiene hasta que B2/A3 entregue la politica real de Payments; ese adaptador sustituye a este bean.
+ * Adaptador de respaldo de la decision de anticipo: nunca lo exige. Lo elige {@code AutomationDepositConfig} solo
+ * cuando Payments no publica el contrato de cotizacion (limites externos sin configurar: fail-closed); con el
+ * contrato presente lo sustituye {@link QuotedDepositDecisionAdapter} (A3).
  */
 public class NoDepositDecisionAdapter implements DepositDecisionPort {
 
