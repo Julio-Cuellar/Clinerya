@@ -15,6 +15,13 @@ public class IllegalPaymentIntentTransitionException extends IllegalStateExcepti
         this.to = to;
     }
 
+    /** Transición a {@code REVIEW_REQUIRED} que el motivo no permite. */
+    public IllegalPaymentIntentTransitionException(PaymentIntentStatus from, PaymentIntentStatus to, ReviewTrigger trigger) {
+        super("Transición ilegal del intent de pago: " + from + " -> " + to + " por " + trigger);
+        this.from = from;
+        this.to = to;
+    }
+
     public PaymentIntentStatus from() {
         return from;
     }

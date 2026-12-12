@@ -19,8 +19,11 @@ import static com.jclinical.payments.domain.intent.PaymentIntentStatus.*;
  * pagos que llegan sobre {@code CANCELLED}, {@code ISSUE_FAILED} o {@code CLOSED} (solo se registran
  * en el ledger) y el webhook recibido mientras el intent está en {@code ISSUING}.
  *
- * <p>Interpretación literal de la fila «cualquier estado vivo → REVIEW_REQUIRED»: se admite desde
- * todo estado vivo distinto de {@code REVIEW_REQUIRED}.
+ * <p>Fila «cualquier estado vivo → REVIEW_REQUIRED» (decisión de B14, que resuelve la duda de la
+ * ola 1): se admite desde todo estado vivo distinto de {@code REVIEW_REQUIRED} en el que ya puede
+ * existir un pago, es decir, no desde {@code ASSESSING} ni {@code ISSUING}. Además,
+ * {@link #isReviewAllowed} añade la regla por motivo: {@code PAID → REVIEW_REQUIRED} solo ante
+ * {@link ReviewTrigger#SLOT_LOST} y un segundo pago nunca cambia el estado.
  */
 public final class PaymentIntentTransitions {
 
@@ -39,6 +42,8 @@ public final class PaymentIntentTransitions {
         }
         allow(table, ASSESSING, ISSUING, ISSUE_FAILED);
         // ISSUING -> CANCELLED: Pey creó un cargo que no sirve (su vigencia excede el hold renovado).
+        // ASSESSING e ISSUING no pasan a REVIEW_REQUIRED: aún no hay un cobro que pagar y un webhook
+        // recibido en ISSUING queda RECEIVED hasta ISSUED (F-04; ajuste de B14, ver isReviewAllowed).
         allow(table, ISSUING, ISSUED, ISSUE_FAILED, UNKNOWN, CANCELLED);
         allow(table, ISSUED, RISK_PENDING, EXPIRED, CANCELLED);
         allow(table, UNKNOWN, ISSUED, ISSUE_FAILED, REVIEW_REQUIRED, RISK_PENDING);
@@ -47,9 +52,9 @@ public final class PaymentIntentTransitions {
         allow(table, REVIEW_REQUIRED, PAID, CLOSED);
         allow(table, EXPIRED, CLOSED, REVIEW_REQUIRED, RISK_PENDING);
         allow(table, CANCELLED, CLOSED, REVIEW_REQUIRED);
-        // «Cualquier estado vivo → REVIEW_REQUIRED»: SLOT_LOST, AMOUNT_MISMATCH, DUPLICATE.
+        // «Cualquier estado vivo con un pago posible → REVIEW_REQUIRED»: SLOT_LOST, AMOUNT_MISMATCH, pago tardío.
         for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
-            if (status.isLive() && status != REVIEW_REQUIRED) {
+            if (status.isLive() && status != REVIEW_REQUIRED && status != ASSESSING && status != ISSUING) {
                 table.get(status).add(REVIEW_REQUIRED);
             }
         }
@@ -77,6 +82,30 @@ public final class PaymentIntentTransitions {
     public static Set<PaymentIntentStatus> allowedFrom(PaymentIntentStatus from) {
         Objects.requireNonNull(from, "from");
         return EnumSet.copyOf(ALLOWED.get(from));
+    }
+
+    /**
+     * @return {@code true} si el intent puede pasar de {@code from} a {@code REVIEW_REQUIRED} por
+     *         {@code trigger}: el par debe ser legal; un segundo pago ({@link
+     *         ReviewTrigger#DUPLICATE_PAYMENT}) nunca; y desde {@code PAID} solo {@link
+     *         ReviewTrigger#SLOT_LOST}.
+     */
+    public static boolean isReviewAllowed(PaymentIntentStatus from, ReviewTrigger trigger) {
+        Objects.requireNonNull(from, "from");
+        Objects.requireNonNull(trigger, "trigger");
+        if (!isAllowed(from, REVIEW_REQUIRED) || trigger == ReviewTrigger.DUPLICATE_PAYMENT) {
+            return false;
+        }
+        return from != PAID || trigger == ReviewTrigger.SLOT_LOST;
+    }
+
+    /**
+     * @throws IllegalPaymentIntentTransitionException si {@link #isReviewAllowed} es falso
+     */
+    public static void requireReviewAllowed(PaymentIntentStatus from, ReviewTrigger trigger) {
+        if (!isReviewAllowed(from, trigger)) {
+            throw new IllegalPaymentIntentTransitionException(from, REVIEW_REQUIRED, trigger);
+        }
     }
 
     /**
