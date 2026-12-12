@@ -1408,6 +1408,10 @@ h2 {
   grid-column: span 12;
 }
 
+.panel.patients-list-panel {
+  min-width: 0;
+}
+
 .panel-heading {
   display: flex;
   flex-wrap: wrap;
