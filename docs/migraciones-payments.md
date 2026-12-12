@@ -200,3 +200,46 @@ Antes hay que migrar o borrar los intents en `UNKNOWN` o `CLOSED` (el `CHECK` an
 `tools/migrations/payments_m_unknown_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía con M2 y M-unknown: estados aceptados y rechazados, un solo intent vivo y qué estados liberan la solicitud, `source_event_id` único, `patient_hmac_kid`, `consumed_commands` (replay, formato de `outcome`, sin FK); B) base con datos de M2: las filas se conservan; C) precondición con dos intents vivos; D) reversión y reaplicación. La tabla de transiciones legales del dominio está en `PaymentIntentTransitions` (`clinerya-payments-domain`, paquete `intent`) con pruebas por tabla.
 
 **Evidencia:** el entorno de esta ejecución no tiene PostgreSQL, Docker ni Flyway, así que el script de esquema **no se ejecutó**; solo se comprobó su sintaxis con `bash -n` y `tools/migrations/check_migrations.py`. Debe correrse en un entorno con PostgreSQL antes de integrar.
+
+## M1 · `V20261212_1110__payments_accounts_deposit_policy` (CLINYA-56, B2)
+
+**Objetivo:** guardar la cuenta de Pey de cada clínica y su política de anticipo, de donde sale el monto que cotiza `quoteDeposit` (el LLM nunca aporta el monto, I2).
+
+### Objetos
+
+| Objeto | Para qué |
+|---|---|
+| `payments.clinic_pey_accounts` (`clinic_id` PK) | Una cuenta de Pey por clínica: `pey_account_ref`, `cash_bank_account_id` (cuenta bancaria CoDi de Accounting, `NOT NULL`; B10 lo envía para no cargar a «Bancos» genérico), `api_key_ref` (referencia al almacén de secretos, nullable; **nunca la llave**), `active`, `version`. |
+| `ux_clinic_pey_accounts_pey_account` (único) | Una cuenta de Pey pertenece a una sola clínica. |
+| `payments.deposit_policies` (`clinic_id` PK) | Política por clínica: `enabled` (por defecto `FALSE` = sin anticipo), `mode` (`FIXED` o `PERCENT`), `fixed_amount_cents` (`BIGINT`, > 0) o `percent_basis_points` (1 a 10 000), y `qr_ttl_seconds` (> 0). Cada modo lleva solo su dato. |
+
+`clinic_id` y `cash_bank_account_id` son ids de correlación, sin FK (regla 1.6). Los límites que **no** son columnas, porque no están verificados (Q-L3, Q-L4) y deben poder cambiar sin migración: el límite CoDi vigente (`app.payments.codi.max-charge-cents`, centavos) y la vigencia máxima del QR en Pey (`app.payments.pey.max-qr-ttl-seconds`). Sin ambas propiedades `DepositPolicyService` no se crea (fail-closed); un valor no positivo detiene el arranque. `qr_ttl_seconds` se valida contra el máximo de Pey al guardar (`DepositPolicyService.configure`) y de nuevo al cotizar.
+
+### Reglas de `quoteDeposit(clinicId, serviceTotalCents)`
+
+Sin política o política desactivada: sin anticipo (no exige cuenta). `FIXED`: el monto, acotado al total del servicio. `PERCENT`: `total × pb / 10 000` redondeado a la mitad hacia arriba al centavo; si da 0 centavos, sin anticipo. Con anticipo y sin cuenta de Pey activa: error `PeyAccountNotConfiguredException`. Monto mayor que el límite CoDi: decisión `EXCEEDS_CODI_LIMIT` (no se emite; la alternativa la define quien llama, Q-L3).
+
+### Orden y dependencias
+
+Independiente de M2/M3/M-unknown (no referencia sus tablas); comparte el esquema `payments` (`CREATE SCHEMA IF NOT EXISTS`).
+
+### Compatibilidad
+
+Aditiva: solo crea dos tablas nuevas; ningún código existente las usa.
+
+### Reversión
+
+```sql
+BEGIN;
+DROP TABLE payments.deposit_policies;
+DROP TABLE payments.clinic_pey_accounts;
+DELETE FROM flyway_schema_history WHERE version = '20261212.1110';
+COMMIT;
+```
+Se pierde la configuración por clínica; con clínicas ya configuradas se exporta antes.
+
+### Pruebas
+
+`tools/migrations/payments_m1_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía (restricciones, unicidad, defaults, sin FK ni columnas de secretos); B) base con datos de payments (M2 + M-unknown); C) reversión y reaplicación. Adaptadores: `JdbcClinicPeyAccountRepository` y `JdbcDepositPolicyRepository`; `DepositPolicyAndAccountIT` corre contra PostgreSQL real si se define `PAYMENTS_IT_JDBC_URL`.
+
+**Evidencia:** igual que M-unknown, el script de esquema y el `*IT` **no se ejecutaron** (el entorno no tiene PostgreSQL ni Docker). Las pruebas unitarias del dominio y de los adaptadores (sin base de datos) sí corrieron en verde.
