@@ -489,6 +489,35 @@ class AppointmentRequestServiceTest {
                     .filter(request -> request.status() == Status.PENDING || request.status() == Status.OPTIONS_PROPOSED)
                     .toList();
         }
+
+        @Override
+        public boolean compareAndSet(Status expected, AppointmentRequest next) {
+            AppointmentRequest current = byId.get(next.id());
+            if (current == null || !current.clinicId().equals(next.clinicId()) || current.status() != expected) {
+                return false;
+            }
+            byId.put(next.id(), next);
+            return true;
+        }
+
+        @Override
+        public List<AppointmentRequest> findAwaitingPaymentSweepable(java.time.Instant sweepCutoff) {
+            return byId.values().stream()
+                    .filter(request -> request.status() == Status.AWAITING_PAYMENT && !request.paymentEventAdopted()
+                            && request.validUntil().isBefore(sweepCutoff))
+                    .toList();
+        }
+
+        @Override
+        public boolean expireIfSweepable(UUID requestId, UUID clinicId, java.time.Instant sweepCutoff) {
+            AppointmentRequest current = byId.get(requestId);
+            if (current == null || !current.clinicId().equals(clinicId) || current.status() != Status.AWAITING_PAYMENT
+                    || current.paymentEventAdopted() || !current.validUntil().isBefore(sweepCutoff)) {
+                return false;
+            }
+            byId.put(requestId, current.expired());
+            return true;
+        }
     }
 
     static final class FakeBooking implements SlotBookingPort {
@@ -499,6 +528,8 @@ class AppointmentRequestServiceTest {
         final List<UUID> booked = new ArrayList<>();
         final Set<LocalDateTime> taken = new HashSet<>();
         final Map<UUID, UUID> doctorOfUser = new HashMap<>();
+        final Map<UUID, java.time.Instant> renewed = new LinkedHashMap<>();
+        final List<UUID> locked = new ArrayList<>();
         final UUID appointmentId = UUID.randomUUID();
         UUID lastPatient;
         UUID lastService;
@@ -511,7 +542,7 @@ class AppointmentRequestServiceTest {
         }
 
         @Override
-        public UUID hold(UUID clinicId, UUID doctorStaffId, LocalDateTime start, LocalDateTime end, UUID reference, int holdMinutes) {
+        public HoldInfo hold(UUID clinicId, UUID doctorStaffId, LocalDateTime start, LocalDateTime end, UUID reference, int holdMinutes) {
             boolean alreadyHeld = active.values().stream()
                     .anyMatch(held -> held.doctorStaffId().equals(doctorStaffId) && held.start().equals(start));
             if (taken.contains(start) || alreadyHeld) {
@@ -519,7 +550,21 @@ class AppointmentRequestServiceTest {
             }
             UUID holdId = UUID.randomUUID();
             active.put(holdId, new Held(clinicId, doctorStaffId, start, end, reference, holdMinutes));
-            return holdId;
+            return new HoldInfo(holdId, start.toInstant(ZoneOffset.UTC).minusSeconds(1));
+        }
+
+        @Override
+        public HoldInfo renew(UUID clinicId, UUID holdId, java.time.Instant requestedExpiresAt) {
+            if (!active.containsKey(holdId)) {
+                throw new SlotNoLongerAvailableException("El cupo apartado ya venció o fue liberado.");
+            }
+            renewed.put(holdId, requestedExpiresAt);
+            return new HoldInfo(holdId, requestedExpiresAt);
+        }
+
+        @Override
+        public void lockSchedule(UUID clinicId, UUID doctorStaffId) {
+            locked.add(doctorStaffId);
         }
 
         @Override

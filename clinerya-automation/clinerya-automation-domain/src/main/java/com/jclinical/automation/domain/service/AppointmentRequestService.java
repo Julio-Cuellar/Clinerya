@@ -87,7 +87,7 @@ public class AppointmentRequestService
     public UUID submit(NewAppointmentRequest request) {
         UUID requestId = UUID.randomUUID();
         UUID holdId = booking.hold(request.clinicId(), request.doctorStaffId(), request.start(), request.end(),
-                requestId, HOLD_MINUTES);
+                requestId, HOLD_MINUTES).holdId();
         AppointmentRequest saved = requests.save(new AppointmentRequest(requestId, request.clinicId(),
                 request.conversationId(), request.patientId(), request.patientName(), request.patientPhone(),
                 request.doctorStaffId(), request.doctorName(), request.start(), request.end(), holdId, Status.PENDING,
@@ -189,7 +189,7 @@ public class AppointmentRequestService
         for (AvailableSlot option : options) {
             try {
                 UUID holdId = booking.hold(clinicId, request.doctorStaffId(), option.start(), option.end(),
-                        request.id(), HOLD_MINUTES);
+                        request.id(), HOLD_MINUTES).holdId();
                 held.add(new ProposedOption(holdId, option.start(), option.end()));
             } catch (SlotNoLongerAvailableException taken) {
                 held.forEach(alreadyHeld -> booking.release(clinicId, alreadyHeld.holdId()));

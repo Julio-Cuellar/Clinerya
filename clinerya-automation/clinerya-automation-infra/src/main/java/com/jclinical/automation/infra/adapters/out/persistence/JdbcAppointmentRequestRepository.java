@@ -9,7 +9,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,12 +25,13 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
     private static final String COLUMNS = """
             id, clinic_id, conversation_id, patient_id, patient_name, patient_phone, doctor_staff_id,
             doctor_name, start_at, end_at, hold_id, status, proposed_options, appointment_id,
-            rejection_reason, created_at, responded_at, replaces_appointment_id, service_id
+            rejection_reason, created_at, responded_at, replaces_appointment_id, service_id,
+            valid_until, payment_event_adopted, active_intent_id, active_attempt, deposit_cents
             """;
 
     private static final String UPSERT_SQL = """
             INSERT INTO automation.appointment_requests (%s)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET
                 status = EXCLUDED.status,
                 proposed_options = EXCLUDED.proposed_options,
@@ -35,6 +39,29 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
                 rejection_reason = EXCLUDED.rejection_reason,
                 responded_at = EXCLUDED.responded_at
             """.formatted(COLUMNS);
+
+    /** CAS (I3): el estado esperado va en el WHERE; todo campo mutable de la solicitud se escribe aqui. */
+    private static final String COMPARE_AND_SET_SQL = """
+            UPDATE automation.appointment_requests SET
+                status = ?, proposed_options = ?, appointment_id = ?, rejection_reason = ?, responded_at = ?,
+                hold_id = ?, start_at = ?, end_at = ?, valid_until = ?, payment_event_adopted = ?,
+                active_intent_id = ?, active_attempt = ?, deposit_cents = ?
+             WHERE id = ? AND clinic_id = ? AND status = ?
+            """;
+
+    /** Predicado unico de I12 repetido dentro del UPDATE: gana exactamente uno entre el barrido y la adopcion. */
+    private static final String EXPIRE_SWEEPABLE_SQL = """
+            UPDATE automation.appointment_requests SET status = 'EXPIRED'
+             WHERE id = ? AND clinic_id = ?
+               AND status = 'AWAITING_PAYMENT' AND payment_event_adopted = FALSE AND valid_until < ?
+            """;
+
+    private static final String FIND_SWEEPABLE_SQL = "SELECT " + COLUMNS + """
+             FROM automation.appointment_requests
+            WHERE status = 'AWAITING_PAYMENT' AND payment_event_adopted = FALSE AND valid_until < ?
+            ORDER BY valid_until
+            LIMIT %d
+            """.formatted(MAX_ROWS);
 
     private static final String FIND_BY_ID_SQL =
             "SELECT " + COLUMNS + " FROM automation.appointment_requests WHERE id = ? AND clinic_id = ?";
@@ -80,8 +107,28 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
                 Timestamp.valueOf(request.start()), Timestamp.valueOf(request.end()), request.holdId(),
                 request.status().name(), codec.encode(request.proposedOptions()), request.appointmentId(),
                 request.rejectionReason(), Timestamp.valueOf(request.createdAt()), timestamp(request.respondedAt()),
-                request.replacesAppointmentId(), request.serviceId());
+                request.replacesAppointmentId(), request.serviceId(), utc(request.validUntil()),
+                request.paymentEventAdopted(), request.activeIntentId(), request.activeAttempt(), request.depositCents());
         return request;
+    }
+
+    @Override
+    public boolean compareAndSet(Status expected, AppointmentRequest next) {
+        return jdbcTemplate.update(COMPARE_AND_SET_SQL,
+                next.status().name(), codec.encode(next.proposedOptions()), next.appointmentId(), next.rejectionReason(),
+                timestamp(next.respondedAt()), next.holdId(), Timestamp.valueOf(next.start()), Timestamp.valueOf(next.end()),
+                utc(next.validUntil()), next.paymentEventAdopted(), next.activeIntentId(), next.activeAttempt(),
+                next.depositCents(), next.id(), next.clinicId(), expected.name()) == 1;
+    }
+
+    @Override
+    public List<AppointmentRequest> findAwaitingPaymentSweepable(Instant sweepCutoff) {
+        return jdbcTemplate.query(FIND_SWEEPABLE_SQL, (row, rowNum) -> toRequest(row), utc(sweepCutoff));
+    }
+
+    @Override
+    public boolean expireIfSweepable(UUID requestId, UUID clinicId, Instant sweepCutoff) {
+        return jdbcTemplate.update(EXPIRE_SWEEPABLE_SQL, requestId, clinicId, utc(sweepCutoff)) == 1;
     }
 
     @Override
@@ -132,7 +179,20 @@ public class JdbcAppointmentRequestRepository implements AppointmentRequestRepos
                 row.getTimestamp("created_at").toLocalDateTime(),
                 localDateTime(row.getTimestamp("responded_at")),
                 row.getObject("replaces_appointment_id", UUID.class),
-                row.getObject("service_id", UUID.class));
+                row.getObject("service_id", UUID.class),
+                instant(row.getObject("valid_until", OffsetDateTime.class)),
+                row.getBoolean("payment_event_adopted"),
+                row.getObject("active_intent_id", UUID.class),
+                row.getInt("active_attempt"),
+                row.getObject("deposit_cents", Long.class));
+    }
+
+    private static OffsetDateTime utc(Instant value) {
+        return value == null ? null : OffsetDateTime.ofInstant(value, ZoneOffset.UTC);
+    }
+
+    private static Instant instant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
     }
 
     private static Timestamp timestamp(LocalDateTime value) {

@@ -6,8 +6,10 @@ import com.jclinical.agenda.domain.ports.in.OnlineBookingUseCase.HoldSlotCommand
 import com.jclinical.agenda.domain.ports.in.OnlineBookingUseCase.SlotUnavailableException;
 import com.jclinical.agenda.domain.service.OnlineBookingService;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestPort.SlotNoLongerAvailableException;
+import com.jclinical.automation.domain.ports.out.SlotBookingPort.HoldInfo;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,11 +39,44 @@ class SlotBookingAdapterTest {
     void holdingAsksTheAgendaForTheExactSlot() {
         UUID reference = UUID.randomUUID();
         UUID holdId = UUID.randomUUID();
+        SlotHold hold = new SlotHold(holdId, clinicId, doctorId, START, START.plusMinutes(30), START, reference,
+                SlotHold.Status.ACTIVE, START);
+        Instant expiry = Instant.parse("2026-09-30T10:00:00Z");
         when(agenda.holdSlot(new HoldSlotCommand(clinicId, doctorId, START, START.plusMinutes(30), reference, 1440)))
-                .thenReturn(new SlotHold(holdId, clinicId, doctorId, START, START.plusMinutes(30), START, reference,
-                        SlotHold.Status.ACTIVE, START));
+                .thenReturn(hold);
+        when(agenda.expiryOf(hold)).thenReturn(expiry);
 
-        assertEquals(holdId, adapter.hold(clinicId, doctorId, START, START.plusMinutes(30), reference, 1440));
+        assertEquals(new HoldInfo(holdId, expiry),
+                adapter.hold(clinicId, doctorId, START, START.plusMinutes(30), reference, 1440));
+    }
+
+    @Test
+    void renewingAsksTheAgendaForTheInstantAndReturnsTheResultingExpiry() {
+        UUID holdId = UUID.randomUUID();
+        Instant requested = Instant.parse("2026-09-29T15:00:00Z");
+        Instant resulting = Instant.parse("2026-09-30T10:00:00Z");
+        SlotHold renewed = new SlotHold(holdId, clinicId, doctorId, START, START.plusMinutes(30), START, UUID.randomUUID(),
+                SlotHold.Status.ACTIVE, START);
+        when(agenda.renewHold(clinicId, holdId, requested)).thenReturn(renewed);
+        when(agenda.expiryOf(renewed)).thenReturn(resulting);
+
+        assertEquals(new HoldInfo(holdId, resulting), adapter.renew(clinicId, holdId, requested));
+    }
+
+    @Test
+    void aRenewalTheAgendaRefusesBecomesSlotNoLongerAvailable() {
+        when(agenda.renewHold(any(), any(), any())).thenThrow(new SlotUnavailableException("El cupo apartado ya venció o fue liberado."));
+
+        SlotNoLongerAvailableException error = assertThrows(SlotNoLongerAvailableException.class,
+                () -> adapter.renew(clinicId, UUID.randomUUID(), Instant.now()));
+        assertEquals("El cupo apartado ya venció o fue liberado.", error.getMessage());
+    }
+
+    @Test
+    void lockingTheScheduleTakesTheDoctorLockOfTheAgenda() {
+        adapter.lockSchedule(clinicId, doctorId);
+
+        verify(agenda).lockDoctorSchedule(clinicId, doctorId);
     }
 
     @Test
