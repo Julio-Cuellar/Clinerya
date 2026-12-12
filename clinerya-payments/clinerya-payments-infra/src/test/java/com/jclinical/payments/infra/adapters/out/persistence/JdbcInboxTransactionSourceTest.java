@@ -27,10 +27,15 @@ class JdbcInboxTransactionSourceTest {
     private static final UUID INTENT = UUID.fromString("10000000-0000-0000-0000-000000000001");
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final JdbcInboxTransactionSource source =
-            new JdbcInboxTransactionSource(jdbc, new ObjectMapper(), Set.of("payment.completed"));
+            new JdbcInboxTransactionSource(jdbc, new ObjectMapper(), Set.of("codi.qr.payment_received", "codi.pn.payment_received"));
 
     private ResultSet row(String body, Long amount) throws SQLException {
+        return row(body, amount, "codi.qr.payment_received");
+    }
+
+    private ResultSet row(String body, Long amount, String eventType) throws SQLException {
         ResultSet rs = mock(ResultSet.class);
+        when(rs.getString("event_type")).thenReturn(eventType);
         when(rs.getString("webhook_id")).thenReturn("w1");
         when(rs.getString("status")).thenReturn("PROCESSED");
         when(rs.getString("transaction_id")).thenReturn("tx_1");
@@ -42,10 +47,10 @@ class JdbcInboxTransactionSourceTest {
     }
 
     @Test
-    void readsPaidAtAndCurrencyFromTheProvisionalPathsOfTheBody() throws SQLException {
-        InboxTransaction tx = source.map(row("{\"data\":{\"paidAt\":\"2026-12-14T15:00:00Z\",\"currency\":\"MXN\"}}", 15_000L));
+    void readsDatePaidInUnixSecondsAndAssumesMxnForCodiEvents() throws SQLException {
+        InboxTransaction tx = source.map(row("{\"datePaid\":1790724818,\"amount\":150}", 15_000L));
 
-        assertEquals(Instant.parse("2026-12-14T15:00:00Z"), tx.paidAt());
+        assertEquals(Instant.ofEpochSecond(1_790_724_818L), tx.paidAt());
         assertEquals("MXN", tx.currency());
         assertEquals(15_000L, tx.amountCents());
         assertEquals(INTENT, tx.intentId());
@@ -53,11 +58,15 @@ class JdbcInboxTransactionSourceTest {
 
     @Test
     void whatTheBodyDoesNotSayStaysNullInsteadOfBeingInvented() throws SQLException {
-        for (String body : new String[]{"{}", "not json", "{\"data\":{\"paidAt\":\"ayer\",\"currency\":\"pesos\"}}", null}) {
-            InboxTransaction tx = source.map(row(body, 1L));
-            assertNull(tx.paidAt(), String.valueOf(body));
-            assertNull(tx.currency(), String.valueOf(body));
+        for (String body : new String[]{"{}", "not json", "{\"datePaid\":\"ayer\"}", "{\"datePaid\":1.5}", "{\"datePaid\":-1}", null}) {
+            assertNull(source.map(row(body, 1L)).paidAt(), String.valueOf(body));
         }
+    }
+
+    @Test
+    void currencyIsNotInventedForEventsThatAreNotCodi() throws SQLException {
+        assertNull(source.map(row("{\"datePaid\":1790724818}", 1L, "otro.evento")).currency());
+        assertNull(source.map(row("{}", 1L, null)).currency());
     }
 
     @Test
