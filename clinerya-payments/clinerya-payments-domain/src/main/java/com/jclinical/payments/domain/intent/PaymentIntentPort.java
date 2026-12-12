@@ -1,0 +1,25 @@
+package com.jclinical.payments.domain.intent;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Lectura y compare-and-set de {@code payments.payment_intents} que necesitan los casos y los
+ * conflictos duros. Toda escritura de estado es un {@code UPDATE … WHERE status = :esperado}
+ * verificando filas afectadas (I3); la fila del intent es el último recurso del orden de §6.1.
+ */
+public interface PaymentIntentPort {
+
+    /**
+     * Lee el intent con {@code SELECT … FOR UPDATE} (serializa dos pagos simultáneos del mismo
+     * intent, E2) y resuelve {@link IntentSnapshot#primaryTransactionId()}: ledger primero, luego la
+     * columna {@code pey_transaction_id}.
+     */
+    Optional<IntentSnapshot> lockAndFind(UUID intentId);
+
+    /**
+     * @return {@code true} si actualizó exactamente 1 fila (el intent estaba en {@code expected}).
+     *         Solo quien obtiene {@code true} produce efectos.
+     */
+    boolean compareAndSetStatus(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next);
+}

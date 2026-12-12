@@ -20,10 +20,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class PaymentIntentTransitionsTest {
 
-    /** Todo estado vivo (todos salvo ISSUE_FAILED y CLOSED) puede pasar a REVIEW_REQUIRED. */
+    /**
+     * Todo estado vivo con un pago posible puede pasar a REVIEW_REQUIRED. {@code ASSESSING} e
+     * {@code ISSUING} no: aún no existe un cobro que pagar y un webhook recibido en {@code ISSUING}
+     * se queda {@code RECEIVED} hasta {@code ISSUED} (F-04). Decisión de B14 sobre la duda de la ola 1.
+     */
     private static final Map<PaymentIntentStatus, Set<PaymentIntentStatus>> EXPECTED = Map.ofEntries(
-            Map.entry(ASSESSING, EnumSet.of(ISSUING, ISSUE_FAILED, REVIEW_REQUIRED)),
-            Map.entry(ISSUING, EnumSet.of(ISSUED, ISSUE_FAILED, UNKNOWN, CANCELLED, REVIEW_REQUIRED)),
+            Map.entry(ASSESSING, EnumSet.of(ISSUING, ISSUE_FAILED)),
+            Map.entry(ISSUING, EnumSet.of(ISSUED, ISSUE_FAILED, UNKNOWN, CANCELLED)),
             Map.entry(ISSUED, EnumSet.of(RISK_PENDING, EXPIRED, CANCELLED, REVIEW_REQUIRED)),
             Map.entry(ISSUE_FAILED, EnumSet.noneOf(PaymentIntentStatus.class)),
             Map.entry(UNKNOWN, EnumSet.of(ISSUED, ISSUE_FAILED, REVIEW_REQUIRED, RISK_PENDING)),
@@ -135,5 +139,46 @@ class PaymentIntentTransitionsTest {
         }
         assertThrows(IllegalArgumentException.class, () -> PaymentIntentStatus.fromDatabase("PENDING"));
         assertThrows(NullPointerException.class, () -> PaymentIntentStatus.fromDatabase(null));
+    }
+
+    // ---- motivos de revisión (B14): PAID → REVIEW_REQUIRED solo por SLOT_LOST ----
+
+    @Test
+    void aDuplicatePaymentNeverSendsAnyIntentToReview() {
+        for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
+            assertFalse(PaymentIntentTransitions.isReviewAllowed(status, ReviewTrigger.DUPLICATE_PAYMENT), status.name());
+        }
+    }
+
+    @Test
+    void aPaidIntentGoesBackToReviewOnlyBecauseOfSlotLost() {
+        for (ReviewTrigger trigger : ReviewTrigger.values()) {
+            assertEquals(trigger == ReviewTrigger.SLOT_LOST,
+                    PaymentIntentTransitions.isReviewAllowed(PAID, trigger), trigger.name());
+        }
+    }
+
+    @Test
+    void everyOtherTriggerFollowsThePlainTransitionTable() {
+        for (PaymentIntentStatus from : PaymentIntentStatus.values()) {
+            if (from == PAID) {
+                continue;
+            }
+            for (ReviewTrigger trigger : ReviewTrigger.values()) {
+                boolean expected = trigger != ReviewTrigger.DUPLICATE_PAYMENT
+                        && EXPECTED.get(from).contains(REVIEW_REQUIRED);
+                assertEquals(expected, PaymentIntentTransitions.isReviewAllowed(from, trigger),
+                        from + " / " + trigger);
+            }
+        }
+    }
+
+    @Test
+    void requireReviewAllowedNamesTheStateAndTheTrigger() {
+        PaymentIntentTransitions.requireReviewAllowed(PAID, ReviewTrigger.SLOT_LOST);
+        IllegalPaymentIntentTransitionException error = assertThrows(IllegalPaymentIntentTransitionException.class,
+                () -> PaymentIntentTransitions.requireReviewAllowed(PAID, ReviewTrigger.DUPLICATE_PAYMENT));
+        assertTrue(error.getMessage().contains("PAID") && error.getMessage().contains("DUPLICATE_PAYMENT"));
+        assertThrows(NullPointerException.class, () -> PaymentIntentTransitions.isReviewAllowed(PAID, null));
     }
 }
