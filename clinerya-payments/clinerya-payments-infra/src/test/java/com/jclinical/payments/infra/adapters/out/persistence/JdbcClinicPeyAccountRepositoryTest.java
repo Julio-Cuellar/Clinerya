@@ -44,6 +44,15 @@ class JdbcClinicPeyAccountRepositoryTest {
     }
 
     @Test
+    void mapsAnAccountWithNoPeyReference() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getObject("clinic_id", UUID.class)).thenReturn(CLINIC);
+        when(rs.getObject("cash_bank_account_id", UUID.class)).thenReturn(BANK);
+
+        assertEquals(new ClinicPeyAccount(CLINIC, null, BANK, false), JdbcClinicPeyAccountRepository.map(rs));
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void findReturnsEmptyWhenTheClinicHasNoAccount() {
         when(jdbc.query(anyString(), any(RowMapper.class), eq(CLINIC))).thenReturn(List.of());
@@ -69,5 +78,12 @@ class JdbcClinicPeyAccountRepositoryTest {
         assertTrue(sql.getValue().contains("ON CONFLICT (clinic_id) DO UPDATE"));
         assertTrue(sql.getValue().contains("version = payments.clinic_pey_accounts.version + 1"));
         assertTrue(sql.getValue().contains("payments.clinic_pey_accounts"));
+    }
+
+    @Test
+    void saveBindsANullPeyReference() {
+        repository.save(new ClinicPeyAccount(CLINIC, null, BANK, true));
+
+        verify(jdbc).update(anyString(), eq(CLINIC), eq(null), eq(BANK), eq(true));
     }
 }

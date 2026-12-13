@@ -8,6 +8,7 @@ import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.payments.domain.account.ClinicPeyAccount;
 import com.jclinical.payments.domain.account.ClinicPeyAccountPort;
+import com.jclinical.payments.domain.account.PeyAccountNotConfiguredException;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort.Decision;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort.PreQrRequest;
@@ -21,6 +22,7 @@ import com.jclinical.payments.domain.pey.PeyChargeMode;
 import com.jclinical.payments.domain.pey.PeyChargeRequest;
 import com.jclinical.payments.domain.pey.PeyChargeResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.policy.DepositLimits;
 import com.jclinical.payments.domain.policy.DepositPolicy;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
@@ -80,6 +82,7 @@ class CodiIssuanceServiceTest {
     private HoldRenewalPort.HoldRenewal renewal;
     private RuntimeException renewFailure;
     private final List<Instant> renewRequests = new ArrayList<>();
+    private boolean apiKeyConfigured = true;
     private PeyChargeResult peyResult;
     private RuntimeException peyFailure;
     private final List<PeyChargeRequest> peyRequests = new ArrayList<>();
@@ -176,8 +179,23 @@ class CodiIssuanceServiceTest {
                 throw new UnsupportedOperationException("B6 nunca consulta Pey");
             }
         };
-        return new CodiIssuanceService(store, contacts, pseudonymizer, accounts, policies, fraud, signals, holds, pey,
-                events, store, settings, clock);
+        PeyClientProvider clients = new PeyClientProvider() {
+            @Override
+            public PeyClient forClinic(UUID clinicId) {
+                assertEquals(CLINIC, clinicId);
+                if (!apiKeyConfigured) {
+                    throw new PeyAccountNotConfiguredException(clinicId);
+                }
+                return pey;
+            }
+
+            @Override
+            public void invalidate(UUID clinicId) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        return new CodiIssuanceService(store, contacts, pseudonymizer, accounts, policies, fraud, signals, holds,
+                clients, events, store, settings, clock);
     }
 
     private IssuanceCommand resolved() {
@@ -505,6 +523,22 @@ class CodiIssuanceServiceTest {
 
         assertEquals("PEY_ACCOUNT_NOT_CONFIGURED", store.row(derivedIntent()).failureReason);
         assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    void anActiveAccountWithoutAnApiKeyFailsBeforeFraudAgendaOrPey() {
+        apiKeyConfigured = false;
+
+        IssuanceReport report = service.handle(resolved());
+
+        assertEquals(PaymentIntentStatus.ISSUE_FAILED, report.intentStatus());
+        assertEquals(PaymentIntentStatus.ISSUE_FAILED, store.statusOf(derivedIntent()));
+        assertEquals(IssuanceReasons.PEY_ACCOUNT_NOT_CONFIGURED, store.row(derivedIntent()).failureReason);
+        assertTrue(calls.isEmpty());
+        assertTrue(store.reviews.isEmpty());
+        assertEquals(1, published.size());
+        assertEquals(IssuanceReasons.PEY_ACCOUNT_NOT_CONFIGURED,
+                events(DomainEventRoutingKeys.PAYMENT_CODI_FAILED, PaymentCodiFailedEvent.class).getFirst().reason());
     }
 
     @Test

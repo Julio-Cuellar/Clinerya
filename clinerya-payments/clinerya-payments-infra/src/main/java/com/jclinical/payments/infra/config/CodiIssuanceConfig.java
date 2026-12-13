@@ -13,7 +13,7 @@ import com.jclinical.payments.domain.issuance.PatientPseudonymizer;
 import com.jclinical.payments.domain.issuance.PayerContactPort;
 import com.jclinical.payments.domain.issuance.PreQrSignalsPort;
 import com.jclinical.payments.domain.pey.PeyChargeMode;
-import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.policy.DepositLimits;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
 import com.jclinical.payments.domain.tx.Atomic;
@@ -97,11 +97,11 @@ public class CodiIssuanceConfig {
     public CodiIssuanceService codiIssuanceService(IssuanceStore store, PayerContactPort contacts,
                                                    PatientPseudonymizer pseudonymizer, ClinicPeyAccountPort accounts,
                                                    DepositPolicyPort policies, FraudAssessmentPort fraud,
-                                                   PreQrSignalsPort signals, HoldRenewalPort holds, PeyClient pey,
-                                                   DomainEventPublisherPort events, Atomic atomic,
-                                                   IssuanceSettings settings) {
-        return new CodiIssuanceService(store, contacts, pseudonymizer, accounts, policies, fraud, signals, holds, pey,
-                events, atomic, settings, Clock.systemUTC());
+                                                   PreQrSignalsPort signals, HoldRenewalPort holds,
+                                                   PeyClientProvider peyClients, DomainEventPublisherPort events,
+                                                   Atomic atomic, IssuanceSettings settings) {
+        return new CodiIssuanceService(store, contacts, pseudonymizer, accounts, policies, fraud, signals, holds,
+                peyClients, events, atomic, settings, Clock.systemUTC());
     }
 
     @Bean

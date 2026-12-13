@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static com.jclinical.payments.domain.intent.PaymentIntentStatus.ASSESSING;
 import static com.jclinical.payments.domain.intent.PaymentIntentStatus.CANCELLED;
@@ -225,6 +226,46 @@ class PaymentJobsServiceTest {
     }
 
     @Test
+    void aMissingApiKeyDefersExpirationClosureAndUnknownReconciliation() {
+        JobIntent issued = issued("qr_due", NOW.minusSeconds(900));
+        JobIntent expired = w.intent(EXPIRED, s.closeGiveUpAfter().plus(SECOND), "qr_expired", NOW.minusSeconds(900));
+        JobIntent unknown = w.intent(UNKNOWN, s.unknownReviewAfter().plus(SECOND), "qr_unknown", NOW.minusSeconds(900));
+        w.clientsByClinic.clear();
+        w.pey.found(issued.chargeId());
+        w.pey.found(expired.chargeId());
+        w.pey.found(unknown.chargeId());
+
+        assertEquals(0, service.expireIssued());
+        assertEquals(0, service.closeExpired());
+        assertEquals(0, service.reconcileUnknown());
+
+        assertEquals(ISSUED, statusOf(issued));
+        assertEquals(EXPIRED, statusOf(expired));
+        assertEquals(UNKNOWN, statusOf(unknown));
+        assertTrue(w.pey.lookups.isEmpty());
+        assertTrue(w.events.sent.isEmpty());
+        assertTrue(w.store.missed.isEmpty());
+    }
+
+    @Test
+    void lookupUsesTheClientOfEachIntentClinic() {
+        JobIntent first = issued("qr_first", NOW.minusSeconds(900));
+        w.pey.found(first.chargeId());
+        UUID otherClinic = UUID.randomUUID();
+        JobsWorld.FakePey otherPey = new JobsWorld.FakePey();
+        w.clientsByClinic.put(otherClinic, otherPey);
+        JobIntent second = new JobIntent(UUID.randomUUID(), otherClinic, UUID.randomUUID(), 1, ISSUED,
+                PeyChargeMode.QR, "qr_second", NOW.minusSeconds(900), NOW.minusSeconds(1500));
+        w.store.intents.put(second.id(), second);
+        otherPey.found(second.chargeId());
+
+        assertEquals(2, service.expireIssued());
+
+        assertEquals(List.of(first.chargeId()), w.pey.lookups);
+        assertEquals(List.of(second.chargeId()), otherPey.lookups);
+    }
+
+    @Test
     void getChargeIsAskedWithTheChannelTheIntentWasIssuedWith() {
         JobIntent push = new JobIntent(java.util.UUID.randomUUID(), JobsWorld.CLINIC, java.util.UUID.randomUUID(), 1,
                 ISSUED, PeyChargeMode.PUSH, "tx_push", NOW.minusSeconds(900), NOW.minusSeconds(1500));
@@ -350,7 +391,7 @@ class PaymentJobsServiceTest {
             w.pey.found(due.chargeId());
         }
 
-        int expired = new PaymentJobsService(w.store, w.pey, w.events, w.formalCases, w.monitor, w.atomic, small,
+        int expired = new PaymentJobsService(w.store, w.clients, w.events, w.formalCases, w.monitor, w.atomic, small,
                 w.clock).expireIssued();
 
         assertEquals(2, expired);

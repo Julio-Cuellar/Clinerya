@@ -1,9 +1,11 @@
 package com.jclinical.payments.domain.jobs;
 
+import com.jclinical.payments.domain.account.PeyAccountNotConfiguredException;
 import com.jclinical.payments.domain.intent.PaymentIntentStatus;
 import com.jclinical.payments.domain.intent.PaymentIntentTransitions;
 import com.jclinical.payments.domain.pey.PeyChargeLookupResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.pey.PeyPayment;
 import com.jclinical.payments.domain.tx.Atomic;
 
@@ -62,7 +64,7 @@ public class PaymentJobsService {
     private static final System.Logger LOG = System.getLogger(PaymentJobsService.class.getName());
 
     private final PaymentJobsStore store;
-    private final PeyClient pey;
+    private final PeyClientProvider peyClients;
     private final PaymentJobEvents events;
     private final FormalCases formalCases;
     private final PaymentJobsMonitor monitor;
@@ -70,11 +72,11 @@ public class PaymentJobsService {
     private final JobsSettings settings;
     private final Clock clock;
 
-    public PaymentJobsService(PaymentJobsStore store, PeyClient pey, PaymentJobEvents events,
+    public PaymentJobsService(PaymentJobsStore store, PeyClientProvider peyClients, PaymentJobEvents events,
                               FormalCases formalCases, PaymentJobsMonitor monitor, Atomic atomic,
                               JobsSettings settings, Clock clock) {
         this.store = Objects.requireNonNull(store, "store");
-        this.pey = Objects.requireNonNull(pey, "pey");
+        this.peyClients = Objects.requireNonNull(peyClients, "peyClients");
         this.events = Objects.requireNonNull(events, "events");
         this.formalCases = Objects.requireNonNull(formalCases, "formalCases");
         this.monitor = Objects.requireNonNull(monitor, "monitor");
@@ -187,7 +189,7 @@ public class PaymentJobsService {
                     }
                 }
                 case NOT_FOUND -> sendToReview(intent, JobReasons.PEY_CHARGE_NOT_FOUND);
-                case INCONCLUSIVE -> monitor.count(JobMetric.EXPIRY_DEFERRED, 1);
+                case INCONCLUSIVE, CREDENTIALS_MISSING -> monitor.count(JobMetric.EXPIRY_DEFERRED, 1);
                 case PAYMENT_RECORDED -> { }
             }
         }
@@ -196,8 +198,8 @@ public class PaymentJobsService {
 
     /**
      * {@code EXPIRED/CANCELLED → CLOSED} cuando {@code getCharge} prueba que no hubo pago y el cobro ya no admite
-     * pago ({@code now > expires_at + gracia}); {@code failed} libera el hold en Automation. Sin prueba tras
-     * {@code closeGiveUpAfter} pasa a revision manual.
+     * pago ({@code now > expires_at + gracia}); {@code failed} libera el hold en Automation. Una consulta inconclusa
+     * tras {@code closeGiveUpAfter} lleva a revisión manual. Si faltan credenciales se difiere el intento.
      */
     public int closeExpired() {
         Instant now = clock.instant();
@@ -237,6 +239,7 @@ public class PaymentJobsService {
                             monitor.count(JobMetric.EXPIRY_DEFERRED, 1);
                         }
                     }
+                    case CREDENTIALS_MISSING -> monitor.count(JobMetric.EXPIRY_DEFERRED, 1);
                     case PAYMENT_RECORDED -> { }
                 }
             }
@@ -246,7 +249,10 @@ public class PaymentJobsService {
 
     // ------------------------------------------------------------------------------------------ (d) UNKNOWN
 
-    /** {@code UNKNOWN} sin webhook pasado el plazo → {@code REVIEW_REQUIRED(UNKNOWN_UNRESOLVED)}. */
+    /**
+     * {@code UNKNOWN} sin webhook pasado el plazo → {@code REVIEW_REQUIRED(UNKNOWN_UNRESOLVED)}.
+     * Con {@code chargeId} y sin credenciales, se difiere hasta poder consultar.
+     */
     public int reconcileUnknown() {
         int moved = 0;
         int lookups = 0;
@@ -261,7 +267,8 @@ public class PaymentJobsService {
                     continue;
                 }
                 lookups++;
-                if (lookup(intent) == Lookup.PAYMENT_RECORDED) {
+                Lookup result = lookup(intent);
+                if (result == Lookup.PAYMENT_RECORDED || result == Lookup.CREDENTIALS_MISSING) {
                     continue;
                 }
             }
@@ -308,7 +315,7 @@ public class PaymentJobsService {
 
     // ------------------------------------------------------------------------------------------ internos
 
-    private enum Lookup { NO_PAYMENT, PAYMENT_RECORDED, NOT_FOUND, INCONCLUSIVE }
+    private enum Lookup { NO_PAYMENT, PAYMENT_RECORDED, NOT_FOUND, INCONCLUSIVE, CREDENTIALS_MISSING }
 
     /** Candidatos mas viejos que {@code window}; el dominio vuelve a comprobar la edad (estricta). */
     private List<JobIntent> stale(PaymentIntentStatus status, Duration window) {
@@ -324,12 +331,16 @@ public class PaymentJobsService {
     /**
      * {@code getCharge} fuera de toda transaccion. {@code Found} con pagos: cada pago que la bandeja no tenga entra como
      * fila {@code RECEIVED} y B8/B14 lo registran por su camino (el intent no se cierra). Una excepcion se trata como
-     * {@code Inconclusive}.
+     * {@code Inconclusive}. Sin credenciales de la clínica se difiere el intent hasta poder consultar.
      */
     private Lookup lookup(JobIntent intent) {
         PeyChargeLookupResult result;
         try {
-            result = pey.getCharge(intent.chargeId(), intent.channel());
+            result = peyClients.forClinic(intent.clinicId()).getCharge(intent.chargeId(), intent.channel());
+        } catch (PeyAccountNotConfiguredException missing) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "Se difiere la consulta a Pey del intent {0} por falta de credenciales de la clínica", intent.id());
+            return Lookup.CREDENTIALS_MISSING;
         } catch (RuntimeException failure) {
             LOG.log(System.Logger.Level.WARNING, "getCharge del intent {0} lanzo {1}: no es concluyente", intent.id(),
                     failure.getClass().getSimpleName());

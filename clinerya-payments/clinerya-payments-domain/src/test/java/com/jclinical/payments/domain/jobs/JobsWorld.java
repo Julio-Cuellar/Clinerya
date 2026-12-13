@@ -1,5 +1,6 @@
 package com.jclinical.payments.domain.jobs;
 
+import com.jclinical.payments.domain.account.PeyAccountNotConfiguredException;
 import com.jclinical.payments.domain.intent.PaymentIntentStatus;
 import com.jclinical.payments.domain.pey.PeyCharge;
 import com.jclinical.payments.domain.pey.PeyChargeLookupResult;
@@ -7,6 +8,7 @@ import com.jclinical.payments.domain.pey.PeyChargeMode;
 import com.jclinical.payments.domain.pey.PeyChargeRequest;
 import com.jclinical.payments.domain.pey.PeyChargeResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.pey.PeyPayment;
 import com.jclinical.payments.domain.tx.Atomic;
 
@@ -33,13 +35,29 @@ final class JobsWorld {
     final JobsSettings settings = JobsSettings.defaults();
     final FakeStore store = new FakeStore();
     final FakePey pey = new FakePey();
+    final Map<UUID, PeyClient> clientsByClinic = new HashMap<>(Map.of(CLINIC, pey));
+    final PeyClientProvider clients = new PeyClientProvider() {
+        @Override
+        public PeyClient forClinic(UUID clinicId) {
+            PeyClient client = clientsByClinic.get(clinicId);
+            if (client == null) {
+                throw new PeyAccountNotConfiguredException(clinicId);
+            }
+            return client;
+        }
+
+        @Override
+        public void invalidate(UUID clinicId) {
+            throw new UnsupportedOperationException();
+        }
+    };
     final RecordingEvents events = new RecordingEvents();
     final RecordingMonitor monitor = new RecordingMonitor();
     final FakeFormalCases formalCases = new FakeFormalCases();
     final RollbackAtomic atomic = new RollbackAtomic(store);
 
     PaymentJobsService service() {
-        return new PaymentJobsService(store, pey, events, formalCases, monitor, atomic, settings, clock);
+        return new PaymentJobsService(store, clients, events, formalCases, monitor, atomic, settings, clock);
     }
 
     /** Agrega un intent con el estado y la antiguedad pedidos (la antiguedad es la de {@code updated_at}). */

@@ -23,6 +23,7 @@ import com.jclinical.payments.domain.pey.PeyChargeMode;
 import com.jclinical.payments.domain.pey.PeyChargeRequest;
 import com.jclinical.payments.domain.pey.PeyChargeResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.policy.DepositLimits;
 import com.jclinical.payments.domain.policy.DepositPolicy;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcIssuanceStore;
@@ -60,6 +61,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * B6/B6b de punta a punta contra PostgreSQL real, con el servicio de dominio y los adaptadores JDBC reales y dobles de
@@ -164,9 +167,11 @@ class CodiIssuanceFlowIT {
         };
         IssuanceSettings settings = new IssuanceSettings(PeyChargeMode.QR, 2, Duration.ofMinutes(10),
                 new DepositLimits(100_000_000L, Duration.ofSeconds(3600)), "Anticipo de cita");
+        PeyClientProvider clients = mock(PeyClientProvider.class);
+        when(clients.forClinic(CLINIC)).thenReturn(pey);
         service = new CodiIssuanceService(store, (clinicId, requestId) -> Optional.of(new PayerContact(PATIENT, null)),
                 new HmacPatientPseudonymizer("un-secreto-de-prueba-largo-123456", "v1"), accounts, policies, fraud,
-                new JdbcPreQrSignals(jdbc), holds, pey, events,
+                new JdbcPreQrSignals(jdbc), holds, clients, events,
                 new TransactionTemplateAtomic(new DataSourceTransactionManager(dataSource)), settings,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }

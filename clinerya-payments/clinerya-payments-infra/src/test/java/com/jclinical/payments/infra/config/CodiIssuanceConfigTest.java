@@ -8,7 +8,7 @@ import com.jclinical.payments.domain.fraud.FraudAssessmentPort;
 import com.jclinical.payments.domain.issuance.CodiIssuanceService;
 import com.jclinical.payments.domain.issuance.IssuanceSettings;
 import com.jclinical.payments.domain.pey.PeyChargeMode;
-import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
 import com.jclinical.payments.domain.tx.Atomic;
 import com.jclinical.payments.infra.adapters.in.messaging.RequestResolvedListener;
@@ -38,7 +38,7 @@ class CodiIssuanceConfigTest {
             .withUserConfiguration(CodiIssuanceConfig.class)
             .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
             .withBean(Atomic.class, () -> Atomic.NONE)
-            .withBean(PeyClient.class, () -> mock(PeyClient.class))
+            .withBean(PeyClientProvider.class, () -> mock(PeyClientProvider.class))
             .withBean(FraudAssessmentPort.class, () -> mock(FraudAssessmentPort.class))
             .withBean(OnlineBookingUseCase.class, () -> mock(OnlineBookingUseCase.class))
             .withBean(PaymentRequestContactPort.class, () -> mock(PaymentRequestContactPort.class))
