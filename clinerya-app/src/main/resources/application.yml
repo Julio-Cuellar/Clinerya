@@ -159,6 +159,23 @@ app:
       health:
         max-pending: ${APP_AUDIT_OUTBOX_MAX_PENDING:5000}
         max-oldest-age-seconds: ${APP_AUDIT_OUTBOX_MAX_AGE_SECONDS:300}
+  automation:
+    agents:
+      gemini:
+        default-model: gemini-4-hydrogen
+        requires-data-notice: false
+        models:
+          - {id: gemini-4-hydrogen, name: "Gemini 4 Hydrogen"}
+          - {id: gemini-4-neon, name: "Gemini 4 Neon"}
+          - {id: gemini-4-carbon, name: "Gemini 4 Carbon"}
+          - {id: gemini-3.8-flash, name: "Gemini 3.8 Flash"}
+          - {id: gemini-3.5-flash-lite, name: "Gemini 3.5 Flash-Lite"}
+      deepseek:
+        default-model: deepseek-flash
+        requires-data-notice: true
+        models:
+          - {id: deepseek-flash, name: "DeepSeek Flash"}
+          - {id: deepseek-v4-pro, name: "DeepSeek V4 Pro"}
 
 server:
   port: 8082

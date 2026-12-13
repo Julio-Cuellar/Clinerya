@@ -495,13 +495,16 @@ public class AutomationConfig {
     public ChannelSettingsService channelSettingsService(ChannelSettingsRepositoryPort settings,
                                                          ChannelSettingsAuditPort audit,
                                                          ChannelConnectionCheckPort checks,
-                                                         StaffPermissionCheckerPort permissions) {
+                                                         StaffPermissionCheckerPort permissions,
+                                                         com.jclinical.automation.domain.agent.AgentCatalogPort agentCatalog,
+                                                         com.jclinical.automation.domain.agent.AgentCredentialsPort agentCredentials,
+                                                         com.jclinical.automation.domain.ports.out.TelegramReadinessPort telegramReadiness) {
         SecureRandom random = new SecureRandom();
         return new ChannelSettingsService(settings, audit, checks, permissions, () -> {
             byte[] bytes = new byte[RANDOM_TOKEN_BYTES];
             random.nextBytes(bytes);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        }, Clock.systemDefaultZone());
+        }, Clock.systemDefaultZone(), agentCatalog, agentCredentials, telegramReadiness);
     }
 
     /** Cliente para Meta y Gemini: tiempos cortos para no dejar hilos colgados si el proveedor no responde. */

@@ -1,6 +1,8 @@
 package com.jclinical.automation.domain.ports.in;
 
 import com.jclinical.automation.domain.model.PromptMode;
+import com.jclinical.automation.domain.agent.AgentProvider;
+import com.jclinical.automation.domain.agent.AgentModelOption;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -17,8 +19,7 @@ public interface ManageChannelSettingsUseCase {
     /** Un secreto en blanco conserva el que ya estaba guardado. */
     ChannelSettingsView updateWhatsApp(UUID actingUserId, UUID clinicId, WhatsAppCredentials credentials);
 
-    /** Una clave en blanco conserva la que ya estaba guardada; un modelo en blanco usa el predeterminado. */
-    ChannelSettingsView updateGemini(UUID actingUserId, UUID clinicId, GeminiCredentials credentials);
+    ChannelSettingsView updateAgent(UUID actingUserId, UUID clinicId, AgentPreferences preferences);
 
     ChannelSettingsView updateAssistant(UUID actingUserId, UUID clinicId, AssistantPreferences preferences);
 
@@ -31,12 +32,16 @@ public interface ManageChannelSettingsUseCase {
 
     ConnectionTestResult testConnection(UUID actingUserId, UUID clinicId);
 
-    /** Activar exige WhatsApp y Gemini configurados y probados (sin clave de Gemini no hay asistente). */
+    /** Activar exige agente y al menos un canal verificados. */
     ChannelSettingsView setEnabled(UUID actingUserId, UUID clinicId, boolean enabled);
 
     record WhatsAppCredentials(String phoneNumberId, String businessAccountId, String accessToken, String appSecret) {}
 
-    record GeminiCredentials(String apiKey, String model) {}
+    record AgentPreferences(AgentProvider provider, String model, String apiKey, boolean acceptDataNotice) {
+        @Override public String toString() {
+            return "AgentPreferences[provider=" + provider + ", model=" + model + ", apiKey=***, acceptDataNotice=" + acceptDataNotice + "]";
+        }
+    }
 
     record AssistantPreferences(PromptMode promptMode, String customPrompt, int chatRetentionMonths) {}
 
@@ -45,10 +50,16 @@ public interface ManageChannelSettingsUseCase {
     enum SecretKind {
         WHATSAPP_ACCESS_TOKEN,
         WHATSAPP_APP_SECRET,
-        GEMINI_API_KEY
+        GEMINI_API_KEY,
+        DEEPSEEK_API_KEY
     }
 
-    record ConnectionTestResult(boolean whatsappOk, String whatsappDetail, boolean geminiOk, String geminiDetail) {}
+    record ConnectionTestResult(boolean whatsappTested, boolean whatsappOk, String whatsappDetail,
+                                AgentProvider agentProvider, boolean agentOk, String agentDetail) {}
+
+    record AgentView(AgentProvider provider, String displayName, String defaultModel, List<AgentModelOption> models,
+                     boolean hasApiKey, String apiKeyHint, String model, boolean modelListed,
+                     LocalDateTime verifiedAt, boolean requiresDataNotice, LocalDateTime dataNoticeAcceptedAt) {}
 
     /**
      * Lo que ve la pantalla. Los secretos aparecen solo como pista ("••••1234"); el token de
@@ -59,8 +70,8 @@ public interface ManageChannelSettingsUseCase {
             String whatsappBusinessAccountId,
             String accessTokenHint,
             String appSecretHint,
-            String geminiApiKeyHint,
-            String geminiModel,
+            AgentProvider activeAgent,
+            List<AgentView> agents,
             PromptMode promptMode,
             String customPrompt,
             String defaultPrompt,
@@ -69,7 +80,6 @@ public interface ManageChannelSettingsUseCase {
             int chatRetentionMonths,
             boolean enabled,
             LocalDateTime whatsappVerifiedAt,
-            LocalDateTime geminiVerifiedAt,
             List<String> missingToEnable,
             String patientTemplateName,
             String doctorTemplateName,

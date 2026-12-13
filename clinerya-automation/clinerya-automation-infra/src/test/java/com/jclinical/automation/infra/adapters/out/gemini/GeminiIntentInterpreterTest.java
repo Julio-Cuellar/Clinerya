@@ -2,7 +2,6 @@ package com.jclinical.automation.infra.adapters.out.gemini;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jclinical.automation.domain.model.ChannelSettings;
 import com.jclinical.automation.domain.model.ConversationOption;
 import com.jclinical.automation.domain.agent.AgentCredentials;
 import com.jclinical.automation.domain.agent.AgentCredentialsPort;
@@ -47,7 +46,7 @@ class GeminiIntentInterpreterTest {
             new ConversationOption("action:show-doctors", "Ver médicos de la clínica"));
 
     private final UUID clinicId = UUID.randomUUID();
-    private final Map<UUID, ChannelSettings> settings = new HashMap<>();
+    private final Map<UUID, AgentCredentials> settings = new HashMap<>();
 
     private MockRestServiceServer server;
     private GeminiIntentInterpreter interpreter;
@@ -56,7 +55,7 @@ class GeminiIntentInterpreterTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        settings.put(clinicId, ChannelSettings.unconfigured(clinicId).toBuilder().geminiApiKey("clave-de-prueba").build());
+        settings.put(clinicId, new AgentCredentials(clinicId, AgentProvider.GEMINI, "clave-de-prueba", "gemini-2.5-flash"));
         interpreter = new GeminiIntentInterpreter(builder.build(), objectMapper,
                 "https://generativelanguage.googleapis.com", new SettingsById(settings));
     }
@@ -123,7 +122,6 @@ class GeminiIntentInterpreterTest {
     @Test
     void aClinicWithoutItsOwnGeminiKeyNeverCallsGemini() {
         UUID withoutKey = UUID.randomUUID();
-        settings.put(withoutKey, ChannelSettings.unconfigured(withoutKey));
 
         assertTrue(interpreter.interpret(withoutKey, "con la doctora", options).isEmpty());
         assertTrue(interpreter.interpret(UUID.randomUUID(), "con la doctora", options).isEmpty(), "sin configuracion");
@@ -133,8 +131,8 @@ class GeminiIntentInterpreterTest {
     @Test
     void eachClinicUsesItsOwnKeyAndModel() {
         UUID otherClinic = UUID.randomUUID();
-        settings.put(otherClinic, ChannelSettings.unconfigured(otherClinic).toBuilder()
-                .geminiApiKey("clave-de-otra-clinica").geminiModel("gemini-2.5-pro").build());
+        settings.put(otherClinic,
+                new AgentCredentials(otherClinic, AgentProvider.GEMINI, "clave-de-otra-clinica", "gemini-2.5-pro"));
         server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent"))
                 .andExpect(header("x-goog-api-key", "clave-de-otra-clinica"))
                 .andRespond(withSuccess(answer("action:show-doctors"), MediaType.APPLICATION_JSON));
@@ -144,7 +142,7 @@ class GeminiIntentInterpreterTest {
     }
 
     /** Credenciales de Gemini por clinica, como las entrega el puerto real. */
-    record SettingsById(Map<UUID, ChannelSettings> byClinic) implements AgentCredentialsPort {
+    record SettingsById(Map<UUID, AgentCredentials> byClinic) implements AgentCredentialsPort {
         @Override
         public Optional<AgentCredentials> findActive(UUID clinicId) {
             return find(clinicId, AgentProvider.GEMINI);
@@ -152,8 +150,7 @@ class GeminiIntentInterpreterTest {
 
         @Override
         public Optional<AgentCredentials> find(UUID clinicId, AgentProvider provider) {
-            return provider != AgentProvider.GEMINI ? Optional.empty() : Optional.ofNullable(byClinic.get(clinicId))
-                    .map(found -> new AgentCredentials(clinicId, provider, found.geminiApiKey(), found.geminiModel()));
+            return provider != AgentProvider.GEMINI ? Optional.empty() : Optional.ofNullable(byClinic.get(clinicId));
         }
     }
 

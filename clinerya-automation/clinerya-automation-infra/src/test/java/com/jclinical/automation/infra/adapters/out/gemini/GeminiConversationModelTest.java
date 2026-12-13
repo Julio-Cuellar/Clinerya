@@ -5,7 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jclinical.automation.domain.agent.AgentMessage;
 import com.jclinical.automation.domain.agent.ModelStep;
 import com.jclinical.automation.domain.agent.ToolSpec;
-import com.jclinical.automation.domain.model.ChannelSettings;
+import com.jclinical.automation.domain.agent.AgentCredentials;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.infra.adapters.out.gemini.GeminiIntentInterpreterTest.SettingsById;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class GeminiConversationModelTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final UUID clinicId = UUID.randomUUID();
-    private final Map<UUID, ChannelSettings> settings = new HashMap<>();
+    private final Map<UUID, AgentCredentials> settings = new HashMap<>();
     private MockRestServiceServer server;
     private GeminiConversationModel model;
 
@@ -52,7 +53,7 @@ class GeminiConversationModelTest {
     void setUp() {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        settings.put(clinicId, ChannelSettings.unconfigured(clinicId).toBuilder().geminiApiKey("clave-de-prueba").build());
+        settings.put(clinicId, new AgentCredentials(clinicId, AgentProvider.GEMINI, "clave-de-prueba", "gemini-2.5-flash"));
         model = new GeminiConversationModel(builder.build(), objectMapper, "https://generativelanguage.googleapis.com",
                 new SettingsById(settings), Duration.ZERO);
     }
@@ -223,7 +224,6 @@ class GeminiConversationModelTest {
     @Test
     void aClinicWithoutItsOwnKeyNeverCallsGemini() {
         UUID withoutKey = UUID.randomUUID();
-        settings.put(withoutKey, ChannelSettings.unconfigured(withoutKey));
 
         assertThrows(IllegalStateException.class,
                 () -> model.next(withoutKey, "instrucciones", List.of(new AgentMessage.User("hola")), List.of()));
