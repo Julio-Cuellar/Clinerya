@@ -16,6 +16,7 @@ import com.jclinical.automation.domain.ports.out.DeliveryStatusPort;
 import com.jclinical.automation.domain.ports.out.DoctorChannelRepositoryPort;
 import com.jclinical.automation.domain.ports.out.InboundMessageLedgerPort;
 import com.jclinical.automation.domain.ports.out.WebhookPayloadParserPort;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
 import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.core.events.DomainEventRoutingKeys;
 
@@ -47,6 +48,7 @@ public class WhatsAppWebhookService implements ReceiveWhatsAppWebhookUseCase {
     private final DomainEventPublisherPort events;
     private final Clock clock;
     private ChatContactsPort chatContacts;
+    private TelegramLinksPort contactChannels;
 
     public WhatsAppWebhookService(ChannelSettingsRepositoryPort settings, WebhookPayloadParserPort parser,
                                   InboundMessageLedgerPort ledger, DeliveryStatusPort deliveryStatus,
@@ -66,6 +68,8 @@ public class WhatsAppWebhookService implements ReceiveWhatsAppWebhookUseCase {
     public void setChatContacts(ChatContactsPort chatContacts) {
         this.chatContacts = chatContacts;
     }
+
+    public void setContactChannels(TelegramLinksPort contactChannels) { this.contactChannels = contactChannels; }
 
     @Override
     public Optional<String> verifySubscription(String webhookKey, String mode, String verifyToken, String challenge) {
@@ -99,6 +103,7 @@ public class WhatsAppWebhookService implements ReceiveWhatsAppWebhookUseCase {
         for (WhatsAppInboundMessage message : payload.messages()) {
             boolean forThisNumber = isForThisNumber(clinic, message.phoneNumberId());
             if (forThisNumber && ledger.recordIfNew(clinic.clinicId(), message.waMessageId(), message.fromPhone(), now)) {
+                if (contactChannels != null) contactChannels.preferWhatsApp(clinic.clinicId(), message.fromPhone());
                 keepInHistory(clinic.clinicId(), message, now);
                 if (clinic.enabled()) {
                     events.publish(DomainEventRoutingKeys.WHATSAPP_MESSAGE_RECEIVED, new WhatsAppMessageReceivedEvent(

@@ -85,7 +85,7 @@ public class ChatHistoryService implements ReadChatHistoryUseCase, PurgeChatHist
             ChatAttentionEvent latest = attention.get(chat.phone());
             boolean human = latest != null && latest.action().human();
             return new ChatSummary(chat.phone(), names, chat.lastMessageAt(), chat.messageCount(), human,
-                    human ? latest.userId() : null, human ? latest.at() : null, profileNames.get(chat.phone()));
+                    human ? latest.userId() : null, human ? latest.at() : null, profileNames.get(chat.phone()), chat.channel());
         }).toList();
     }
 

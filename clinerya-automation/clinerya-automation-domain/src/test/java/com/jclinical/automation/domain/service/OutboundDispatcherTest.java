@@ -7,6 +7,8 @@ import com.jclinical.automation.domain.model.QueuedMessage;
 import com.jclinical.automation.domain.model.QueuedMessage.Audience;
 import com.jclinical.automation.domain.ports.out.OutboundDispatchRepositoryPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
+import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.SendResult;
 import com.jclinical.automation.domain.service.ChannelSettingsServiceTest.InMemorySettings;
 import org.junit.jupiter.api.BeforeEach;
@@ -208,6 +210,34 @@ class OutboundDispatcherTest {
 
         assertTrue(sender.calls.isEmpty());
         assertTrue(queue.outcomes.get(0).startsWith("failed:"), queue.outcomes.toString());
+    }
+
+    @Test
+    void telegramSenderIsChosenForPreferredContactWithoutWhatsAppWindowOrTemplate() {
+        queue.due.add(message(Audience.PATIENT, OutboundReply.text("Telegram reply"), 0));
+        TelegramLinksPort links = new TelegramLinksPort() {
+            public Optional<String> phoneForChat(UUID c, long id) { return Optional.empty(); }
+            public void link(UUID c, long id, String phone) {}
+            public void preferTelegram(UUID c, String phone) {}
+            public void preferWhatsApp(UUID c, String phone) {}
+            public Optional<String> preferredChannel(UUID c, String phone) { return Optional.of("TELEGRAM"); }
+            public Optional<Long> chatForPhone(UUID c, String phone) { return Optional.empty(); }
+            public void storeCallbackOption(UUID c, long id, String data, String option) {}
+            public Optional<String> optionForCallback(UUID c, long id, String data) { return Optional.empty(); }
+        };
+        ChannelSenderPort telegram = new ChannelSenderPort() {
+            public String channel() { return "TELEGRAM"; }
+            public SendResult send(UUID c, String phone, OutboundReply reply) {
+                sender.calls.add("telegram:" + phone + ":" + reply.text()); return SendResult.ok("telegram-id");
+            }
+        };
+        dispatcher = new OutboundDispatcher(queue, settings, (clinic, phone) -> Optional.empty(), sender, links,
+                List.of(telegram), Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(List.of("telegram:" + PHONE + ":Telegram reply"), sender.calls);
+        assertEquals(List.of("sent:telegram-id:false"), queue.outcomes);
     }
 
     private QueuedMessage message(Audience audience, OutboundReply reply, int attempts) {

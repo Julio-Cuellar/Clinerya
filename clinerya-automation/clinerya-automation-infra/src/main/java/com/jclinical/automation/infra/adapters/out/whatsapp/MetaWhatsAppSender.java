@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jclinical.automation.domain.model.ConversationOption;
 import com.jclinical.automation.domain.model.OutboundReply;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
+import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
+import com.jclinical.automation.domain.ports.out.ChannelSettingsRepositoryPort;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -25,7 +27,7 @@ import java.util.List;
  * textos se recortan a los limites de Meta. El error que se guarda lleva el estado HTTP y el codigo
  * de Meta, nunca el cuerpo completo (podria traer datos del destinatario o el token).
  */
-public class MetaWhatsAppSender implements WhatsAppSenderPort {
+public class MetaWhatsAppSender implements WhatsAppSenderPort, ChannelSenderPort {
 
     static final int MAX_BUTTONS = 3;
     static final int MAX_ROWS = 10;
@@ -41,12 +43,29 @@ public class MetaWhatsAppSender implements WhatsAppSenderPort {
     private final ObjectMapper objectMapper;
     private final String graphBaseUrl;
     private final String graphVersion;
+    private final ChannelSettingsRepositoryPort channelSettings;
 
     public MetaWhatsAppSender(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl, String graphVersion) {
+        this(restClient, objectMapper, graphBaseUrl, graphVersion, null);
+    }
+
+    public MetaWhatsAppSender(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl, String graphVersion,
+                              ChannelSettingsRepositoryPort channelSettings) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.graphBaseUrl = graphBaseUrl;
         this.graphVersion = graphVersion;
+        this.channelSettings = channelSettings;
+    }
+
+    @Override public String channel() { return "WHATSAPP"; }
+
+    @Override public SendResult send(java.util.UUID clinicId, String phone, OutboundReply reply) {
+        if (channelSettings == null) return SendResult.failed(false, "El canal de WhatsApp no está configurado.");
+        return channelSettings.findByClinicId(clinicId)
+                .filter(s -> s.whatsappPhoneNumberId() != null && s.whatsappAccessToken() != null)
+                .map(s -> sendMessage(new Credentials(s.whatsappPhoneNumberId(), s.whatsappAccessToken()), phone, reply))
+                .orElseGet(() -> SendResult.failed(false, "El canal de WhatsApp no tiene credenciales."));
     }
 
     @Override
