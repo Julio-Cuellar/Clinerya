@@ -4,10 +4,8 @@ import com.jclinical.automation.domain.agent.AgentCatalogPort;
 import com.jclinical.automation.domain.agent.AgentDescriptor;
 import com.jclinical.automation.domain.agent.AgentModelOption;
 import com.jclinical.automation.domain.agent.AgentProvider;
-import com.jclinical.automation.domain.ports.out.TelegramReadinessPort;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -28,10 +26,6 @@ public class AgentSettingsConfig {
     public AgentCatalogPort agentCatalog(AgentProperties properties) {
         return new ConfiguredAgentCatalog(properties);
     }
-
-    @Bean
-    @ConditionalOnMissingBean(TelegramReadinessPort.class)
-    public TelegramReadinessPort unavailableTelegramReadiness() { return clinicId -> false; }
 
     @ConfigurationProperties(prefix = "app.automation.agents")
     public static class AgentProperties {

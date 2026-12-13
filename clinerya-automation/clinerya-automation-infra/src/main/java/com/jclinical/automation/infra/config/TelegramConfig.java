@@ -13,7 +13,6 @@ import com.jclinical.automation.infra.adapters.out.persistence.JdbcTelegramLinks
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.core.security.crypto.FieldCipher;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -45,7 +44,7 @@ public class TelegramConfig {
         return new TelegramSettingsService(repository, bot, permissions,
                 () -> Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(secureRandom)), clock, origin);
     }
-    @Bean @ConditionalOnMissingBean(TelegramReadinessPort.class)
+    @Bean
     TelegramReadinessPort telegramReadinessPort(TelegramSettingsService service) { return service::isVerified; }
     private static byte[] randomBytes(SecureRandom random) { byte[] bytes = new byte[32]; random.nextBytes(bytes); return bytes; }
 }
