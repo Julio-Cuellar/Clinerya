@@ -45,9 +45,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def body(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            chunks = b""
+            while True:
+                size = int(self.rfile.readline().strip() or b"0", 16)
+                if size == 0:
+                    self.rfile.readline()
+                    return chunks
+                chunks += self.rfile.read(size)
+                self.rfile.readline()
         size = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(size) if size else b""
-        return raw
+        return self.rfile.read(size) if size else b""
 
     def do_GET(self):
         path = self.path.split("?")[0]

@@ -29,6 +29,8 @@ public class TelegramConfig {
             @org.springframework.beans.factory.annotation.Qualifier("automationFieldCipher") FieldCipher cipher) {
         return new JdbcTelegramSettingsRepository(jdbc, cipher);
     }
+    /** Reloj del canal de Telegram (el resto de Automation crea el suyo localmente). */
+    @Bean Clock telegramClock() { return Clock.systemDefaultZone(); }
     @Bean TelegramLinksPort telegramLinks(JdbcTemplate jdbc) { return new JdbcTelegramLinks(jdbc); }
     @Bean TelegramBotApi telegramBotApi(ObjectMapper json,
             @Value("${app.automation.telegram.base-url:${TELEGRAM_BASE_URL:https://api.telegram.org}}") String baseUrl) {
