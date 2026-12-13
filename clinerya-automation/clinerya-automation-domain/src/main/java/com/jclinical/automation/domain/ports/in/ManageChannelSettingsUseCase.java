@@ -51,7 +51,8 @@ public interface ManageChannelSettingsUseCase {
         WHATSAPP_ACCESS_TOKEN,
         WHATSAPP_APP_SECRET,
         GEMINI_API_KEY,
-        DEEPSEEK_API_KEY
+        DEEPSEEK_API_KEY,
+        OPENROUTER_API_KEY
     }
 
     record ConnectionTestResult(boolean whatsappTested, boolean whatsappOk, String whatsappDetail,

@@ -12,15 +12,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AgentProviderTest {
 
     @Test
-    void theTwoAgentsAreListedByTheirVisibleName() {
+    void theThreeAgentsAreListedByTheirVisibleNameAndWireOrder() {
         assertEquals("Gemini", AgentProvider.GEMINI.displayName());
         assertEquals("DeepSeek", AgentProvider.DEEPSEEK.displayName());
-        assertEquals(2, AgentProvider.values().length);
+        assertEquals("OpenRouter", AgentProvider.OPENROUTER.displayName());
+        assertEquals(3, AgentProvider.values().length);
     }
 
     @Test
     void parseAcceptsTheWireNameAndRejectsAnythingElse() {
         assertEquals(AgentProvider.DEEPSEEK, AgentProvider.parse("DEEPSEEK"));
+        assertEquals(AgentProvider.OPENROUTER, AgentProvider.parse("OPENROUTER"));
         assertThrows(IllegalArgumentException.class, () -> AgentProvider.parse("gemini "));
         assertThrows(IllegalArgumentException.class, () -> AgentProvider.parse(null));
         assertThrows(IllegalArgumentException.class, () -> AgentProvider.parse("OPENAI"));

@@ -3,6 +3,7 @@ package com.jclinical.automation.domain.service;
 import com.jclinical.automation.domain.agent.*;
 import com.jclinical.automation.domain.model.ChannelSettings;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.AgentPreferences;
+import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase;
 import com.jclinical.automation.domain.ports.out.*;
 import com.jclinical.core.security.StaffPermission;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
@@ -52,7 +53,8 @@ class ChannelSettingsServiceTest {
         AgentCatalogPort catalog = new AgentCatalogPort() {
             private final List<AgentDescriptor> all = List.of(
                     new AgentDescriptor(AgentProvider.GEMINI,"gemini-4-hydrogen",List.of(new AgentModelOption("gemini-4-hydrogen","Gemini 4 Hydrogen")),false),
-                    new AgentDescriptor(AgentProvider.DEEPSEEK,"deepseek-flash",List.of(new AgentModelOption("deepseek-flash","DeepSeek Flash")),true));
+                    new AgentDescriptor(AgentProvider.DEEPSEEK,"deepseek-flash",List.of(new AgentModelOption("deepseek-flash","DeepSeek Flash")),true),
+                    new AgentDescriptor(AgentProvider.OPENROUTER,"meta-llama/llama-3.1-8b-instruct",List.of(new AgentModelOption("meta-llama/llama-3.1-8b-instruct","Llama 3.1 8B")),true));
             public List<AgentDescriptor> agents(){return all;}
             public Optional<AgentDescriptor> find(AgentProvider provider){return all.stream().filter(a->a.provider()==provider).findFirst();}
         };
@@ -69,8 +71,17 @@ class ChannelSettingsServiceTest {
     @Test void returnsConfiguredAgentCatalogAndNullActiveSelection() {
         var view = service.getSettings(user,clinic);
         assertNull(view.activeAgent());
-        assertEquals(List.of(AgentProvider.GEMINI,AgentProvider.DEEPSEEK),view.agents().stream().map(a->a.provider()).toList());
+        assertEquals(List.of(AgentProvider.GEMINI,AgentProvider.DEEPSEEK,AgentProvider.OPENROUTER),view.agents().stream().map(a->a.provider()).toList());
         assertTrue(view.agents().get(1).requiresDataNotice());
+    }
+
+    @Test void openRouterRequiresNoticeAndRemovingItsKeyUsesItsProvider() {
+        assertThrows(IllegalArgumentException.class, () -> service.updateAgent(user, clinic,
+                new AgentPreferences(AgentProvider.OPENROUTER,"meta-llama/llama-3.1-8b-instruct","openrouter_test_clinic_a",false)));
+        service.updateAgent(user, clinic, new AgentPreferences(AgentProvider.OPENROUTER,
+                "meta-llama/llama-3.1-8b-instruct","openrouter_test_clinic_a",true));
+        service.removeSecret(user, clinic, ManageChannelSettingsUseCase.SecretKind.OPENROUTER_API_KEY);
+        assertFalse(stored.containsKey(AgentProvider.OPENROUTER));
     }
 
     @Test void requiresCatalogModelAndFirstUseDataNotice() {

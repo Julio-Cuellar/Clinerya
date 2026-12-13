@@ -1,4 +1,6 @@
-# CLINYA-3 · Agentes de IA (Gemini y DeepSeek) y canal Telegram · Contratos comunes
+# CLINYA-3 · Agentes de IA (Gemini, DeepSeek y OpenRouter) y canal Telegram · Contratos comunes
+
+**Actualización frente F (2026-12-13):** ahora hay tres agentes, en el orden GEMINI, DEEPSEEK, OPENROUTER; OpenRouter emplea Chat Completions y exige aviso de transferencia de datos a proveedores de modelos.
 
 Vinculante para los cuatro frentes. Rama de integración `CLINYA-3-agentes-telegram` (sobre `CLINYA-2-pc`).
 Fecha de verificación de los datos externos: 2026-12-13 (documentación oficial).

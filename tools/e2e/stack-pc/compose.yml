@@ -59,6 +59,7 @@ services:
       APP_PAYMENTS_JOBS_ENABLED: "true"
       APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_SECRET: test-hmac-secret-local-only-0123456789
       DEEPSEEK_BASE_URL: http://127.0.0.1:18091
+      OPENROUTER_BASE_URL: http://127.0.0.1:18091/api/v1
       GEMINI_BASE_URL: http://127.0.0.1:18091
       TELEGRAM_BASE_URL: http://127.0.0.1:18091
       APP_PUBLIC_BASE_URL: https://clinerya-e2e.example.test
@@ -78,6 +79,8 @@ services:
     environment:
       FAKE_DEEPSEEK_KEYS: deepseek_test_clinic_a,deepseek_test_clinic_b
       FAKE_GEMINI_KEYS: gemini_test_clinic_a
+      FAKE_OPENROUTER_KEYS: openrouter_test_clinic_a
+      OPENROUTER_BASE_URL: http://127.0.0.1:18091/api/v1
       FAKE_TELEGRAM_TOKENS: "123456:TEST-clinic-a,654321:TEST-clinic-b"
     network_mode: "service:backend"
     volumes: ["./:/fake"]

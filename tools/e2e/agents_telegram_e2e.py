@@ -27,6 +27,7 @@ STACK_DIR = pathlib.Path(os.environ.get("E2E_STACK_DIR", pathlib.Path(__file__).
 LOGIN = (os.environ.get("E2E_LOGIN_EMAIL", "demo@medicloud.local"), os.environ.get("E2E_LOGIN_PASSWORD", "Demo12345!"))
 DEEPSEEK_KEY = "deepseek_test_clinic_a"
 GEMINI_KEY = "gemini_test_clinic_a"
+OPENROUTER_KEY = "openrouter_test_clinic_a"
 TG_TOKEN = "123456:TEST-clinic-a"
 CHAT_ID, USER_ID, PHONE_RAW, PHONE = 990001, 990001, "+52 55 9999 0001", "525599990001"
 
@@ -155,12 +156,14 @@ def main() -> int:
          f"UPDATE automation.clinic_channel_settings SET active_agent = NULL, enabled = false WHERE clinic_id = '{clinic}';")
     fake_reset()
 
-    section("A. Catálogo: dos agentes y una lista única de modelos por agente")
+    section("A. Catálogo: tres agentes y una lista única de modelos por agente")
     status, view, text = jhttp("GET", root, token=token)
     eq("GET settings responde 200", status, 200)
     agents = (view or {}).get("agents", [])
-    eq("exactamente dos agentes, en orden GEMINI, DEEPSEEK", [a["provider"] for a in agents], ["GEMINI", "DEEPSEEK"])
-    eq("nombres visibles", [a["displayName"] for a in agents], ["Gemini", "DeepSeek"])
+    eq("exactamente tres agentes, en orden GEMINI, DEEPSEEK, OPENROUTER", [a["provider"] for a in agents], ["GEMINI", "DEEPSEEK", "OPENROUTER"])
+    eq("nombres visibles", [a["displayName"] for a in agents], ["Gemini", "DeepSeek", "OpenRouter"])
+    op = next((a for a in agents if a["provider"] == "OPENROUTER"), {})
+    eq("OpenRouter requiere aviso y tiene lista independiente", op.get("requiresDataNotice"), True)
     ds = next((a for a in agents if a["provider"] == "DEEPSEEK"), {})
     gm = next((a for a in agents if a["provider"] == "GEMINI"), {})
     eq("modelos de DeepSeek", [m["id"] for m in ds.get("models", [])], ["deepseek-flash", "deepseek-v4-pro"])
@@ -181,6 +184,8 @@ def main() -> int:
     eq("sin clave y sin clave guardada se rechaza", s, 400)
     s, _, _ = jhttp("PUT", root + "/agent", {"provider": "DEEPSEEK", "model": "deepseek-flash", "apiKey": DEEPSEEK_KEY, "acceptDataNotice": True})
     check("sin sesión no se puede guardar", s in (401, 403), f"HTTP {s}")
+    s, _, _ = jhttp("PUT", root + "/agent", {"provider": "OPENROUTER", "model": "deepseek-flash", "apiKey": OPENROUTER_KEY, "acceptDataNotice": True}, token)
+    eq("un modelo de DeepSeek no se guarda en OpenRouter", s, 400)
 
     section("C. Configurar DeepSeek (clave cifrada, nunca devuelta)")
     s, view, text = jhttp("PUT", root + "/agent", {"provider": "DEEPSEEK", "model": "deepseek-v4-pro", "apiKey": DEEPSEEK_KEY, "acceptDataNotice": True}, token)
@@ -291,7 +296,24 @@ def main() -> int:
     greply = wait_for(lambda: next((t for t in sent_texts()[before:] if "[gemini:" in t), None), 40)
     check("la respuesta ahora viene de Gemini", greply is not None, str(sent_texts()[before:]))
 
-    section("I. Quitar la clave de DeepSeek y rotar el webhook de Telegram")
+    section("I. OpenRouter: aviso, clave, prueba de conexión y Telegram")
+    s, _, _ = jhttp("PUT", root + "/agent", {"provider": "OPENROUTER", "model": op.get("defaultModel"), "apiKey": OPENROUTER_KEY}, token)
+    eq("OpenRouter sin aceptar aviso se rechaza", s, 400)
+    s, view, text = jhttp("PUT", root + "/agent", {"provider": "OPENROUTER", "model": op.get("defaultModel"), "apiKey": OPENROUTER_KEY, "acceptDataNotice": True}, token)
+    eq("guardar OpenRouter con aviso responde 200", s, 200)
+    check("clave no devuelta y asistente apagado al cambiar", OPENROUTER_KEY not in text and view.get("enabled") is False)
+    s, res, _ = jhttp("POST", root + "/test-connection", None, token)
+    check("GET de validación OpenRouter correcto", s == 200 and res.get("agentProvider") == "OPENROUTER" and res.get("agentOk") is True)
+    s, view, _ = jhttp("PUT", root + "/enabled", {"enabled": True}, token)
+    eq("activar con OpenRouter y Telegram verificados", s, 200)
+    before = len(sent_texts())
+    tg_update(key, secret, {"update_id": 17, "message": {"chat": chat, "from": {"id": USER_ID}, "text": "hola OpenRouter"}})
+    oreply = wait_for(lambda: next((t for t in sent_texts()[before:] if f"[openrouter:{op.get('defaultModel')}]" in t), None), 40)
+    check("respuesta Telegram viene de OpenRouter con modelo de su catálogo", oreply is not None, str(sent_texts()[before:]))
+    op_chats = [e for e in fake_events() if e["api"] == "openrouter" and e["op"] == "chat"]
+    check("OpenRouter recibió clave y título de la aplicación", bool(op_chats) and all(e["key"] == short(OPENROUTER_KEY) and e["title"] == "Clinerya" for e in op_chats))
+
+    section("J. Quitar la clave de DeepSeek y rotar el webhook de Telegram")
     s, view, _ = jhttp("DELETE", root + "/secrets/DEEPSEEK_API_KEY", None, token)
     eq("borrar clave de DeepSeek 200", s, 200)
     ds = next((a for a in view["agents"] if a["provider"] == "DEEPSEEK"), {})
@@ -304,7 +326,7 @@ def main() -> int:
     s, _ = tg_update(key, secret, {"update_id": 20})
     eq("la clave anterior ya no existe → 404", s, 404)
 
-    section("J. Eliminar Telegram")
+    section("K. Eliminar Telegram")
     s, _, _ = jhttp("DELETE", root + "/telegram", None, token)
     check("borrar Telegram responde 2xx", 200 <= s < 300, f"HTTP {s}")
     check("Telegram ya no tiene webhook registrado", TG_TOKEN not in fake_webhook())
@@ -313,10 +335,10 @@ def main() -> int:
     s, view, _ = jhttp("GET", root + "/telegram", token=token)
     check("GET telegram: sin configurar", s == 200 and (view or {}).get("configured") is False)
 
-    section("K. Secretos fuera de los registros")
+    section("L. Secretos fuera de los registros")
     logs = subprocess.run(["docker", "logs", "--since", started, BACKEND], capture_output=True, text=True)
     blob = logs.stdout + logs.stderr
-    for name, secret_value in {"clave DeepSeek": DEEPSEEK_KEY, "clave Gemini": GEMINI_KEY, "token de Telegram": TG_TOKEN,
+    for name, secret_value in {"clave DeepSeek": DEEPSEEK_KEY, "clave Gemini": GEMINI_KEY, "clave OpenRouter": OPENROUTER_KEY, "token de Telegram": TG_TOKEN,
                                "secreto del webhook": secret or "no-hay", "clave del webhook": key or "no-hay"}.items():
         check(f"{name} no aparece en los logs del backend", secret_value not in blob)
 

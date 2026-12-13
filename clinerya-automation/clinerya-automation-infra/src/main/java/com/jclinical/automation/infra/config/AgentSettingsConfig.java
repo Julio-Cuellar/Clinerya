@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Configuración validada del catálogo de modelos permitidos para Gemini y DeepSeek. */
+/** Configuración validada del catálogo de modelos permitidos para los agentes disponibles. */
 @Configuration
 @EnableConfigurationProperties(AgentSettingsConfig.AgentProperties.class)
 public class AgentSettingsConfig {
@@ -31,8 +31,10 @@ public class AgentSettingsConfig {
     public static class AgentProperties {
         private AgentDefinition gemini;
         private AgentDefinition deepseek;
+        private AgentDefinition openrouter;
         public AgentDefinition getGemini(){return gemini;} public void setGemini(AgentDefinition v){gemini=v;}
         public AgentDefinition getDeepseek(){return deepseek;} public void setDeepseek(AgentDefinition v){deepseek=v;}
+        public AgentDefinition getOpenrouter(){return openrouter;} public void setOpenrouter(AgentDefinition v){openrouter=v;}
     }
 
     public static class AgentDefinition {
@@ -54,8 +56,9 @@ public class AgentSettingsConfig {
         private final List<AgentDescriptor> agents;
         private final Map<AgentProvider, AgentDescriptor> byProvider = new EnumMap<>(AgentProvider.class);
         private ConfiguredAgentCatalog(AgentProperties p) {
-            if (p.getGemini()==null || p.getDeepseek()==null) throw new IllegalStateException("El catálogo debe incluir Gemini y DeepSeek.");
-            agents = List.of(descriptor(AgentProvider.GEMINI,p.getGemini()), descriptor(AgentProvider.DEEPSEEK,p.getDeepseek()));
+            if (p.getGemini()==null || p.getDeepseek()==null || p.getOpenrouter()==null) throw new IllegalStateException("El catálogo debe incluir Gemini, DeepSeek y OpenRouter.");
+            agents = List.of(descriptor(AgentProvider.GEMINI,p.getGemini()), descriptor(AgentProvider.DEEPSEEK,p.getDeepseek()),
+                    descriptor(AgentProvider.OPENROUTER,p.getOpenrouter()));
             HashSet<String> allIds = new HashSet<>();
             agents.stream().flatMap(agent -> agent.models().stream()).forEach(model -> {
                 if (!allIds.add(model.id())) throw new IllegalStateException("El catálogo contiene identificadores de modelo duplicados.");

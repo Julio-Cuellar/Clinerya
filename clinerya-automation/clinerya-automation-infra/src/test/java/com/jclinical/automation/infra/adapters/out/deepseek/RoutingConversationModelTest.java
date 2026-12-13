@@ -33,6 +33,11 @@ class RoutingConversationModelTest {
         RoutingConversationModel geminiRouter = new RoutingConversationModel(credentials(AgentProvider.GEMINI), gemini, deepseek);
         geminiRouter.next(clinic, "s", List.of(), List.of());
         assertEquals(1, geminiCalls.get());
+        AtomicInteger openRouterCalls = new AtomicInteger();
+        ConversationModelPort openRouter = (id, system, transcript, tools) -> { openRouterCalls.incrementAndGet(); return expected; };
+        RoutingConversationModel openRouterRouter = new RoutingConversationModel(credentials(AgentProvider.OPENROUTER), gemini, deepseek, openRouter);
+        assertSame(expected, openRouterRouter.next(clinic, "s", List.of(), List.of()));
+        assertEquals(1, openRouterCalls.get());
         assertThrows(IllegalStateException.class, () -> new RoutingConversationModel(credentials(null), gemini, deepseek)
                 .next(clinic, "s", List.of(), List.of()));
     }

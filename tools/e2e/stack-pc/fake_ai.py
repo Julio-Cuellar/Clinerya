@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEEPSEEK_KEYS = {k for k in os.environ.get("FAKE_DEEPSEEK_KEYS", "").split(",") if k}
 GEMINI_KEYS = {k for k in os.environ.get("FAKE_GEMINI_KEYS", "").split(",") if k}
+OPENROUTER_KEYS = {k for k in os.environ.get("FAKE_OPENROUTER_KEYS", "").split(",") if k}
 TG_TOKENS = {k for k in os.environ.get("FAKE_TELEGRAM_TOKENS", "").split(",") if k}
 LOG_PATH = sys.argv[1] if len(sys.argv) > 1 else "/tmp/fake_ai.log"
 WEBHOOKS = {}
@@ -70,6 +71,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(401, {"error": {"message": "invalid key"}})
             record(api="deepseek", op="models", key=short(key), status=200)
             return self.reply(200, {"data": [{"id": "deepseek-flash"}, {"id": "deepseek-v4-pro"}]})
+        if path == "/api/v1/key":
+            key = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            ok = key in OPENROUTER_KEYS
+            record(api="openrouter", op="key", key=short(key), status=200 if ok else 401)
+            return self.reply(200 if ok else 401, {"data": {"label": "test key"}} if ok else {"error": {"message": "invalid key"}})
         match = re.fullmatch(r"/v1beta/models/([^/:]+)", path)
         if match:
             key = self.headers.get("x-goog-api-key", "")
@@ -91,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if path == "/chat/completions":
             return self.deepseek(raw)
+        if path == "/api/v1/chat/completions":
+            return self.openrouter(raw)
         match = re.fullmatch(r"/v1beta/models/([^/:]+):generateContent", path)
         if match:
             return self.gemini(match[1], raw)
@@ -119,6 +127,24 @@ class Handler(BaseHTTPRequestHandler):
         text = f"[deepseek:{data.get('model')}] Hola, soy el asistente de la clinica."
         if last.get("role") == "tool":
             text = f"[deepseek:{data.get('model')}] Ya consulte los datos de la clinica."
+        self.reply(200, {"choices": [{"message": {"role": "assistant", "content": text}}]})
+
+    def openrouter(self, raw):
+        key = self.headers.get("Authorization", "").removeprefix("Bearer ")
+        data = json.loads(raw or b"{}")
+        if key not in OPENROUTER_KEYS:
+            record(api="openrouter", op="chat", key=short(key), status=401)
+            return self.reply(401, {"error": {"message": "invalid key"}})
+        messages = data.get("messages", [])
+        last = messages[-1] if messages else {}
+        record(api="openrouter", op="chat", key=short(key), model=data.get("model"),
+               tools=len(data.get("tools", [])), title=self.headers.get("X-Title"), status=200)
+        if last.get("role") == "user" and "informacion" in (last.get("content") or "").lower() and data.get("tools"):
+            call = {"id": "or_call_1", "type": "function", "function": {"name": "info_clinica", "arguments": "{}"}}
+            return self.reply(200, {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [call]}}]})
+        text = f"[openrouter:{data.get('model')}] Hola, soy el asistente de la clinica."
+        if last.get("role") == "tool":
+            text = f"[openrouter:{data.get('model')}] Ya consulte los datos de la clinica."
         self.reply(200, {"choices": [{"message": {"role": "assistant", "content": text}}]})
 
     def gemini(self, model, raw):

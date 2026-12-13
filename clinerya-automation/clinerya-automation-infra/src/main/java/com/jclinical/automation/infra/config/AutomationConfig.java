@@ -491,8 +491,9 @@ public class AutomationConfig {
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion,
             @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String geminiBaseUrl,
-            @Value("${app.automation.deepseek.base-url:${DEEPSEEK_BASE_URL:https://api.deepseek.com}}") String deepseekBaseUrl) {
-        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl);
+            @Value("${app.automation.deepseek.base-url:${DEEPSEEK_BASE_URL:https://api.deepseek.com}}") String deepseekBaseUrl,
+            @Value("${app.automation.openrouter.base-url:${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}}") String openRouterBaseUrl) {
+        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl, openRouterBaseUrl);
     }
 
     @Bean

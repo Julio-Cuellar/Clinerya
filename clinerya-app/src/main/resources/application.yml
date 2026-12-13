@@ -176,6 +176,15 @@ app:
         models:
           - {id: deepseek-flash, name: "DeepSeek Flash"}
           - {id: deepseek-v4-pro, name: "DeepSeek V4 Pro"}
+      openrouter:
+        default-model: deepseek/deepseek-v4.1-flash
+        requires-data-notice: true
+        models:
+          - {id: "~deepseek/deepseek-flash-latest", name: "DeepSeek Flash Latest"}
+          - {id: deepseek/deepseek-v4.1-flash, name: "DeepSeek V4.1 Flash"}
+          - {id: "~deepseek/deepseek-pro-latest", name: "DeepSeek Pro Latest"}
+          - {id: meta-llama/llama-3.1-8b-instruct, name: "Llama 3.1 8B Instruct"}
+          - {id: openai/gpt-4.1-nano, name: "OpenAI GPT-4.1 Nano"}
 
 server:
   port: 8082

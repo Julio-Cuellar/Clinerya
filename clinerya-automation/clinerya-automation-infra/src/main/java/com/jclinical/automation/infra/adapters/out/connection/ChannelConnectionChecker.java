@@ -22,20 +22,27 @@ public class ChannelConnectionChecker implements ChannelConnectionCheckPort {
     private final String graphVersion;
     private final String geminiBaseUrl;
     private final String deepseekBaseUrl;
+    private final String openRouterBaseUrl;
 
     public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
                                     String graphVersion, String geminiBaseUrl) {
-        this(restClient, objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, "https://api.deepseek.com");
+        this(restClient, objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, "https://api.deepseek.com", "https://openrouter.ai/api/v1");
     }
 
     public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
                                     String graphVersion, String geminiBaseUrl, String deepseekBaseUrl) {
+        this(restClient, objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl, "https://openrouter.ai/api/v1");
+    }
+
+    public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
+                                    String graphVersion, String geminiBaseUrl, String deepseekBaseUrl, String openRouterBaseUrl) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.graphBaseUrl = graphBaseUrl;
         this.graphVersion = graphVersion;
         this.geminiBaseUrl = geminiBaseUrl;
         this.deepseekBaseUrl = deepseekBaseUrl;
+        this.openRouterBaseUrl = openRouterBaseUrl;
     }
 
     @Override
@@ -78,6 +85,7 @@ public class ChannelConnectionChecker implements ChannelConnectionCheckPort {
     @Override
     public CheckResult checkAgent(AgentProvider provider, String apiKey, String model) {
         if (provider == AgentProvider.GEMINI) return checkGemini(apiKey, model);
+        if (provider == AgentProvider.OPENROUTER) return checkOpenRouter(apiKey);
         if (provider != AgentProvider.DEEPSEEK) return new CheckResult(false, "Este agente todavía no está disponible.");
         try {
             String body = restClient.get().uri(deepseekBaseUrl + "/models")
@@ -90,6 +98,18 @@ public class ChannelConnectionChecker implements ChannelConnectionCheckPort {
             return new CheckResult(false, "DeepSeek rechazó la clave (HTTP " + rejected.getStatusCode().value() + ").");
         } catch (RestClientException | JsonProcessingException unreachable) {
             return new CheckResult(false, "No se pudo conectar con DeepSeek. Intenta de nuevo en unos minutos.");
+        }
+    }
+
+    private CheckResult checkOpenRouter(String apiKey) {
+        try {
+            restClient.get().uri(openRouterBaseUrl + "/key").header("Authorization", "Bearer " + apiKey)
+                    .retrieve().body(String.class);
+            return new CheckResult(true, "OpenRouter aceptó la clave.");
+        } catch (RestClientResponseException rejected) {
+            return new CheckResult(false, "OpenRouter rechazó la clave (HTTP " + rejected.getStatusCode().value() + ").");
+        } catch (RestClientException unreachable) {
+            return new CheckResult(false, "No se pudo conectar con OpenRouter. Intenta de nuevo en unos minutos.");
         }
     }
 }

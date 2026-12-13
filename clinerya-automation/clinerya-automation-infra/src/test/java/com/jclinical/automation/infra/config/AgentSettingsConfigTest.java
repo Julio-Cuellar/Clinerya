@@ -14,9 +14,12 @@ class AgentSettingsConfigTest {
         properties.setGemini(definition("gemini-4-hydrogen",false,
                 model("gemini-4-hydrogen","Gemini"),model("gemini-4-neon","Neon")));
         properties.setDeepseek(definition("deepseek-flash",true,model("deepseek-flash","Flash")));
+        properties.setOpenrouter(definition("meta-llama/llama-3.1-8b-instruct",true,
+                model("meta-llama/llama-3.1-8b-instruct","Llama 3.1 8B")));
 
         var catalog = config.agentCatalog(properties);
-        assertEquals(List.of(AgentProvider.GEMINI,AgentProvider.DEEPSEEK),catalog.agents().stream().map(a->a.provider()).toList());
+        assertEquals(List.of(AgentProvider.GEMINI,AgentProvider.DEEPSEEK,AgentProvider.OPENROUTER),catalog.agents().stream().map(a->a.provider()).toList());
+        assertTrue(catalog.find(AgentProvider.OPENROUTER).orElseThrow().requiresDataNotice());
         assertTrue(catalog.find(AgentProvider.DEEPSEEK).orElseThrow().requiresDataNotice());
         assertFalse(catalog.accepts(AgentProvider.GEMINI,"deepseek-flash"));
 

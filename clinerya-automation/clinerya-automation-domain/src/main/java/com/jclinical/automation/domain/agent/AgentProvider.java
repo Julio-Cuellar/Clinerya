@@ -3,7 +3,8 @@ package com.jclinical.automation.domain.agent;
 /** Agentes de IA que una clinica puede elegir. {@link #displayName()} es el texto de la lista «Seleccionar agente». */
 public enum AgentProvider {
     GEMINI("Gemini"),
-    DEEPSEEK("DeepSeek");
+    DEEPSEEK("DeepSeek"),
+    OPENROUTER("OpenRouter");
 
     private final String displayName;
 

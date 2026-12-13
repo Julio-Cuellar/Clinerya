@@ -41,9 +41,10 @@ class JdbcAgentCredentialsIT {
     @Test void encryptsByProviderRetainsBothAndFindsTheSelectedActiveAgent() {
         repository.save(new AgentCredentials(CLINIC,AgentProvider.GEMINI,"gemini_test_1234","gemini-4-hydrogen"),NOW,null,null,NOW);
         repository.save(new AgentCredentials(CLINIC,AgentProvider.DEEPSEEK,"deepseek_test_5678","deepseek-flash"),null,NOW,null,NOW);
-        jdbc.update("UPDATE automation.clinic_channel_settings SET active_agent='DEEPSEEK' WHERE clinic_id=?",CLINIC);
+        repository.save(new AgentCredentials(CLINIC,AgentProvider.OPENROUTER,"openrouter_test_clinic_a","meta-llama/llama-3.1-8b-instruct"),null,NOW,null,NOW);
+        jdbc.update("UPDATE automation.clinic_channel_settings SET active_agent='OPENROUTER' WHERE clinic_id=?",CLINIC);
 
-        assertEquals("deepseek_test_5678",repository.findActive(CLINIC).orElseThrow().apiKey());
+        assertEquals("openrouter_test_clinic_a",repository.findActive(CLINIC).orElseThrow().apiKey());
         assertEquals("gemini_test_1234",repository.find(CLINIC,AgentProvider.GEMINI).orElseThrow().apiKey());
         assertEquals(NOW,repository.verifiedAt(CLINIC,AgentProvider.GEMINI));
         assertEquals(NOW,repository.noticeAcceptedAt(CLINIC,AgentProvider.DEEPSEEK));
@@ -51,6 +52,7 @@ class JdbcAgentCredentialsIT {
         repository.delete(CLINIC,AgentProvider.DEEPSEEK);
         assertTrue(repository.find(CLINIC,AgentProvider.DEEPSEEK).isEmpty());
         assertTrue(repository.find(CLINIC,AgentProvider.GEMINI).isPresent());
+        assertTrue(repository.find(CLINIC,AgentProvider.OPENROUTER).isPresent());
     }
 
     @Test void anAgentWithoutVerificationOrNoticeReadsNullDates() {

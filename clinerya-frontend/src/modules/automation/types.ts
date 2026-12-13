@@ -5,7 +5,7 @@
 
 export type PromptMode = "DEFAULT" | "CUSTOM";
 
-export type AgentProvider = "GEMINI" | "DEEPSEEK";
+export type AgentProvider = "GEMINI" | "DEEPSEEK" | "OPENROUTER";
 
 export interface AgentModelOption { id: string; displayName: string; }
 
@@ -45,7 +45,7 @@ export interface ChannelSettingsView {
   templateLanguage: string;
 }
 
-export type SecretKind = "WHATSAPP_ACCESS_TOKEN" | "WHATSAPP_APP_SECRET" | "GEMINI_API_KEY" | "DEEPSEEK_API_KEY";
+export type SecretKind = "WHATSAPP_ACCESS_TOKEN" | "WHATSAPP_APP_SECRET" | "GEMINI_API_KEY" | "DEEPSEEK_API_KEY" | "OPENROUTER_API_KEY";
 
 export interface ConnectionTestResult {
   whatsappTested: boolean;

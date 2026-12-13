@@ -12,7 +12,8 @@ vi.mock("@shared/api/api", async (importOriginal) => ({
 
 const agents: AgentSettings[] = [
   { provider: "GEMINI", displayName: "Gemini", defaultModel: "gemini-4-hydrogen", models: [{ id: "gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen" }], hasApiKey: true, apiKeyHint: "…ABCD", model: "gemini-2.5-flash", modelListed: false, verifiedAt: null, requiresDataNotice: false, dataNoticeAcceptedAt: null },
-  { provider: "DEEPSEEK", displayName: "DeepSeek", defaultModel: "deepseek-flash", models: [{ id: "deepseek-flash", displayName: "DeepSeek Flash" }], hasApiKey: false, apiKeyHint: null, model: null, modelListed: true, verifiedAt: null, requiresDataNotice: true, dataNoticeAcceptedAt: null }
+  { provider: "DEEPSEEK", displayName: "DeepSeek", defaultModel: "deepseek-flash", models: [{ id: "deepseek-flash", displayName: "DeepSeek Flash" }], hasApiKey: false, apiKeyHint: null, model: null, modelListed: true, verifiedAt: null, requiresDataNotice: true, dataNoticeAcceptedAt: null },
+  { provider: "OPENROUTER", displayName: "OpenRouter", defaultModel: "meta-llama/llama-3.1-8b-instruct", models: [{ id: "meta-llama/llama-3.1-8b-instruct", displayName: "Llama 3.1 8B" }], hasApiKey: false, apiKeyHint: null, model: null, modelListed: true, verifiedAt: null, requiresDataNotice: true, dataNoticeAcceptedAt: null }
 ];
 const view = { agents, activeAgent: null } as ChannelSettingsView;
 
@@ -24,7 +25,7 @@ describe("AgentSelector", () => {
     vi.mocked(whatsAppSettingsApi.updateAgent).mockResolvedValue(view);
     render(<AgentSelector clinicId="clinic-test" view={view} canManage onSaved={onSaved} />);
     const provider = screen.getByLabelText("Seleccionar agente");
-    expect(Array.from((provider as HTMLSelectElement).options).map((option) => option.textContent)).toEqual(["Seleccionar agente", "Gemini", "DeepSeek"]);
+    expect(Array.from((provider as HTMLSelectElement).options).map((option) => option.textContent)).toEqual(["Seleccionar agente", "Gemini", "DeepSeek", "OpenRouter"]);
     fireEvent.change(provider, { target: { value: "GEMINI" } });
     expect(screen.getByRole("option", { name: "gemini-2.5-flash (anterior)" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Clave de API"), { target: { value: "gemini_test_private" } });
@@ -43,6 +44,14 @@ describe("AgentSelector", () => {
     });
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(view));
     expect(screen.queryByText("deepseek_test_private")).toBeNull();
+  });
+
+  it("uses catalog display names in the selector and data notice per agent", () => {
+    render(<AgentSelector clinicId="clinic-test" view={view} canManage onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Seleccionar agente"), { target: { value: "OPENROUTER" } });
+    expect(screen.getByText(/OpenRouter, un proveedor externo/)).toBeTruthy();
+    expect(screen.getByText(/proveedores de modelos de terceros/)).toBeTruthy();
+    expect(screen.queryByText(/se envían a DeepSeek/)).toBeNull();
   });
 
   it("hides provider errors and removes a configured key through the secret endpoint", async () => {

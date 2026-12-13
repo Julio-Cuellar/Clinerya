@@ -5,9 +5,10 @@ import type { AgentProvider, AgentSettings, ChannelSettingsView } from "../types
 /** Solo para lectores de pantalla: la app no define `.sr-only`, así que el estilo va en línea. */
 const SR_ONLY = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 } as const;
 
-const SECRET_KIND: Record<AgentProvider, "GEMINI_API_KEY" | "DEEPSEEK_API_KEY"> = {
-  GEMINI: "GEMINI_API_KEY", DEEPSEEK: "DEEPSEEK_API_KEY"
+const SECRET_KIND: Record<AgentProvider, "GEMINI_API_KEY" | "DEEPSEEK_API_KEY" | "OPENROUTER_API_KEY"> = {
+  GEMINI: "GEMINI_API_KEY", DEEPSEEK: "DEEPSEEK_API_KEY", OPENROUTER: "OPENROUTER_API_KEY"
 };
+const PROVIDERS: AgentProvider[] = ["GEMINI", "DEEPSEEK", "OPENROUTER"];
 const apiMessage = (caught: unknown, fallback: string) =>
   caught instanceof ApiClientError && caught.message.trim() ? caught.message : fallback;
 
@@ -18,12 +19,12 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
   const providerHelpId = useId();
   const secretHelpId = useId();
   const [provider, setProvider] = useState<AgentProvider | "">(view.activeAgent ?? "");
-  const [models, setModels] = useState<Record<AgentProvider, string>>({
-    GEMINI: view.agents.find((agent) => agent.provider === "GEMINI")?.model ?? view.agents.find((agent) => agent.provider === "GEMINI")?.defaultModel ?? "",
-    DEEPSEEK: view.agents.find((agent) => agent.provider === "DEEPSEEK")?.model ?? view.agents.find((agent) => agent.provider === "DEEPSEEK")?.defaultModel ?? ""
-  });
-  const [keys, setKeys] = useState<Record<AgentProvider, string>>({ GEMINI: "", DEEPSEEK: "" });
-  const [accepted, setAccepted] = useState<Record<AgentProvider, boolean>>({ GEMINI: false, DEEPSEEK: false });
+  const [models, setModels] = useState<Record<AgentProvider, string>>(() => Object.fromEntries(PROVIDERS.map((provider) => {
+    const agent = view.agents.find((candidate) => candidate.provider === provider);
+    return [provider, agent?.model ?? agent?.defaultModel ?? ""];
+  })) as Record<AgentProvider, string>);
+  const [keys, setKeys] = useState<Record<AgentProvider, string>>({ GEMINI: "", DEEPSEEK: "", OPENROUTER: "" });
+  const [accepted, setAccepted] = useState<Record<AgentProvider, boolean>>({ GEMINI: false, DEEPSEEK: false, OPENROUTER: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -71,11 +72,10 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
           <span>Seleccionar agente</span>
           <select value={provider} aria-describedby={providerHelpId} disabled={!canManage || busy} onChange={(event) => setProvider(event.target.value as AgentProvider | "")}>
             <option value="">Seleccionar agente</option>
-            <option value="GEMINI">Gemini</option>
-            <option value="DEEPSEEK">DeepSeek</option>
+            {view.agents.map((item) => <option key={item.provider} value={item.provider}>{item.displayName}</option>)}
           </select>
         </label>
-        <span id={providerHelpId} style={SR_ONLY}>Elige Gemini o DeepSeek; sus modelos y claves se mantienen separados.</span>
+        <span id={providerHelpId} style={SR_ONLY}>Elige un agente; sus modelos y claves se mantienen separados.</span>
         {agent && <AgentFields agent={agent} model={models[agent.provider]} onModelChange={(model) => setModels((old) => ({ ...old, [agent.provider]: model }))}
           apiKey={keys[agent.provider]} onKeyChange={(apiKey) => setKeys((old) => ({ ...old, [agent.provider]: apiKey }))}
           disabled={!canManage || busy} secretHelpId={secretHelpId} noticeId={noticeId}
@@ -115,7 +115,7 @@ function AgentFields({ agent, model, onModelChange, apiKey, onKeyChange, disable
     </div>
     {agent.requiresDataNotice && !agent.dataNoticeAcceptedAt && <label className="wa-check" style={{ alignItems: "flex-start" }}>
       <input type="checkbox" checked={accepted} disabled={disabled} aria-describedby={noticeId} onChange={(event) => onAccept(event.target.checked)} />
-      <span id={noticeId}>Los mensajes de los pacientes se envían a DeepSeek, un proveedor externo. Incluye esto en tu aviso de privacidad.</span>
+      <span id={noticeId}>Los mensajes de los pacientes se envían a {agent.displayName}, un proveedor externo.{agent.provider === "OPENROUTER" ? " OpenRouter puede reenviar los mensajes a proveedores de modelos de terceros." : ""} Incluye esto en tu aviso de privacidad.</span>
     </label>}
   </>;
 }

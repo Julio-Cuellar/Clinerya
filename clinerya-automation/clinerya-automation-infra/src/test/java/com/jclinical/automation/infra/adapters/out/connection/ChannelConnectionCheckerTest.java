@@ -145,4 +145,54 @@ class ChannelConnectionCheckerTest {
         assertFalse(result.detail().contains("key rejected"));
         server.verify();
     }
+
+    @Test
+    void openRouterChecksKeyMetadataWithoutMakingAnInferenceRequest() {
+        String key = "openrouter_test_clinic_a";
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        checker = new ChannelConnectionChecker(builder.build(), new ObjectMapper(), "https://graph.facebook.com", "v23.0",
+                "https://generativelanguage.googleapis.com", "https://api.deepseek.test", "https://openrouter.test/api/v1");
+        server.expect(requestTo("https://openrouter.test/api/v1/key")).andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + key))
+                .andRespond(withSuccess("{\"data\":{\"label\":\"test key\"}}", MediaType.APPLICATION_JSON));
+        CheckResult result = checker.checkAgent(AgentProvider.OPENROUTER, key, "deepseek/deepseek-v4.1-flash");
+        assertTrue(result.ok());
+        assertTrue(result.detail().contains("OpenRouter"));
+        assertFalse(result.detail().contains(key));
+        server.verify();
+    }
+
+    @Test
+    void openRouterRejectedKeyIsReportedWithoutProviderBodyOrKey() {
+        String key = "openrouter_test_clinic_a";
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        checker = new ChannelConnectionChecker(builder.build(), new ObjectMapper(), "https://graph.facebook.com", "v23.0",
+                "https://generativelanguage.googleapis.com", "https://api.deepseek.test", "https://openrouter.test/api/v1");
+        server.expect(requestTo("https://openrouter.test/api/v1/key")).andRespond(withStatus(HttpStatus.UNAUTHORIZED)
+                .contentType(MediaType.APPLICATION_JSON).body("invalid credential " + key));
+        CheckResult result = checker.checkAgent(AgentProvider.OPENROUTER, key, "model");
+        assertFalse(result.ok());
+        assertTrue(result.detail().contains("401"));
+        assertFalse(result.detail().contains(key));
+        assertFalse(result.detail().contains("invalid credential"));
+        server.verify();
+    }
+
+    @Test
+    void anUnreachableOpenRouterReturnsASanitizedFailure() {
+        String key = "openrouter_test_clinic_a";
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        checker = new ChannelConnectionChecker(builder.build(), new ObjectMapper(), "https://graph.facebook.com", "v23.0",
+                "https://generativelanguage.googleapis.com", "https://api.deepseek.test", "https://openrouter.test/api/v1");
+        server.expect(requestTo("https://openrouter.test/api/v1/key")).andRespond(withException(new IOException("red privada " + key)));
+        CheckResult result = checker.checkAgent(AgentProvider.OPENROUTER, key, "model");
+        assertFalse(result.ok());
+        assertTrue(result.detail().contains("OpenRouter"));
+        assertFalse(result.detail().contains(key));
+        assertFalse(result.detail().contains("red privada"));
+        server.verify();
+    }
 }

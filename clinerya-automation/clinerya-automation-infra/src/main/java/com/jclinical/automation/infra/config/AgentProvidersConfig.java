@@ -6,6 +6,7 @@ import com.jclinical.automation.domain.agent.ConversationModelPort;
 import com.jclinical.automation.infra.adapters.out.deepseek.DeepSeekConversationModel;
 import com.jclinical.automation.infra.adapters.out.deepseek.RoutingConversationModel;
 import com.jclinical.automation.infra.adapters.out.gemini.GeminiConversationModel;
+import com.jclinical.automation.infra.adapters.out.openrouter.OpenRouterConversationModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,10 +31,17 @@ public class AgentProvidersConfig {
     }
 
     @Bean
+    public OpenRouterConversationModel openRouterConversationModel(ObjectMapper mapper, AgentCredentialsPort credentials,
+            @Value("${app.automation.openrouter.base-url:${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}}") String baseUrl) {
+        return new OpenRouterConversationModel(agentRestClient(), mapper, baseUrl, credentials);
+    }
+
+    @Bean
     public ConversationModelPort routingConversationModel(AgentCredentialsPort credentials,
                                                            @Qualifier("geminiConversationModel") ConversationModelPort geminiConversationModel,
-                                                           DeepSeekConversationModel deepSeekConversationModel) {
-        return new RoutingConversationModel(credentials, geminiConversationModel, deepSeekConversationModel);
+                                                           DeepSeekConversationModel deepSeekConversationModel,
+                                                           OpenRouterConversationModel openRouterConversationModel) {
+        return new RoutingConversationModel(credentials, geminiConversationModel, deepSeekConversationModel, openRouterConversationModel);
     }
 
     private static RestClient agentRestClient() {

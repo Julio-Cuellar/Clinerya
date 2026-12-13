@@ -181,8 +181,13 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
         switch (kind) {
             case WHATSAPP_ACCESS_TOKEN -> updated.whatsappAccessToken(null).whatsappVerifiedAt(null);
             case WHATSAPP_APP_SECRET -> updated.whatsappAppSecret(null);
-            case GEMINI_API_KEY, DEEPSEEK_API_KEY -> {
-                AgentProvider provider = kind == SecretKind.GEMINI_API_KEY ? AgentProvider.GEMINI : AgentProvider.DEEPSEEK;
+            case GEMINI_API_KEY, DEEPSEEK_API_KEY, OPENROUTER_API_KEY -> {
+                AgentProvider provider = switch (kind) {
+                    case GEMINI_API_KEY -> AgentProvider.GEMINI;
+                    case DEEPSEEK_API_KEY -> AgentProvider.DEEPSEEK;
+                    case OPENROUTER_API_KEY -> AgentProvider.OPENROUTER;
+                    default -> throw new IllegalStateException("Tipo de secreto no compatible.");
+                };
                 credentials.delete(clinicId, provider);
                 if (current(clinicId).activeAgent() == provider) updated.enabled(false);
             }
