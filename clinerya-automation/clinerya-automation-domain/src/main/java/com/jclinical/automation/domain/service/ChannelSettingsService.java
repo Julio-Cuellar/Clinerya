@@ -3,6 +3,12 @@ package com.jclinical.automation.domain.service;
 import com.jclinical.automation.domain.model.AssistantPrompt;
 import com.jclinical.automation.domain.model.ChannelSettings;
 import com.jclinical.automation.domain.model.PromptMode;
+import com.jclinical.automation.domain.agent.AgentCatalogPort;
+import com.jclinical.automation.domain.agent.AgentCredentials;
+import com.jclinical.automation.domain.agent.AgentCredentialsPort;
+import com.jclinical.automation.domain.agent.AgentDescriptor;
+import com.jclinical.automation.domain.agent.AgentProvider;
+import com.jclinical.automation.domain.ports.out.TelegramReadinessPort;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort.CheckResult;
@@ -23,8 +29,7 @@ import java.util.regex.Pattern;
 
 /**
  * Configuracion del asistente de cada clinica. Guarda los secretos tal cual (el adaptador los
- * cifra) pero nunca los devuelve; cualquier cambio de credenciales exige volver a probar la conexion
- * y apaga el asistente, y activarlo exige WhatsApp y Gemini configurados y probados (D4).
+ * cifra) pero nunca los devuelve; activar exige agente verificado y al menos un canal verificado.
  */
 public class ChannelSettingsService implements ManageChannelSettingsUseCase {
 
@@ -33,7 +38,6 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
     static final int MAX_RETENTION_MONTHS = 60;
 
     private static final Pattern META_ID = Pattern.compile("\\d{5,30}");
-    private static final Pattern GEMINI_MODEL = Pattern.compile("[a-z0-9][a-z0-9.\\-]{2,59}");
     private static final Pattern NO_WHITESPACE = Pattern.compile("\\S+");
     private static final Pattern TEMPLATE_NAME = Pattern.compile("[a-z0-9_]{1,512}");
     private static final Pattern TEMPLATE_LANGUAGE = Pattern.compile("[a-z]{2,3}(_[A-Z]{2})?");
@@ -43,16 +47,23 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
     private final ChannelSettingsRepositoryPort settings;
     private final ChannelSettingsAuditPort audit;
     private final ChannelConnectionCheckPort checks;
+    private final AgentCatalogPort catalog;
+    private final AgentCredentialsPort credentials;
+    private final TelegramReadinessPort telegram;
     private final StaffPermissionCheckerPort permissions;
     private final Supplier<String> randomTokens;
     private final Clock clock;
 
     public ChannelSettingsService(ChannelSettingsRepositoryPort settings, ChannelSettingsAuditPort audit,
                                   ChannelConnectionCheckPort checks, StaffPermissionCheckerPort permissions,
-                                  Supplier<String> randomTokens, Clock clock) {
+                                  Supplier<String> randomTokens, Clock clock, AgentCatalogPort catalog,
+                                  AgentCredentialsPort credentials, TelegramReadinessPort telegram) {
         this.settings = settings;
         this.audit = audit;
         this.checks = checks;
+        this.catalog = catalog;
+        this.credentials = credentials;
+        this.telegram = telegram;
         this.permissions = permissions;
         this.randomTokens = randomTokens;
         this.clock = clock;
@@ -106,21 +117,35 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
     }
 
     @Override
-    public ChannelSettingsView updateGemini(UUID actingUserId, UUID clinicId, GeminiCredentials credentials) {
+    public ChannelSettingsView updateAgent(UUID actingUserId, UUID clinicId, AgentPreferences preferences) {
         requireManage(actingUserId, clinicId);
-        String model = isBlank(credentials.model()) ? ChannelSettings.DEFAULT_GEMINI_MODEL : credentials.model().trim();
-        if (!GEMINI_MODEL.matcher(model).matches()) {
-            throw new IllegalArgumentException("El modelo de Gemini no es válido.");
+        AgentProvider provider = Objects.requireNonNull(preferences.provider(), "El agente de IA es obligatorio.");
+        AgentDescriptor descriptor = catalog.find(provider)
+                .orElseThrow(() -> new IllegalArgumentException("El agente de IA no es válido."));
+        String model = isBlank(preferences.model()) ? descriptor.defaultModel() : preferences.model().trim();
+        if (!catalog.accepts(provider, model)) {
+            throw new IllegalArgumentException("El modelo no pertenece a la lista del agente seleccionado.");
         }
+        AgentCredentials previous = credentials.find(clinicId, provider).orElse(null);
+        String apiKey = secretOrKeep(preferences.apiKey(), previous == null ? null : previous.apiKey(),
+                MAX_SECRET_LENGTH, "La clave del agente");
+        if (apiKey == null) throw new IllegalArgumentException("La clave del agente es obligatoria.");
+        LocalDateTime noticeAcceptedAt = credentials.noticeAcceptedAt(clinicId, provider);
+        if (descriptor.requiresDataNotice() && noticeAcceptedAt == null) {
+            if (!preferences.acceptDataNotice()) {
+                throw new IllegalArgumentException("Debes aceptar el aviso sobre el tratamiento de datos para usar este agente.");
+            }
+            noticeAcceptedAt = now();
+            audit.record(clinicId, actingUserId, "AGENT_NOTICE_ACCEPTED", noticeAcceptedAt);
+        }
+        boolean changed = previous == null || !Objects.equals(apiKey, previous.apiKey())
+                || !Objects.equals(model, previous.model());
+        credentials.save(new AgentCredentials(clinicId, provider, apiKey, model),
+                changed ? null : credentials.verifiedAt(clinicId, provider), noticeAcceptedAt, actingUserId, now());
         ChannelSettings existing = current(clinicId);
-        String apiKey = secretOrKeep(credentials.apiKey(), existing.geminiApiKey(), MAX_SECRET_LENGTH, "La clave de Gemini");
-        boolean changed = !Objects.equals(apiKey, existing.geminiApiKey()) || !Objects.equals(model, existing.geminiModel());
-
-        ChannelSettings.Builder updated = existing.toBuilder().geminiApiKey(apiKey).geminiModel(model);
-        if (changed) {
-            updated.geminiVerifiedAt(null).enabled(false);
-        }
-        return save(updated, actingUserId, clinicId, "GEMINI_UPDATED");
+        ChannelSettings.Builder updated = existing.toBuilder().activeAgent(provider);
+        if (changed || existing.activeAgent() != provider) updated.enabled(false);
+        return save(updated, actingUserId, clinicId, "AGENT_UPDATED");
     }
 
     @Override
@@ -156,7 +181,16 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
         switch (kind) {
             case WHATSAPP_ACCESS_TOKEN -> updated.whatsappAccessToken(null).whatsappVerifiedAt(null);
             case WHATSAPP_APP_SECRET -> updated.whatsappAppSecret(null);
-            case GEMINI_API_KEY -> updated.geminiApiKey(null).geminiVerifiedAt(null);
+            case GEMINI_API_KEY, DEEPSEEK_API_KEY, OPENROUTER_API_KEY -> {
+                AgentProvider provider = switch (kind) {
+                    case GEMINI_API_KEY -> AgentProvider.GEMINI;
+                    case DEEPSEEK_API_KEY -> AgentProvider.DEEPSEEK;
+                    case OPENROUTER_API_KEY -> AgentProvider.OPENROUTER;
+                    default -> throw new IllegalStateException("Tipo de secreto no compatible.");
+                };
+                credentials.delete(clinicId, provider);
+                if (current(clinicId).activeAgent() == provider) updated.enabled(false);
+            }
         }
         return save(updated, actingUserId, clinicId, "SECRET_REMOVED:" + kind.name());
     }
@@ -200,17 +234,20 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
         ChannelSettings existing = current(clinicId);
         LocalDateTime now = now();
 
-        CheckResult whatsapp = existing.whatsappPhoneNumberId() == null || existing.whatsappAccessToken() == null
-                ? new CheckResult(false, "Falta el número o el token de acceso de WhatsApp.")
-                : checks.checkWhatsApp(existing.whatsappPhoneNumberId(), existing.whatsappAccessToken());
-        CheckResult gemini = existing.geminiApiKey() == null
-                ? new CheckResult(false, "Falta la clave de Gemini.")
-                : checks.checkGemini(existing.geminiApiKey(), existing.geminiModel());
-
-        save(existing.toBuilder()
-                .whatsappVerifiedAt(whatsapp.ok() ? now : null)
-                .geminiVerifiedAt(gemini.ok() ? now : null), actingUserId, clinicId, "CONNECTION_TESTED");
-        return new ConnectionTestResult(whatsapp.ok(), whatsapp.detail(), gemini.ok(), gemini.detail());
+        boolean whatsappTested = existing.whatsappPhoneNumberId() != null && existing.whatsappAccessToken() != null;
+        CheckResult whatsapp = whatsappTested
+                ? checks.checkWhatsApp(existing.whatsappPhoneNumberId(), existing.whatsappAccessToken())
+                : new CheckResult(false, "WhatsApp no tiene credenciales configuradas.");
+        if (existing.activeAgent() == null) throw new IllegalArgumentException("Selecciona un agente de IA antes de probar la conexión.");
+        AgentCredentials active = credentials.find(clinicId, existing.activeAgent())
+                .orElseThrow(() -> new IllegalArgumentException("Configura la clave del agente seleccionado antes de probar la conexión."));
+        CheckResult agent = checks.checkAgent(active.provider(), active.apiKey(), active.model());
+        credentials.save(active, agent.ok() ? now : null,
+                credentials.noticeAcceptedAt(clinicId, active.provider()), actingUserId, now);
+        save(existing.toBuilder().whatsappVerifiedAt(whatsappTested && whatsapp.ok() ? now : null),
+                actingUserId, clinicId, "CONNECTION_TESTED");
+        return new ConnectionTestResult(whatsappTested, whatsappTested && whatsapp.ok(), whatsapp.detail(),
+                active.provider(), agent.ok(), agent.detail());
     }
 
     @Override
@@ -239,14 +276,22 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
         return settings.findByClinicId(clinicId).orElseGet(() -> ChannelSettings.unconfigured(clinicId));
     }
 
-    private static ChannelSettingsView view(ChannelSettings current, boolean includeVerifyToken) {
+    private ChannelSettingsView view(ChannelSettings current, boolean includeVerifyToken) {
+        List<AgentView> agentViews = catalog.agents().stream().map(descriptor -> {
+            AgentCredentials stored = credentials.find(current.clinicId(), descriptor.provider()).orElse(null);
+            String model = stored == null ? null : stored.model();
+            return new AgentView(descriptor.provider(), descriptor.provider().displayName(), descriptor.defaultModel(),
+                    descriptor.models(), stored != null, stored == null ? null : hint(stored.apiKey()), model,
+                    model == null || descriptor.accepts(model), credentials.verifiedAt(current.clinicId(), descriptor.provider()),
+                    descriptor.requiresDataNotice(), credentials.noticeAcceptedAt(current.clinicId(), descriptor.provider()));
+        }).toList();
         return new ChannelSettingsView(
                 current.whatsappPhoneNumberId(),
                 current.whatsappBusinessAccountId(),
                 hint(current.whatsappAccessToken()),
                 hint(current.whatsappAppSecret()),
-                hint(current.geminiApiKey()),
-                current.geminiModel(),
+                current.activeAgent(),
+                agentViews,
                 current.promptMode(),
                 current.customPrompt(),
                 AssistantPrompt.DEFAULT,
@@ -255,33 +300,21 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
                 current.chatRetentionMonths(),
                 current.enabled(),
                 current.whatsappVerifiedAt(),
-                current.geminiVerifiedAt(),
                 missingToEnable(current),
                 current.patientTemplateName(),
                 current.doctorTemplateName(),
                 current.templateLanguage());
     }
 
-    private static List<String> missingToEnable(ChannelSettings current) {
+    private List<String> missingToEnable(ChannelSettings current) {
         List<String> missing = new ArrayList<>();
-        if (current.whatsappPhoneNumberId() == null) {
-            missing.add("el número de WhatsApp");
-        }
-        if (current.whatsappAccessToken() == null) {
-            missing.add("el token de acceso de WhatsApp");
-        }
-        if (current.whatsappAppSecret() == null) {
-            missing.add("el secreto de la app de Meta");
-        }
-        if (current.geminiApiKey() == null) {
-            missing.add("la clave de Gemini");
-        }
-        if (current.whatsappVerifiedAt() == null) {
-            missing.add("probar la conexión de WhatsApp");
-        }
-        if (current.geminiVerifiedAt() == null) {
-            missing.add("probar la conexión de Gemini");
-        }
+        if (current.activeAgent() == null) missing.add("elegir un agente de IA");
+        else if (credentials.find(current.clinicId(), current.activeAgent()).isEmpty()) missing.add("configurar la clave de " + current.activeAgent().displayName());
+        else if (credentials.verifiedAt(current.clinicId(), current.activeAgent()) == null) missing.add("probar la conexión de " + current.activeAgent().displayName());
+        boolean whatsappReady = current.whatsappPhoneNumberId() != null && current.whatsappAccessToken() != null
+                && current.whatsappAppSecret() != null && current.whatsappVerifiedAt() != null;
+        boolean telegramReady = telegram.isVerified(current.clinicId());
+        if (!whatsappReady && !telegramReady) missing.add("conectar WhatsApp o Telegram");
         return List.copyOf(missing);
     }
 

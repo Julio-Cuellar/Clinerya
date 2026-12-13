@@ -8,6 +8,7 @@ import com.jclinical.automation.domain.agent.AgentPersonas;
 import com.jclinical.automation.domain.agent.AgentRequestOutcomeService;
 import com.jclinical.automation.domain.agent.AgentTool;
 import com.jclinical.automation.domain.agent.ConversationAgent;
+import com.jclinical.automation.domain.agent.ConversationModelPort;
 import com.jclinical.automation.domain.agent.tools.AcceptConsentTool;
 import com.jclinical.automation.domain.agent.tools.ChooseProposalTool;
 import com.jclinical.automation.domain.agent.tools.ClinicInfoTool;
@@ -35,7 +36,6 @@ import com.jclinical.automation.infra.adapters.out.crossmodule.ReminderPatientAd
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentReminderRepository;
 import com.jclinical.automation.infra.adapters.out.crossmodule.PatientAppointmentsAdapter;
 import com.jclinical.automation.infra.adapters.out.crossmodule.TreatmentCatalogAdapter;
-import com.jclinical.automation.infra.adapters.out.gemini.GeminiConversationModel;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAssistantProfileRepository;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcPendingActionRepository;
 import com.jclinical.treatments.domain.ports.in.PublicTreatmentCatalogUseCase;
@@ -51,14 +51,22 @@ import com.jclinical.agenda.domain.ports.in.OnlineBookingUseCase;
 import com.jclinical.agenda.domain.service.OnlineBookingService;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
+import com.jclinical.automation.domain.ports.out.DepositDecisionPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
+import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.service.AppointmentRequestService;
+import com.jclinical.automation.domain.service.PaymentEventService;
+import com.jclinical.automation.infra.adapters.out.alerts.LoggingPaymentEventAlerts;
+import com.jclinical.automation.infra.adapters.out.persistence.JdbcConsumedEvents;
+import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import com.jclinical.automation.infra.adapters.in.messaging.RequestOutcomeProcessor;
 import com.jclinical.automation.infra.adapters.out.crossmodule.SlotBookingAdapter;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentRequestRepository;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundMessageQueue;
 import com.jclinical.automation.infra.adapters.out.persistence.ProposedOptionsCodec;
 import com.jclinical.core.events.DomainEventPublisherPort;
+import com.jclinical.core.payments.PaymentQrPort;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.core.security.crypto.FieldCipher;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort;
@@ -82,6 +90,8 @@ import com.jclinical.automation.domain.service.OutboundDispatcher;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcDeliveryStatusRecorder;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundDispatchRepository;
 import com.jclinical.automation.infra.adapters.out.whatsapp.MetaWhatsAppSender;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
+import com.jclinical.automation.domain.telegram.TelegramOutboundPort;
 import com.jclinical.automation.domain.service.WhatsAppWebhookService;
 import com.jclinical.automation.infra.adapters.in.webhook.MetaWebhookPayloadParser;
 import com.jclinical.automation.infra.adapters.in.webhook.WebhookRateLimiter;
@@ -108,6 +118,7 @@ import com.jclinical.automation.infra.adapters.out.persistence.ConversationOptio
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcConversationRepository;
 import com.jclinical.patients.domain.ports.in.GetPatientUseCase;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -117,6 +128,9 @@ import org.springframework.web.client.RestClient;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneId;
@@ -190,11 +204,13 @@ public class AutomationConfig {
     public OutboundDispatcher outboundDispatcher(
             JdbcTemplate jdbcTemplate, ConversationOptionsCodec codec, ObjectMapper objectMapper,
             ChannelSettingsRepositoryPort settings, JdbcInboundMessageLedger inboundMessageLedger,
+            TelegramLinksPort telegramLinks, TelegramOutboundPort telegramSender,
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion) {
+        MetaWhatsAppSender whatsapp = new MetaWhatsAppSender(externalRestClient(), objectMapper, graphBaseUrl,
+                graphVersion, settings);
         return new OutboundDispatcher(new JdbcOutboundDispatchRepository(jdbcTemplate, codec, objectMapper), settings,
-                inboundMessageLedger, new MetaWhatsAppSender(externalRestClient(), objectMapper, graphBaseUrl, graphVersion),
-                Clock.systemDefaultZone());
+                inboundMessageLedger, whatsapp, telegramLinks, List.of(whatsapp, telegramSender), Clock.systemDefaultZone());
     }
 
     @Bean
@@ -202,15 +218,69 @@ public class AutomationConfig {
         return new SlotBookingAdapter(onlineBookingService);
     }
 
+    /**
+     * Tiempos del anticipo (I12/O-I): ventana de pago (piso del hold), {@code M_barrido} (propiedad compartida de la
+     * aplicacion) y N, el presupuesto de emision. Una combinacion con {@code ventana <= M_barrido + N} impide arrancar.
+     * Valores ISO-8601 ({@code PT30M}).
+     */
+    @Bean
+    public PaymentWindowPolicy automationPaymentWindowPolicy(
+            @Value("${app.automation.payment.window:PT30M}") String window,
+            @Value("${app.payments.sweep-margin:PT3M}") String sweepMargin,
+            @Value("${app.payments.issue-budget:PT1M}") String issueBudget) {
+        return new PaymentWindowPolicy(Duration.parse(window), Duration.parse(sweepMargin), Duration.parse(issueBudget));
+    }
+
+    /** Inbox de los consumidores de eventos de pago (M5, I6). */
+    @Bean
+    public ConsumedEventsPort automationConsumedEvents(JdbcTemplate jdbcTemplate) {
+        return new JdbcConsumedEvents(jdbcTemplate);
+    }
+
+    @Bean
+    public PaymentEventAlertsPort automationPaymentEventAlerts() {
+        return new LoggingPaymentEventAlerts();
+    }
+
+    /**
+     * Consumidores de eventos de pago (A4/A5) y accion de reintento. Sin envolver: el adaptador transaccional
+     * {@link TransactionalPaymentEvents} abre la TX unica de cada evento.
+     */
+    @Bean
+    public PaymentEventService automationPaymentEventService(
+            AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
+            DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentEventAlertsPort automationPaymentEventAlerts,
+            PaymentQrPort paymentQrPort, PaymentWindowPolicy automationPaymentWindowPolicy) {
+        return new PaymentEventService(requests, automationConsumedEvents, booking, events, outbound,
+                automationPaymentEventAlerts, paymentQrPort, automationPaymentWindowPolicy, Clock.systemDefaultZone());
+    }
+
+    /** El barrido de vencimientos corre cada solicitud en su propia transaccion (E10, §6.1 regla 1). */
+    @Bean
+    public AppointmentRequestService.TransactionBoundary automationRequestTransactions(PlatformTransactionManager manager) {
+        TransactionTemplate template = new TransactionTemplate(manager);
+        return new AppointmentRequestService.TransactionBoundary() {
+            @Override
+            public <T> T execute(java.util.function.Supplier<T> action) {
+                return template.execute(status -> action.get());
+            }
+        };
+    }
+
     /** Reprogramar: la cita original se cancela por la ruta de la agenda solo cuando el medico aprueba la nueva. */
     @Bean
     public AppointmentRequestService automationAppointmentRequestService(
             AppointmentRequestRepositoryPort requests, SlotBookingPort booking, SlotAvailabilityPort slots,
             DomainEventPublisherPort events, DoctorNotificationService doctorNotifications,
-            AppointmentCancellationPort automationAppointmentCancellation) {
+            AppointmentCancellationPort automationAppointmentCancellation, DepositDecisionPort automationDepositDecision,
+            PaymentWindowPolicy automationPaymentWindowPolicy,
+            AppointmentRequestService.TransactionBoundary automationRequestTransactions) {
         AppointmentRequestService service = new AppointmentRequestService(requests, booking, slots, events,
                 doctorNotifications, Clock.systemDefaultZone());
         service.setAppointmentCancellation(automationAppointmentCancellation);
+        service.setDepositDecision(automationDepositDecision);
+        service.setPaymentPolicy(automationPaymentWindowPolicy);
+        service.setTransactionBoundary(automationRequestTransactions);
         return service;
     }
 
@@ -245,8 +315,7 @@ public class AutomationConfig {
      */
     @Bean
     public ConversationAgent conversationAgent(
-            ObjectMapper objectMapper, ChannelSettingsRepositoryPort channelSettings,
-            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String baseUrl,
+            ObjectMapper objectMapper, @Qualifier("routingConversationModel") ConversationModelPort conversationModel,
             ConversationRepositoryPort conversations, DoctorDirectoryPort doctors, SlotAvailabilityPort slots,
             ClinicInfoPort automationClinicInfo, AssistantProfilePort assistantProfiles,
             PublicTreatmentCatalogUseCase treatmentCatalog, OnlineBookingUseCase onlineBooking,
@@ -270,8 +339,7 @@ public class AutomationConfig {
                 new ConsentTool(automationPatientRegistration, automationClinicInfo, agentPendingActions),
                 new AcceptConsentTool(agentPendingActions),
                 new RegisterPatientTool(automationPatientRegistration, agentPendingActions, doctors));
-        ConversationAgent agent = new ConversationAgent(
-                new GeminiConversationModel(agentRestClient(), objectMapper, baseUrl, channelSettings), tools);
+        ConversationAgent agent = new ConversationAgent(conversationModel, tools);
         agent.setDiagnostics(line -> org.slf4j.LoggerFactory.getLogger(ConversationAgent.class).warn(">>>> [AGENTE] {}", line));
         return agent;
     }
@@ -422,31 +490,31 @@ public class AutomationConfig {
             ObjectMapper objectMapper,
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion,
-            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String geminiBaseUrl) {
-        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl);
+            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String geminiBaseUrl,
+            @Value("${app.automation.deepseek.base-url:${DEEPSEEK_BASE_URL:https://api.deepseek.com}}") String deepseekBaseUrl,
+            @Value("${app.automation.openrouter.base-url:${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}}") String openRouterBaseUrl) {
+        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl, openRouterBaseUrl);
     }
 
     @Bean
     public ChannelSettingsService channelSettingsService(ChannelSettingsRepositoryPort settings,
                                                          ChannelSettingsAuditPort audit,
                                                          ChannelConnectionCheckPort checks,
-                                                         StaffPermissionCheckerPort permissions) {
+                                                         StaffPermissionCheckerPort permissions,
+                                                         com.jclinical.automation.domain.agent.AgentCatalogPort agentCatalog,
+                                                         com.jclinical.automation.domain.agent.AgentCredentialsPort agentCredentials,
+                                                         com.jclinical.automation.domain.ports.out.TelegramReadinessPort telegramReadiness) {
         SecureRandom random = new SecureRandom();
         return new ChannelSettingsService(settings, audit, checks, permissions, () -> {
             byte[] bytes = new byte[RANDOM_TOKEN_BYTES];
             random.nextBytes(bytes);
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        }, Clock.systemDefaultZone());
+        }, Clock.systemDefaultZone(), agentCatalog, agentCredentials, telegramReadiness);
     }
 
     /** Cliente para Meta y Gemini: tiempos cortos para no dejar hilos colgados si el proveedor no responde. */
     private static RestClient externalRestClient() {
         return restClient(Duration.ofSeconds(8));
-    }
-
-    /** El agente espera un poco mas: con herramientas, Gemini tarda mas en proponer el siguiente paso. */
-    private static RestClient agentRestClient() {
-        return restClient(Duration.ofSeconds(20));
     }
 
     private static RestClient restClient(Duration readTimeout) {
@@ -461,11 +529,12 @@ public class AutomationConfig {
                                                          JdbcInboundMessageLedger inboundMessageLedger,
                                                          JdbcTemplate jdbcTemplate, DomainEventPublisherPort events,
                                                          ChatHistoryPort chatHistory, DoctorChannelRepositoryPort doctorChannels,
-                                                         ChatContactsPort chatContacts) {
+                                                         ChatContactsPort chatContacts, TelegramLinksPort telegramLinks) {
         WhatsAppWebhookService service = new WhatsAppWebhookService(settings,
                 new MetaWebhookPayloadParser(objectMapper, ZoneId.systemDefault()), inboundMessageLedger,
                 new JdbcDeliveryStatusRecorder(jdbcTemplate), chatHistory, doctorChannels, events, Clock.systemDefaultZone());
         service.setChatContacts(chatContacts);
+        service.setContactChannels(telegramLinks);
         return service;
     }
 

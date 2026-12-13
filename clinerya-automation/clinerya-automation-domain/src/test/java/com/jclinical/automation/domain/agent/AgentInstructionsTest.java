@@ -95,4 +95,15 @@ class AgentInstructionsTest {
     private static final class ServicesToolName {
         static final String NAME = com.jclinical.automation.domain.agent.tools.ServicesTool.NAME;
     }
+
+    @Test
+    void theModelIsToldTheDepositIsNeverItsToQuoteNorToAccept() {
+        String instructions = AgentInstructions.build(new AgentPersona("Clínica Sonrisa", null, null));
+
+        assertTrue(instructions.contains(AgentInstructions.DEPOSIT_RULE), instructions);
+        assertTrue(AgentInstructions.RULES.contains(AgentInstructions.DEPOSIT_RULE));
+        assertTrue(AgentInstructions.DEPOSIT_RULE.contains("anticipo"), AgentInstructions.DEPOSIT_RULE);
+        assertTrue(AgentInstructions.DEPOSIT_RULE.toLowerCase().contains("nunca"), AgentInstructions.DEPOSIT_RULE);
+        assertFalse(AgentInstructions.DEPOSIT_RULE.matches("(?s).*\\$\\s?\\d.*"), "la regla no lleva cifras");
+    }
 }

@@ -115,6 +115,7 @@ import type {
   VoidTicketRequest
 } from "@modules/cash/types";
 import type {
+  AgentProvider,
   AppointmentRequestView,
   ChannelSettingsView,
   ChatAccess,
@@ -128,7 +129,9 @@ import type {
   OnlineBookingSettings,
   PromptMode,
   SecretKind,
-  Slot
+  Slot,
+  TelegramConnectionTestResult,
+  TelegramSettingsView
 } from "@modules/automation/types";
 import type {
   ExternalAccessGrantResponse,
@@ -136,6 +139,16 @@ import type {
   TemporaryShareView
 } from "@modules/collaboration/types";
 import type { NotificationListResponse } from "@modules/notifications/types";
+import type {
+  PeyAccountUpdate,
+  PeyBankAccount,
+  PeyConnectionTestResult,
+  PeyCredentialsUpdate,
+  PeySecretKind,
+  PeySettingsView,
+  DepositPolicyUpdate,
+  DepositPolicyView
+} from "@modules/payments/types";
 import type {
   BankAccountMovementResponse,
   BankAccountResponse,
@@ -1533,11 +1546,37 @@ export const systemConfigsApi = {
   }
 };
 
+const putJson = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+const postJson = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+const peySettingsBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/pey/settings`;
+
+export const peySettingsApi = {
+  get: (clinicId: string) => request<PeySettingsView>(peySettingsBase(clinicId)),
+  updateCredentials: (clinicId: string, body: PeyCredentialsUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/credentials`, putJson(body)),
+  updateAccount: (clinicId: string, body: PeyAccountUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/account`, putJson(body)),
+  removeSecret: (clinicId: string, kind: PeySecretKind) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/secrets/${kind}`, { method: "DELETE" }),
+  rotateWebhookKey: (clinicId: string) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/webhook-key`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<PeyConnectionTestResult>(`${peySettingsBase(clinicId)}/test-connection`, postJson()),
+  listBankAccounts: (clinicId: string) =>
+    request<PeyBankAccount[]>(`${peySettingsBase(clinicId)}/bank-accounts`)
+};
+
+const depositPolicyBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/settings/deposit-policy`;
+export const depositPolicyApi = {
+  get: (clinicId: string) => request<DepositPolicyView>(depositPolicyBase(clinicId)),
+  save: (clinicId: string, body: DepositPolicyUpdate) =>
+    request<DepositPolicyView>(depositPolicyBase(clinicId), putJson(body))
+};
+
 // ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------
 
 const automationBase = (clinicId: string) => `/v1/clinics/${clinicId}/automation`;
-const putJson = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
-const postJson = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** Ajustes del asistente (nombre, preguntas frecuentes, compartir precios) y si esta encendido. */
 export interface AssistantProfileBody {
@@ -1562,8 +1601,8 @@ export const whatsAppSettingsApi = {
     clinicId: string,
     body: { phoneNumberId: string; businessAccountId: string; accessToken: string; appSecret: string }
   ) => request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/whatsapp`, putJson(body)),
-  updateGemini: (clinicId: string, body: { apiKey: string; model: string }) =>
-    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/gemini`, putJson(body)),
+  updateAgent: (clinicId: string, body: { provider: AgentProvider; model: string; apiKey?: string; acceptDataNotice?: boolean }) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/agent`, putJson(body)),
   updateAssistant: (clinicId: string, body: { promptMode: PromptMode; customPrompt: string; chatRetentionMonths: number }) =>
     request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/assistant`, putJson(body)),
   updateTemplates: (clinicId: string, body: { patientTemplateName: string; doctorTemplateName: string; languageCode: string }) =>
@@ -1576,6 +1615,18 @@ export const whatsAppSettingsApi = {
     request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/verify-token`, postJson()),
   testConnection: (clinicId: string) =>
     request<ConnectionTestResult>(`${automationBase(clinicId)}/settings/test-connection`, postJson())
+};
+
+export const telegramSettingsApi = {
+  get: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`),
+  updateCredentials: (clinicId: string, body: { botToken: string }) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/credentials`, putJson(body)),
+  connect: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/connect`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<TelegramConnectionTestResult>(`${automationBase(clinicId)}/settings/telegram/test-connection`, postJson()),
+  rotateWebhookKey: (clinicId: string) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/webhook-key`, postJson()),
+  remove: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`, { method: "DELETE" })
 };
 
 export const doctorChannelsApi = {

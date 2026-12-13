@@ -24,7 +24,18 @@ public class JdbcSlotHoldRepository implements SlotHoldRepositoryPort {
     private static final String UPSERT_SQL = """
             INSERT INTO agenda.slot_holds (%s)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, expires_at = EXCLUDED.expires_at
+            ON CONFLICT (id) DO NOTHING
+            """.formatted(COLUMNS);
+
+    private static final String TRANSITION_SQL = """
+            UPDATE agenda.slot_holds SET status = ?
+             WHERE id = ? AND clinic_id = ? AND status = ?
+            """;
+
+    private static final String EXTEND_SQL = """
+            UPDATE agenda.slot_holds SET expires_at = GREATEST(expires_at, ?)
+             WHERE id = ? AND clinic_id = ? AND status = 'ACTIVE' AND expires_at > ?
+            RETURNING %s
             """.formatted(COLUMNS);
 
     private static final String FIND_ACTIVE_SQL = """
@@ -41,6 +52,18 @@ public class JdbcSlotHoldRepository implements SlotHoldRepositoryPort {
                 Timestamp.valueOf(hold.start()), Timestamp.valueOf(hold.end()), Timestamp.valueOf(hold.expiresAt()),
                 hold.reference(), hold.status().name(), Timestamp.valueOf(hold.createdAt()));
         return hold;
+    }
+
+    @Override
+    public boolean transitionStatus(UUID holdId, UUID clinicId, SlotHold.Status expected, SlotHold.Status next) {
+        return jdbcTemplate.update(TRANSITION_SQL, next.name(), holdId, clinicId, expected.name()) == 1;
+    }
+
+    @Override
+    public Optional<SlotHold> extendActive(UUID holdId, UUID clinicId, LocalDateTime requestedExpiresAt,
+                                           LocalDateTime now) {
+        return jdbcTemplate.query(EXTEND_SQL, (row, rowNum) -> toHold(row), Timestamp.valueOf(requestedExpiresAt),
+                holdId, clinicId, Timestamp.valueOf(now)).stream().findFirst();
     }
 
     @Override

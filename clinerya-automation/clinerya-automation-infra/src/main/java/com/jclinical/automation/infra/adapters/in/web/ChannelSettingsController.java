@@ -1,11 +1,12 @@
 package com.jclinical.automation.infra.adapters.in.web;
 
 import com.jclinical.automation.domain.model.PromptMode;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.AssistantPreferences;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.ChannelSettingsView;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.ConnectionTestResult;
-import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.GeminiCredentials;
+import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.AgentPreferences;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.SecretKind;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.TemplateSettings;
 import com.jclinical.automation.domain.ports.in.ManageChannelSettingsUseCase.WhatsAppCredentials;
@@ -41,9 +42,12 @@ public class ChannelSettingsController {
         return settings.updateWhatsApp(currentUserResolver.getCurrentUserId(), clinicId, required(body));
     }
 
-    @PutMapping("/gemini")
-    public ChannelSettingsView updateGemini(@PathVariable UUID clinicId, @RequestBody GeminiCredentials body) {
-        return settings.updateGemini(currentUserResolver.getCurrentUserId(), clinicId, required(body));
+    @PutMapping("/agent")
+    public ChannelSettingsView updateAgent(@PathVariable UUID clinicId, @RequestBody AgentRequest body) {
+        AgentRequest request = required(body);
+        AgentProvider provider = AgentProvider.parse(request.provider());
+        return settings.updateAgent(currentUserResolver.getCurrentUserId(), clinicId,
+                new AgentPreferences(provider, request.model(), request.apiKey(), Boolean.TRUE.equals(request.acceptDataNotice())));
     }
 
     @PutMapping("/assistant")
@@ -88,6 +92,12 @@ public class ChannelSettingsController {
     }
 
     public record AssistantRequest(PromptMode promptMode, String customPrompt, Integer chatRetentionMonths) {}
+
+    public record AgentRequest(String provider, String model, String apiKey, Boolean acceptDataNotice) {
+        @Override public String toString() {
+            return "AgentRequest[provider=" + provider + ", model=" + model + ", apiKey=***, acceptDataNotice=" + acceptDataNotice + "]";
+        }
+    }
 
     public record EnabledRequest(boolean enabled) {}
 }

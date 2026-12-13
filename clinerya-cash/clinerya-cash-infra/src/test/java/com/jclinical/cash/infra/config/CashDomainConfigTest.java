@@ -8,6 +8,7 @@ import com.jclinical.cash.domain.model.PaymentLine;
 import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.model.TicketStatus;
+import com.jclinical.cash.domain.model.TicketSource;
 import com.jclinical.cash.domain.ports.out.CashAppointmentPort;
 import com.jclinical.cash.domain.ports.out.CashBankAccountValidatorPort;
 import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
@@ -61,6 +62,23 @@ class CashDomainConfigTest {
         assertNotNull(config.cashExpenseService(expenseRepo, sessionRepo, ticketRepo, staff, events, permissions));
     }
 
+    /**
+     * Hay dos beans de {@code RegisterPeyTicketUseCase} (el servicio y su envoltorio transaccional): el manejador de
+     * pagos confirmados debe pedir explícitamente el transaccional, o Spring no arranca por ambigüedad (H4).
+     */
+    @Test
+    void theConfirmedPaymentHandlerAsksExplicitlyForTheTransactionalRegistration() throws Exception {
+        var method = CashDomainConfig.class.getMethod("handleConfirmedPeyPaymentUseCase",
+                com.jclinical.cash.domain.ports.in.RegisterPeyTicketUseCase.class,
+                com.jclinical.cash.domain.ports.out.PeyCashAccountPort.class);
+        var qualifier = method.getParameters()[0].getAnnotation(org.springframework.beans.factory.annotation.Qualifier.class);
+
+        assertNotNull(qualifier);
+        assertEquals("registerPeyTicketUseCase", qualifier.value());
+        assertNotNull(CashDomainConfig.class.getMethod("registerPeyTicketUseCase",
+                com.jclinical.cash.domain.service.PeyTicketRegistrationService.class));
+    }
+
     @Test
     void mapsSessionFieldsAndNullInputs() {
         var mapper = config.cashSessionMapper();
@@ -87,11 +105,17 @@ class CashDomainConfigTest {
                 .amount(new BigDecimal("50")).reference("spei").bankAccountId(UUID.randomUUID()).build();
         var ticket = ticket(List.of(paymentLine));
         ticket.setFullyPaid(false);
+        ticket.setSource(TicketSource.PEY);
+        ticket.setSourceRef(UUID.randomUUID());
 
         TicketEntity entity = mapper.toEntity(ticket);
 
         assertFalse(entity.isFullyPaid());
+        assertEquals(TicketSource.PEY, entity.getSource());
+        assertEquals(ticket.getSourceRef(), entity.getSourceRef());
         assertFalse(mapper.toDomain(entity).isFullyPaid());
+        assertEquals(TicketSource.PEY, mapper.toDomain(entity).getSource());
+        assertEquals(ticket.getSourceRef(), mapper.toDomain(entity).getSourceRef());
         assertSame(entity, entity.getPaymentLines().getFirst().getTicket());
         assertEquals(paymentLine.getBankAccountId(), mapper.toDomain(entity).getPaymentLines().getFirst().getBankAccountId());
         ticket.setPaymentLines(null);

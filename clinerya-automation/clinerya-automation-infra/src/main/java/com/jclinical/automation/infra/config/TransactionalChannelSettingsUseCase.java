@@ -31,8 +31,8 @@ public class TransactionalChannelSettingsUseCase implements ManageChannelSetting
 
     @Override
     @Transactional
-    public ChannelSettingsView updateGemini(UUID actingUserId, UUID clinicId, GeminiCredentials credentials) {
-        return settings.updateGemini(actingUserId, clinicId, credentials);
+    public ChannelSettingsView updateAgent(UUID actingUserId, UUID clinicId, AgentPreferences preferences) {
+        return settings.updateAgent(actingUserId, clinicId, preferences);
     }
 
     @Override

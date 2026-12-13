@@ -6,13 +6,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.jclinical.automation.domain.agent.AgentCredentials;
+import com.jclinical.automation.domain.agent.AgentCredentialsPort;
 import com.jclinical.automation.domain.agent.AgentMessage;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.domain.agent.ConversationModelPort;
 import com.jclinical.automation.domain.agent.ModelStep;
 import com.jclinical.automation.domain.agent.ToolSpec;
-import com.jclinical.automation.domain.model.ChannelSettings;
-import com.jclinical.automation.domain.ports.out.ChannelSettingsRepositoryPort;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -36,7 +36,6 @@ import java.util.UUID;
  *   <li>Cualquier falla se propaga: el agente la reintenta y, si sigue, pasa el chat a una persona.</li>
  * </ul>
  */
-@Slf4j
 public class GeminiConversationModel implements ConversationModelPort {
 
     public static final String BUBBLE_SEPARATOR = "---";
@@ -45,7 +44,6 @@ public class GeminiConversationModel implements ConversationModelPort {
     static final String THOUGHT_SIGNATURE = "__thoughtSignature";
 
     private static final double TEMPERATURE = 0.7;
-    private static final int MAX_LOGGED_ERROR = 1000;
     private static final Duration DEFAULT_RETRY_DELAY = Duration.ofSeconds(1);
     private static final int TOO_MANY_REQUESTS = 429;
     private static final String BUBBLE_RULE = "\n\nSi quieres mandar varios mensajes de WhatsApp seguidos, "
@@ -56,59 +54,58 @@ public class GeminiConversationModel implements ConversationModelPort {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String baseUrl;
-    private final ChannelSettingsRepositoryPort settings;
+    private final AgentCredentialsPort credentials;
     private final Duration retryDelay;
 
     public GeminiConversationModel(RestClient restClient, ObjectMapper objectMapper, String baseUrl,
-                                   ChannelSettingsRepositoryPort settings) {
-        this(restClient, objectMapper, baseUrl, settings, DEFAULT_RETRY_DELAY);
+                                   AgentCredentialsPort credentials) {
+        this(restClient, objectMapper, baseUrl, credentials, DEFAULT_RETRY_DELAY);
     }
 
     /** {@code retryDelay}: espera antes de reintentar cuando Gemini esta saturado (429) o falla del lado del servidor. */
     public GeminiConversationModel(RestClient restClient, ObjectMapper objectMapper, String baseUrl,
-                                   ChannelSettingsRepositoryPort settings, Duration retryDelay) {
+                                   AgentCredentialsPort credentials, Duration retryDelay) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.baseUrl = baseUrl;
-        this.settings = settings;
+        this.credentials = credentials;
         this.retryDelay = retryDelay;
     }
 
     @Override
     public ModelStep next(UUID clinicId, String systemInstruction, List<AgentMessage> transcript, List<ToolSpec> tools) {
-        ChannelSettings clinic = settings.findByClinicId(clinicId)
-                .filter(found -> found.geminiApiKey() != null && !found.geminiApiKey().isBlank())
+        AgentCredentials clinic = credentials.find(clinicId, AgentProvider.GEMINI)
+                .filter(found -> found.apiKey() != null && !found.apiKey().isBlank())
                 .orElseThrow(() -> new IllegalStateException("La clínica no tiene configurada su clave de Gemini"));
         String body = json(request(systemInstruction, transcript, tools));
-        try {
-            return step(call(clinic, clinicId, body));
-        } catch (RuntimeException failure) {
-            log.warn(">>>> [AGENTE] Fallo la llamada a Gemini (modelo {}, clinica {}): {}", clinic.geminiModel(), clinicId,
-                    failure.toString());
-            throw failure;
-        }
+        return step(call(clinic, body));
     }
 
     /** Una sola llamada, con un reintento si Gemini esta saturado o falla de su lado; un rechazo (4xx) no se repite. */
-    private JsonNode call(ChannelSettings clinic, UUID clinicId, String body) {
+    private JsonNode call(AgentCredentials clinic, String body) {
         try {
             return post(clinic, body);
         } catch (RestClientResponseException rejected) {
-            // El cuerpo de error de Gemini explica la causa y nunca trae la clave (va en cabecera).
-            log.warn(">>>> [AGENTE] Gemini respondio {} (modelo {}, clinica {}): {}", rejected.getStatusCode(),
-                    clinic.geminiModel(), clinicId, abbreviate(rejected.getResponseBodyAsString()));
             if (!retryable(rejected)) {
-                throw rejected;
+                throw safeRejection(rejected);
             }
             pause();
-            return post(clinic, body);
+            try {
+                return post(clinic, body);
+            } catch (RestClientResponseException repeated) {
+                throw safeRejection(repeated);
+            } catch (org.springframework.web.client.RestClientException unreachable) {
+                throw new IllegalStateException("No se pudo conectar con Gemini. Intenta de nuevo en unos minutos.");
+            }
+        } catch (org.springframework.web.client.RestClientException unreachable) {
+            throw new IllegalStateException("No se pudo conectar con Gemini. Intenta de nuevo en unos minutos.");
         }
     }
 
-    private JsonNode post(ChannelSettings clinic, String body) {
+    private JsonNode post(AgentCredentials clinic, String body) {
         return restClient.post()
-                .uri(baseUrl + "/v1beta/models/" + clinic.geminiModel() + ":generateContent")
-                .header("x-goog-api-key", clinic.geminiApiKey())
+                .uri(baseUrl + "/v1beta/models/" + clinic.model() + ":generateContent")
+                .header("x-goog-api-key", clinic.apiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
@@ -131,8 +128,8 @@ public class GeminiConversationModel implements ConversationModelPort {
         }
     }
 
-    private static String abbreviate(String body) {
-        return body == null || body.length() <= MAX_LOGGED_ERROR ? body : body.substring(0, MAX_LOGGED_ERROR) + "...";
+    private static IllegalStateException safeRejection(RestClientResponseException rejected) {
+        return new IllegalStateException("Gemini rechazó la solicitud (HTTP " + rejected.getStatusCode().value() + ").");
     }
 
     private ObjectNode request(String systemInstruction, List<AgentMessage> transcript, List<ToolSpec> tools) {

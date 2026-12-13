@@ -2,6 +2,7 @@ package com.jclinical.automation.infra.adapters.out.persistence;
 
 import com.jclinical.automation.domain.model.ChannelSettings;
 import com.jclinical.automation.domain.model.PromptMode;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.domain.ports.out.ChannelSettingsRepositoryPort;
 import com.jclinical.core.security.crypto.FieldCipher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,8 +20,8 @@ public class JdbcChannelSettingsRepository implements ChannelSettingsRepositoryP
 
     private static final String COLUMNS = """
             clinic_id, whatsapp_phone_number_id, whatsapp_business_account_id, whatsapp_access_token,
-            whatsapp_app_secret, verify_token, webhook_key, gemini_api_key, gemini_model, prompt_mode,
-            custom_prompt, chat_retention_months, enabled, whatsapp_verified_at, gemini_verified_at,
+            whatsapp_app_secret, verify_token, webhook_key, active_agent, prompt_mode,
+            custom_prompt, chat_retention_months, enabled, whatsapp_verified_at,
             updated_by, updated_at, patient_template_name, doctor_template_name, template_language
             """;
 
@@ -28,7 +29,7 @@ public class JdbcChannelSettingsRepository implements ChannelSettingsRepositoryP
 
     private static final String UPSERT_SQL = """
             INSERT INTO automation.clinic_channel_settings (%s)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (clinic_id) DO UPDATE SET
                 whatsapp_phone_number_id = EXCLUDED.whatsapp_phone_number_id,
                 whatsapp_business_account_id = EXCLUDED.whatsapp_business_account_id,
@@ -36,14 +37,12 @@ public class JdbcChannelSettingsRepository implements ChannelSettingsRepositoryP
                 whatsapp_app_secret = EXCLUDED.whatsapp_app_secret,
                 verify_token = EXCLUDED.verify_token,
                 webhook_key = EXCLUDED.webhook_key,
-                gemini_api_key = EXCLUDED.gemini_api_key,
-                gemini_model = EXCLUDED.gemini_model,
+                active_agent = EXCLUDED.active_agent,
                 prompt_mode = EXCLUDED.prompt_mode,
                 custom_prompt = EXCLUDED.custom_prompt,
                 chat_retention_months = EXCLUDED.chat_retention_months,
                 enabled = EXCLUDED.enabled,
                 whatsapp_verified_at = EXCLUDED.whatsapp_verified_at,
-                gemini_verified_at = EXCLUDED.gemini_verified_at,
                 updated_by = EXCLUDED.updated_by,
                 updated_at = EXCLUDED.updated_at,
                 patient_template_name = EXCLUDED.patient_template_name,
@@ -79,10 +78,10 @@ public class JdbcChannelSettingsRepository implements ChannelSettingsRepositoryP
         jdbcTemplate.update(UPSERT_SQL,
                 settings.clinicId(), settings.whatsappPhoneNumberId(), settings.whatsappBusinessAccountId(),
                 cipher.encrypt(settings.whatsappAccessToken()), cipher.encrypt(settings.whatsappAppSecret()),
-                cipher.encrypt(settings.verifyToken()), settings.webhookKey(), cipher.encrypt(settings.geminiApiKey()),
-                settings.geminiModel(), settings.promptMode().name(), settings.customPrompt(),
+                cipher.encrypt(settings.verifyToken()), settings.webhookKey(),
+                settings.activeAgent() == null ? null : settings.activeAgent().name(), settings.promptMode().name(), settings.customPrompt(),
                 settings.chatRetentionMonths(), settings.enabled(), timestamp(settings.whatsappVerifiedAt()),
-                timestamp(settings.geminiVerifiedAt()), settings.updatedBy(), timestamp(settings.updatedAt()),
+                settings.updatedBy(), timestamp(settings.updatedAt()),
                 settings.patientTemplateName(), settings.doctorTemplateName(), settings.templateLanguage());
         return settings;
     }
@@ -106,14 +105,12 @@ public class JdbcChannelSettingsRepository implements ChannelSettingsRepositoryP
                 cipher.decrypt(row.getString("whatsapp_app_secret")),
                 cipher.decrypt(row.getString("verify_token")),
                 row.getString("webhook_key"),
-                cipher.decrypt(row.getString("gemini_api_key")),
-                row.getString("gemini_model"),
+                row.getString("active_agent") == null ? null : AgentProvider.parse(row.getString("active_agent")),
                 PromptMode.valueOf(row.getString("prompt_mode")),
                 row.getString("custom_prompt"),
                 row.getInt("chat_retention_months"),
                 row.getBoolean("enabled"),
                 localDateTime(row.getTimestamp("whatsapp_verified_at")),
-                localDateTime(row.getTimestamp("gemini_verified_at")),
                 row.getObject("updated_by", UUID.class),
                 localDateTime(row.getTimestamp("updated_at")),
                 row.getString("patient_template_name"),

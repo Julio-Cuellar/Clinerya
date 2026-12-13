@@ -1,0 +1,26 @@
+services:
+  antifraud:
+    build:
+      context: .
+      dockerfile: clinerya-antifraud/antifraud.Dockerfile
+    environment:
+      ANTIFRAUD_SERVICE_TOKEN: ${ANTIFRAUD_SERVICE_TOKEN:?ANTIFRAUD_SERVICE_TOKEN is required}
+      ANTIFRAUD_SERVICE_TOKEN_PREVIOUS: ${ANTIFRAUD_SERVICE_TOKEN_PREVIOUS:-}
+    expose:
+      - "8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  antifraud-worker:
+    build:
+      context: .
+      dockerfile: clinerya-antifraud/antifraud.Dockerfile
+    command: ["python", "-m", "antifraud.worker"]
+    environment:
+      RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL is required}
+      ANTIFRAUD_EXCHANGE: ${ANTIFRAUD_EXCHANGE:?ANTIFRAUD_EXCHANGE is required}
+    restart: unless-stopped

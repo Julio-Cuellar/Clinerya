@@ -463,6 +463,10 @@ class AppointmentRequestServiceTest {
 
     static final class InMemoryRequests implements AppointmentRequestRepositoryPort {
         final Map<UUID, AppointmentRequest> byId = new LinkedHashMap<>();
+        /** Cuando es true, el siguiente CAS pierde la carrera (otra transaccion movio la solicitud antes). */
+        boolean loseNextCas;
+        /** Orden de las operaciones de escritura, para verificar el orden de bloqueos (§6.1). */
+        final List<String> writes = new ArrayList<>();
 
         @Override
         public AppointmentRequest save(AppointmentRequest request) {
@@ -489,6 +493,57 @@ class AppointmentRequestServiceTest {
                     .filter(request -> request.status() == Status.PENDING || request.status() == Status.OPTIONS_PROPOSED)
                     .toList();
         }
+
+        @Override
+        public boolean compareAndSet(Status expected, AppointmentRequest next) {
+            AppointmentRequest current = byId.get(next.id());
+            if (loseNextCas) {
+                loseNextCas = false;
+                return false;
+            }
+            if (current == null || !current.clinicId().equals(next.clinicId()) || current.status() != expected) {
+                return false;
+            }
+            writes.add("cas:" + next.status());
+            byId.put(next.id(), next);
+            return true;
+        }
+
+        @Override
+        public boolean compareAndSetPayment(Status expected, int expectedAttempt, UUID expectedIntentId, AppointmentRequest next) {
+            AppointmentRequest current = byId.get(next.id());
+            if (current == null || current.status() != expected || current.activeAttempt() != expectedAttempt
+                    || !java.util.Objects.equals(current.activeIntentId(), expectedIntentId)) {
+                return false;
+            }
+            writes.add("casPayment:" + next.status());
+            byId.put(next.id(), next);
+            return true;
+        }
+
+        @Override
+        public List<AppointmentRequest> findAwaitingPaymentSweepable(java.time.Instant sweepCutoff) {
+            return byId.values().stream()
+                    .filter(request -> request.status() == Status.AWAITING_PAYMENT && !request.paymentEventAdopted()
+                            && request.validUntil().isBefore(sweepCutoff))
+                    .toList();
+        }
+
+        @Override
+        public boolean expireIfSweepable(UUID requestId, UUID clinicId, java.time.Instant sweepCutoff) {
+            AppointmentRequest current = byId.get(requestId);
+            if (loseNextCas) {
+                loseNextCas = false;
+                return false;
+            }
+            if (current == null || !current.clinicId().equals(clinicId) || current.status() != Status.AWAITING_PAYMENT
+                    || current.paymentEventAdopted() || !current.validUntil().isBefore(sweepCutoff)) {
+                return false;
+            }
+            writes.add("cas:EXPIRED");
+            byId.put(requestId, current.expired());
+            return true;
+        }
     }
 
     static final class FakeBooking implements SlotBookingPort {
@@ -499,10 +554,15 @@ class AppointmentRequestServiceTest {
         final List<UUID> booked = new ArrayList<>();
         final Set<LocalDateTime> taken = new HashSet<>();
         final Map<UUID, UUID> doctorOfUser = new HashMap<>();
+        final Map<UUID, java.time.Instant> renewed = new LinkedHashMap<>();
+        final List<UUID> locked = new ArrayList<>();
         final UUID appointmentId = UUID.randomUUID();
         UUID lastPatient;
         UUID lastService;
         String rejectBookingWith;
+        String rejectRenewWith;
+        /** Bitacora ordenada de llamadas a la agenda: lock, renew:x, release:x, book:x. */
+        final List<String> calls = new ArrayList<>();
 
         @Override
         public UUID book(UUID clinicId, UUID holdId, UUID patientId, String reason, UUID serviceId) {
@@ -511,7 +571,7 @@ class AppointmentRequestServiceTest {
         }
 
         @Override
-        public UUID hold(UUID clinicId, UUID doctorStaffId, LocalDateTime start, LocalDateTime end, UUID reference, int holdMinutes) {
+        public HoldInfo hold(UUID clinicId, UUID doctorStaffId, LocalDateTime start, LocalDateTime end, UUID reference, int holdMinutes) {
             boolean alreadyHeld = active.values().stream()
                     .anyMatch(held -> held.doctorStaffId().equals(doctorStaffId) && held.start().equals(start));
             if (taken.contains(start) || alreadyHeld) {
@@ -519,17 +579,36 @@ class AppointmentRequestServiceTest {
             }
             UUID holdId = UUID.randomUUID();
             active.put(holdId, new Held(clinicId, doctorStaffId, start, end, reference, holdMinutes));
-            return holdId;
+            return new HoldInfo(holdId, start.toInstant(ZoneOffset.UTC).minusSeconds(1));
+        }
+
+        @Override
+        public HoldInfo renew(UUID clinicId, UUID holdId, java.time.Instant requestedExpiresAt) {
+            calls.add("renew:" + holdId);
+            if (rejectRenewWith != null || !active.containsKey(holdId)) {
+                throw new SlotNoLongerAvailableException(rejectRenewWith != null ? rejectRenewWith
+                        : "El cupo apartado ya venció o fue liberado.");
+            }
+            renewed.put(holdId, requestedExpiresAt);
+            return new HoldInfo(holdId, requestedExpiresAt);
+        }
+
+        @Override
+        public void lockSchedule(UUID clinicId, UUID doctorStaffId) {
+            calls.add("lock");
+            locked.add(doctorStaffId);
         }
 
         @Override
         public void release(UUID clinicId, UUID holdId) {
+            calls.add("release:" + holdId);
             active.remove(holdId);
             released.add(holdId);
         }
 
         @Override
         public UUID book(UUID clinicId, UUID holdId, UUID patientId, String reason) {
+            calls.add("book:" + holdId);
             if (rejectBookingWith != null) {
                 throw new SlotNoLongerAvailableException(rejectBookingWith);
             }

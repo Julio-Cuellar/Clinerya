@@ -7,6 +7,9 @@ import com.jclinical.automation.domain.model.QueuedMessage;
 import com.jclinical.automation.domain.model.QueuedMessage.Audience;
 import com.jclinical.automation.domain.ports.out.OutboundDispatchRepositoryPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
+import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
+import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.SendResult;
 import com.jclinical.automation.domain.service.ChannelSettingsServiceTest.InMemorySettings;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,51 @@ class OutboundDispatcherTest {
         assertEquals("106540352242922", sender.lastCredentials.phoneNumberId());
         assertEquals("token-clinica", sender.lastCredentials.accessToken());
         assertEquals(List.of("sent:wamid.OUT:false"), queue.outcomes);
+    }
+
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+
+    @Test
+    void insideTheWindowAQrReplyGoesOutAsAnImageWithItsCaption() {
+        queue.due.add(message(Audience.PATIENT, OutboundReply.image("texto completo", PNG, "Escanea para pagar"), 0));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(List.of("imagen:" + PHONE + ":Escanea para pagar"), sender.calls);
+        assertEquals(List.of("sent:wamid.OUT:false"), queue.outcomes);
+    }
+
+    @Test
+    void ifTheImageCannotBeSentThePatientGetsTheFullTextInTheSameAttempt() {
+        sender.scripted.add(SendResult.failed(true, "No se pudo conectar con Meta."));
+        queue.due.add(message(Audience.PATIENT, OutboundReply.image("texto completo", PNG, "Escanea para pagar"), 0));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(List.of("imagen:" + PHONE + ":Escanea para pagar", "mensaje:" + PHONE + ":texto completo"), sender.calls);
+        assertEquals(List.of("sent:wamid.OUT:false"), queue.outcomes);
+    }
+
+    @Test
+    void ifBothTheImageAndTheTextFailTheTextOutcomeDecidesTheRetry() {
+        sender.scripted.add(SendResult.failed(false, "HTTP 400"));
+        sender.scripted.add(SendResult.failed(true, "HTTP 503"));
+        queue.due.add(message(Audience.PATIENT, OutboundReply.image("texto completo", PNG, "c"), 0));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(2, sender.calls.size());
+        assertEquals(List.of("retry:1:" + NOW.plusMinutes(1) + ":HTTP 503"), queue.outcomes);
+    }
+
+    @Test
+    void outsideTheWindowAQrReplyUsesTheTemplateAndNeverTheImage() {
+        lastInbound = NOW.minusHours(25);
+        queue.due.add(message(Audience.PATIENT, OutboundReply.image("texto completo", PNG, "c"), 0));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(List.of("plantilla:" + PHONE + ":aviso_paciente:es_MX:[texto completo]"), sender.calls);
     }
 
     @Test
@@ -164,6 +212,34 @@ class OutboundDispatcherTest {
         assertTrue(queue.outcomes.get(0).startsWith("failed:"), queue.outcomes.toString());
     }
 
+    @Test
+    void telegramSenderIsChosenForPreferredContactWithoutWhatsAppWindowOrTemplate() {
+        queue.due.add(message(Audience.PATIENT, OutboundReply.text("Telegram reply"), 0));
+        TelegramLinksPort links = new TelegramLinksPort() {
+            public Optional<String> phoneForChat(UUID c, long id) { return Optional.empty(); }
+            public void link(UUID c, long id, String phone) {}
+            public void preferTelegram(UUID c, String phone) {}
+            public void preferWhatsApp(UUID c, String phone) {}
+            public Optional<String> preferredChannel(UUID c, String phone) { return Optional.of("TELEGRAM"); }
+            public Optional<Long> chatForPhone(UUID c, String phone) { return Optional.empty(); }
+            public void storeCallbackOption(UUID c, long id, String data, String option) {}
+            public Optional<String> optionForCallback(UUID c, long id, String data) { return Optional.empty(); }
+        };
+        ChannelSenderPort telegram = new ChannelSenderPort() {
+            public String channel() { return "TELEGRAM"; }
+            public SendResult send(UUID c, String phone, OutboundReply reply) {
+                sender.calls.add("telegram:" + phone + ":" + reply.text()); return SendResult.ok("telegram-id");
+            }
+        };
+        dispatcher = new OutboundDispatcher(queue, settings, (clinic, phone) -> Optional.empty(), sender, links,
+                List.of(telegram), Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
+
+        dispatcher.dispatchNext();
+
+        assertEquals(List.of("telegram:" + PHONE + ":Telegram reply"), sender.calls);
+        assertEquals(List.of("sent:telegram-id:false"), queue.outcomes);
+    }
+
     private QueuedMessage message(Audience audience, OutboundReply reply, int attempts) {
         return new QueuedMessage(UUID.randomUUID(), clinicId, PHONE, audience, reply, List.of(reply.text()), attempts,
                 NOW.minusMinutes(1));
@@ -198,12 +274,13 @@ class OutboundDispatcherTest {
         final List<String> calls = new ArrayList<>();
         Credentials lastCredentials;
         SendResult next = SendResult.ok("wamid.OUT");
+        final Deque<SendResult> scripted = new ArrayDeque<>();
 
         @Override
         public SendResult sendMessage(Credentials credentials, String to, OutboundReply reply) {
             lastCredentials = credentials;
-            calls.add("mensaje:" + to + ":" + reply.text());
-            return next;
+            calls.add((reply.hasImage() ? "imagen:" : "mensaje:") + to + ":" + (reply.hasImage() ? reply.imageCaption() : reply.text()));
+            return scripted.isEmpty() ? next : scripted.poll();
         }
 
         @Override

@@ -3,6 +3,7 @@ package com.jclinical.automation.infra.adapters.out.connection;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -20,14 +21,28 @@ public class ChannelConnectionChecker implements ChannelConnectionCheckPort {
     private final String graphBaseUrl;
     private final String graphVersion;
     private final String geminiBaseUrl;
+    private final String deepseekBaseUrl;
+    private final String openRouterBaseUrl;
 
     public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
                                     String graphVersion, String geminiBaseUrl) {
+        this(restClient, objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, "https://api.deepseek.com", "https://openrouter.ai/api/v1");
+    }
+
+    public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
+                                    String graphVersion, String geminiBaseUrl, String deepseekBaseUrl) {
+        this(restClient, objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl, "https://openrouter.ai/api/v1");
+    }
+
+    public ChannelConnectionChecker(RestClient restClient, ObjectMapper objectMapper, String graphBaseUrl,
+                                    String graphVersion, String geminiBaseUrl, String deepseekBaseUrl, String openRouterBaseUrl) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.graphBaseUrl = graphBaseUrl;
         this.graphVersion = graphVersion;
         this.geminiBaseUrl = geminiBaseUrl;
+        this.deepseekBaseUrl = deepseekBaseUrl;
+        this.openRouterBaseUrl = openRouterBaseUrl;
     }
 
     @Override
@@ -64,6 +79,37 @@ public class ChannelConnectionChecker implements ChannelConnectionCheckPort {
             return new CheckResult(false, "Gemini rechazó la clave o el modelo (HTTP " + rejected.getStatusCode().value() + ").");
         } catch (RestClientException | JsonProcessingException unreachable) {
             return new CheckResult(false, "No se pudo conectar con Gemini. Intenta de nuevo en unos minutos.");
+        }
+    }
+
+    @Override
+    public CheckResult checkAgent(AgentProvider provider, String apiKey, String model) {
+        if (provider == AgentProvider.GEMINI) return checkGemini(apiKey, model);
+        if (provider == AgentProvider.OPENROUTER) return checkOpenRouter(apiKey);
+        if (provider != AgentProvider.DEEPSEEK) return new CheckResult(false, "Este agente todavía no está disponible.");
+        try {
+            String body = restClient.get().uri(deepseekBaseUrl + "/models")
+                    .header("Authorization", "Bearer " + apiKey).retrieve().body(String.class);
+            JsonNode data = objectMapper.readTree(body == null ? "{}" : body).path("data");
+            boolean listed = false;
+            if (data.isArray()) for (JsonNode item : data) listed |= model.equals(item.path("id").asText());
+            return new CheckResult(true, model + (listed ? " disponible" : "; DeepSeek aceptó la clave"));
+        } catch (RestClientResponseException rejected) {
+            return new CheckResult(false, "DeepSeek rechazó la clave (HTTP " + rejected.getStatusCode().value() + ").");
+        } catch (RestClientException | JsonProcessingException unreachable) {
+            return new CheckResult(false, "No se pudo conectar con DeepSeek. Intenta de nuevo en unos minutos.");
+        }
+    }
+
+    private CheckResult checkOpenRouter(String apiKey) {
+        try {
+            restClient.get().uri(openRouterBaseUrl + "/key").header("Authorization", "Bearer " + apiKey)
+                    .retrieve().body(String.class);
+            return new CheckResult(true, "OpenRouter aceptó la clave.");
+        } catch (RestClientResponseException rejected) {
+            return new CheckResult(false, "OpenRouter rechazó la clave (HTTP " + rejected.getStatusCode().value() + ").");
+        } catch (RestClientException unreachable) {
+            return new CheckResult(false, "No se pudo conectar con OpenRouter. Intenta de nuevo en unos minutos.");
         }
     }
 }

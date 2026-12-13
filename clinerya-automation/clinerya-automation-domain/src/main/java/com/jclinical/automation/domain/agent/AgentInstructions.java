@@ -30,8 +30,19 @@ public final class AgentInstructions {
             + "da el precio exacto en la valoración. No ofrezcas descuentos, promociones ni paquetes; si los piden, usa "
             + ConversationAgent.HANDOFF + ". Después de dar un precio, ofrece agendar y busca horarios con ese servicio.";
 
+    /**
+     * A3 (I2): el anticipo lo fija la politica de la clinica y se lo informa al paciente un mensaje que escribe el
+     * codigo; el modelo no recibe ese monto ni puede proponerlo, calcularlo o aceptar otro.
+     */
+    public static final String DEPOSIT_RULE = "Nunca menciones, calcules, estimes, negocies ni aceptes un monto de anticipo "
+            + "o de pago, ni prometas que algo queda apartado sin pagarlo: el anticipo, si la clínica lo exige, se lo informa "
+            + "el sistema al paciente en un mensaje propio, con el monto y las instrucciones de pago. Si el paciente pregunta "
+            + "por el anticipo o propone otro monto, dile que el sistema le enviará ese mensaje y que si necesita algo más "
+            + "puede pedir hablar con alguien del equipo.";
+
     public static final List<String> RULES = List.of(
             PRICE_RULE,
+            DEPOSIT_RULE,
             "Nunca inventes datos: precios, horarios, fechas, direcciones, teléfonos o nombres solo pueden salir de las "
                     + "herramientas; si no los tienes, consúltalos o di que lo verificas.",
             "Nunca des consejo médico, diagnósticos ni recomendaciones de tratamiento; ante síntomas, muestra empatía y "

@@ -5,13 +5,31 @@
 
 export type PromptMode = "DEFAULT" | "CUSTOM";
 
+export type AgentProvider = "GEMINI" | "DEEPSEEK" | "OPENROUTER";
+
+export interface AgentModelOption { id: string; displayName: string; }
+
+export interface AgentSettings {
+  provider: AgentProvider;
+  displayName: string;
+  defaultModel: string;
+  models: AgentModelOption[];
+  hasApiKey: boolean;
+  apiKeyHint: string | null;
+  model: string | null;
+  modelListed: boolean;
+  verifiedAt: string | null;
+  requiresDataNotice: boolean;
+  dataNoticeAcceptedAt: string | null;
+}
+
 export interface ChannelSettingsView {
   whatsappPhoneNumberId: string | null;
   whatsappBusinessAccountId: string | null;
   accessTokenHint: string | null;
   appSecretHint: string | null;
-  geminiApiKeyHint: string | null;
-  geminiModel: string;
+  activeAgent: AgentProvider | null;
+  agents: AgentSettings[];
   promptMode: PromptMode;
   customPrompt: string | null;
   defaultPrompt: string;
@@ -21,21 +39,35 @@ export interface ChannelSettingsView {
   chatRetentionMonths: number;
   enabled: boolean;
   whatsappVerifiedAt: string | null;
-  geminiVerifiedAt: string | null;
   missingToEnable: string[];
   patientTemplateName: string | null;
   doctorTemplateName: string | null;
   templateLanguage: string;
 }
 
-export type SecretKind = "WHATSAPP_ACCESS_TOKEN" | "WHATSAPP_APP_SECRET" | "GEMINI_API_KEY";
+export type SecretKind = "WHATSAPP_ACCESS_TOKEN" | "WHATSAPP_APP_SECRET" | "GEMINI_API_KEY" | "DEEPSEEK_API_KEY" | "OPENROUTER_API_KEY";
 
 export interface ConnectionTestResult {
+  whatsappTested: boolean;
   whatsappOk: boolean;
   whatsappDetail: string;
-  geminiOk: boolean;
-  geminiDetail: string;
+  agentProvider: AgentProvider;
+  agentOk: boolean;
+  agentDetail: string;
 }
+
+export interface TelegramSettingsView {
+  configured: boolean;
+  botTokenHint: string | null;
+  botUsername: string | null;
+  webhookPath: string | null;
+  webhookRegistered: boolean;
+  verifiedAt: string | null;
+  webhookVerifiedAt: string | null;
+}
+
+export interface TelegramConnectionTestResult { ok: boolean; detail: string; }
+export type ChatChannel = "WHATSAPP" | "TELEGRAM";
 
 export interface DoctorChannelView {
   staffId: string;
@@ -84,6 +116,7 @@ export interface ChatSummary {
   attentionSince?: string | null;
   /** Nombre que el contacto puso en su perfil de WhatsApp. */
   profileName?: string | null;
+  channel?: ChatChannel;
 }
 
 export type ContactSignal = "FOREIGN_NUMBER" | "FIRST_MESSAGE_HAS_LINK" | "NEVER_HAD_APPOINTMENT";
