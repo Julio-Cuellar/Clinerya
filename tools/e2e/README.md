@@ -17,51 +17,86 @@ Python 3 estándar (sin dependencias); habla con la aplicación por HTTP y con P
 | **C** `UNKNOWN` | para el Pey simulado (`docker stop`), el médico acepta | intent `UNKNOWN`, sin `pey_charge_id`, hold intacto; tras reiniciar Pey y un ciclo de jobs **sigue sin reemisión**; un webhook con `metadata.externalMetadata.intentId` lo vincula, llega a `PAID` y la cita queda `BOOKED` |
 | **D** QR vencido | baja `expires_at` del intent por SQL | B12 (jobs reales): `ISSUED→EXPIRED→CLOSED`, `payment.codi.failed`, Automation: `PAYMENT_FAILED`, hold liberado, aviso al paciente, sin ledger |
 | **E** firma inválida | firma ajena, mal formada, marca de tiempo vieja, sin cabeceras, cuerpo alterado | 401/400 y nada en la bandeja |
+| **F** conexión | Ejecuta `POST /test-connection` con la configuración de A | El doble devuelve 404 para la transacción inexistente y Ajustes confirma la conexión |
+| **G** dos emisores | La demo y una segunda clínica registrada por la API pública emiten QR | Un POST por intent y la huella de la clave de su clínica en el log del doble |
+| **H** aislamiento | Firma de A en la URL de B. Luego, firma y URL de A con un intent de B | 401 y sin bandeja en el primer envío. `CLINIC_MISMATCH` y sin liquidación, ledger ni cita en el segundo |
+| **I** URL desconocida | Envía un webhook firmado a una ruta con clave aleatoria | 404 y sin bandeja |
+| **J** sin credenciales | Acepta una solicitud de B antes de configurar Pey | `ISSUE_FAILED` con `PEY_ACCOUNT_NOT_CONFIGURED`, sin cargo ni POST en Pey y con aviso de fallo a Automation |
+| **K** secretos | Consulta Ajustes, PostgreSQL y los logs del backend para ambas clínicas | Vista pública sin secretos, `ENC_GCM_V2:` en las dos columnas y ausencia de valores en los logs |
 | transversales | | ninguna DLQ de RabbitMQ crece, colas drenadas, sin `ERROR` de payments/automation, sin QR ni teléfonos en logs |
 
-Los **huecos conocidos** (`HUECO`) son defectos ya documentados en `docs/planes/ejecucion/CLINYA-2-e2e-pago.md`
-(H1–H4). No fallan la corrida; con `--strict` sí. Cuando se cierran, el script lo anuncia como `PASS`.
+Las comprobaciones históricas H1–H4 están descritas en `docs/planes/ejecucion/CLINYA-2-e2e-pago.md`.
+Con `--strict`, una regresión en cualquiera de ellas cuenta como `FAIL`. Sin esa opción se muestra como `HUECO`.
 
-## Requisitos
+## Levantar stack-pc
 
-El stack aislado del orquestador (`_briefs/stack/compose.yml`, proyecto `clinerya-impl`) arriba:
-backend `http://localhost:18082` (perfil `local`, `APP_PAYMENTS_CODI_ISSUANCE_ENABLED=true`,
-`APP_PAYMENTS_JOBS_ENABLED=true`), PostgreSQL `clinerya-impl-postgres-1`, RabbitMQ `clinerya-impl-rabbitmq-1`,
-antifraude y su worker, y `clinerya-impl-fakepey-1`. Usuario de desarrollo `demo@medicloud.local` (clínica «Clinica Demo»).
-**No lo uses contra `clinerya-postgres`/`clinerya-backend` (los del usuario): el script escribe y borra datos.**
+El supervisor ejecuta esta sección una vez integrados F1–F6. Usa el proyecto `clinerya-impl` y los puertos de la
+configuración anterior, incluido el backend en `localhost:18082` y PostgreSQL en `localhost:55432`. Detén el stack
+anterior con su Compose y conserva sus volúmenes. El Compose de F6 crea `clinerya_pc_e2e` en un volumen dedicado y
+guarda la llave local de cifrado en otro volumen del proyecto.
+
+La configuración está en `tools/e2e/stack-pc`. Se puede ejecutar desde ahí o copiar los cinco archivos a
+`/home/julio_jcode/Documentos/Clinerya-wt/_briefs/stack-pc`. Desde la raíz del worktree integrado, asigna
+`E2E_STACK_DIR` al directorio elegido y `CLINERYA_PC_SOURCE` a la raíz con el JAR integrado.
+
+```bash
+export CLINERYA_PC_SOURCE="$PWD"
+export E2E_STACK_DIR="$PWD/tools/e2e/stack-pc"
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m
+
+# Si hay que reconstruir la imagen, usa el JAR integrado y la imagen base local.
+mvn -o package -pl clinerya-app -am -DskipTests -Djacoco.skip=true
+docker build --pull=false --network=none -t clinerya-impl-backend \
+  -f /home/julio_jcode/Documentos/Clinerya-1/Dockerfile.backend "$CLINERYA_PC_SOURCE"
+
+# Requiere las imágenes locales de Postgres, RabbitMQ, antifraude y su worker.
+docker compose --env-file /dev/null -f "$E2E_STACK_DIR/compose.yml" config --quiet
+docker compose --env-file /dev/null -f "$E2E_STACK_DIR/compose.yml" up -d --no-build --pull never \
+  postgres rabbitmq antifraud antifraud-worker backend fakepey
+curl --noproxy '*' -fsS http://localhost:18082/actuator/health
+```
+
+Corre el E2E cuando el backend esté sano y las colas tengan consumidores. El preflight exige que los contenedores
+pertenezcan al Compose seleccionado y que PostgreSQL sirva la base dedicada. Antifraude, RabbitMQ y PostgreSQL son los
+servicios reales del stack de pruebas. El backend usa el Pey simulado por loopback en el puerto 18090.
 
 ## Uso
 
 ```bash
-python3 tools/e2e/pey_payment_flow_e2e.py            # todo (≈ 3 min: espera dos ciclos de 60 s de los jobs de B12)
-python3 tools/e2e/pey_payment_flow_e2e.py --only A,B,E   # sin esperas largas (≈ 40 s)
-python3 tools/e2e/pey_payment_flow_e2e.py --keep -v  # no borra lo sembrado; imprime el detalle de cada aserción
-python3 tools/e2e/pey_payment_flow_e2e.py --strict   # los HUECOS conocidos también fallan
+python3 tools/e2e/pey_payment_flow_e2e.py --strict
+python3 tools/e2e/pey_payment_flow_e2e.py --only G,H,I,J,K --strict
+python3 tools/e2e/pey_payment_flow_e2e.py --only A,B,E --keep -v
 ```
 
-Código de salida 0 solo si todas las aserciones (no `HUECO`) pasan. El escenario C usa `docker stop/start` del Pey
-simulado; el script siempre lo vuelve a arrancar (también si falla).
+La corrida completa espera los dos ciclos del job B12 para D. C detiene temporalmente el Pey simulado y lo vuelve
+a arrancar en su bloque de limpieza. El resumen conserva el formato `RESULTADO: … PASS, … FAIL, … HUECOS conocidos`.
+El código de salida es 1 si se registra un fallo o queda incompleta la limpieza.
 
-Variables opcionales: `E2E_BASE_URL`, `E2E_PG_CONTAINER`, `E2E_PG_DB`, `E2E_RABBIT_CONTAINER`, `E2E_FAKEPEY_CONTAINER`,
-`E2E_STACK_DIR`, `E2E_FAKE_PEY_LOG`, `E2E_WEBHOOK_SECRET_FILE` (o `E2E_WEBHOOK_SECRET`), `E2E_LOGIN_EMAIL`,
-`E2E_LOGIN_PASSWORD`, `E2E_OVERWRITE=1` (acepta reemplazar una política de depósito/cuenta de Pey ajenas en el stack aislado).
-El secreto del webhook es el de **prueba** del stack (`test-webhook-secret.txt`); no se imprime.
+Variables opcionales `E2E_BASE_URL` (HTTP local), `E2E_STACK_DIR`, `E2E_FAKE_PEY_LOG`, `E2E_LOGIN_EMAIL` y
+`E2E_LOGIN_PASSWORD`. Los archivos `test-webhook-secret.txt` y `test-webhook-secret-b.txt` contienen los secretos
+ficticios de A y B. El script manual `send_webhook.py` admite una URL completa o la URL base del webhook con
+`--webhook-key`. Usa el secreto de `--secret` o el archivo de A por defecto.
+
+```bash
+python3 -B -m unittest discover -s tools/e2e -p test_pey_local.py -v
+```
 
 ## Qué siembra y cómo limpia
 
-Idempotente (`ON CONFLICT`) y solo con ids `e2e0…`, teléfonos `52559999xxxx` y webhooks `msg_e2e_…`:
+- Horario de atención de siete días, servicio de catálogo visible para el asistente y paciente ficticio por clínica.
+- Cuenta bancaria activa de débito en MXN de Contabilidad y política de depósito fija de $150.50 con QR de 900 s.
+- Con la sesión del titular de cada clínica, `PUT /credentials` y `PUT /account` de Ajustes de Pey. La cuenta
+  se elige de `GET /bank-accounts` y los webhooks usan la ruta devuelta en `webhookPath`.
+- Por escenario, conversación, solicitud `PENDING` y hold vigente del médico. Las citas de prueba usan fechas futuras
+  y las horas civiles del stack están en UTC.
 
-- horario de atención de 7 días (`agenda.clinic_schedules`; la cita pagada lo exige),
-- servicio de catálogo de precio fijo ($600.00, visible para el asistente: lo exige la cotización de anticipo),
-- paciente de prueba (teléfono de 10 dígitos),
-- cuenta de Pey de la clínica (`payments.clinic_pey_accounts`, `bankAccountId` ficticio) y política de depósito fija
-  de $150.50 con QR de 900 s (solo si no existían; si existen y difieren aborta salvo `E2E_OVERWRITE=1`),
-- por escenario: conversación, solicitud `PENDING` y hold de Agenda vigente del médico (días +2…+5, UTC: el stack corre en UTC).
+Para B, el primer E2E pasa por `/api/v1/users/register`, recupera su código del marcador `[VERIFICACION-DEV]`,
+verifica el correo y habilita al titular como médico. El registro de B se reutiliza en las siguientes corridas.
+J se ejecuta antes de instalar las credenciales de B.
 
-Al empezar borra restos de una corrida anterior y al terminar borra todo lo sembrado y sus efectos (intents, ledger,
-bandeja, antifraude, casos, mensajes, citas, recordatorios, `consumed_events` nuevos). Con `--keep` no limpia al terminar.
-El contador del Pey simulado se reinicia al reiniciarlo (`FAKEQR00000001`): hay un índice único sobre
-`pey_charge_id`, por eso conviene no usar `--keep` antes de otra corrida.
+Al empezar se limpian restos de las solicitudes de prueba. Al terminar se borran las operaciones de la corrida,
+sus tickets y asientos, las credenciales de prueba y los datos transitorios relacionados. El usuario y la clínica B
+permanecen en la base dedicada. `--keep` conserva los datos para diagnóstico.
 
 ## Lo que NO prueba
 
