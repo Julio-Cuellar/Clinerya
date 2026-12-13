@@ -21,6 +21,13 @@ export function basisPointsToPercent(points: number): string {
   const value = BigInt(points);
   return `${value / 100n}.${String(value % 100n).padStart(2, "0")}`;
 }
+/** Ejemplo informativo sobre un precio de referencia de $800.00, con half-up a centavos. */
+export function percentExample(points: number | null, baseCents = 80_000): string | null {
+  if (points == null || !Number.isSafeInteger(points) || points < 1 || points > 10_000
+      || !Number.isSafeInteger(baseCents) || baseCents < 0) return null;
+  const amountCents = (BigInt(baseCents) * BigInt(points) + 5_000n) / 10_000n;
+  return `${basisPointsToPercent(points)} % de $${centsToFixedAmount(baseCents)} = $${centsToFixedAmount(Number(amountCents))}`;
+}
 export function validateDepositDraft(draft: DepositDraft, limits: DepositPolicyLimits):
   { body: DepositPolicyUpdate } | { error: string } {
   const minutes = /^\d+$/.test(draft.qrMinutes) ? Number(draft.qrMinutes) : NaN;

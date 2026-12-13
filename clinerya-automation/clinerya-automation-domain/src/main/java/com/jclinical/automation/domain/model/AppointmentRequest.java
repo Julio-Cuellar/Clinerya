@@ -113,6 +113,7 @@ public record AppointmentRequest(
     }
 
     public AppointmentRequest booked(UUID newAppointmentId, LocalDateTime now) {
+        requireStatus(Status.PENDING, Status.OPTIONS_PROPOSED);
         return copy(Status.BOOKED, proposedOptions, newAppointmentId, rejectionReason, respondedAt == null ? now : respondedAt);
     }
 
@@ -142,6 +143,7 @@ public record AppointmentRequest(
      */
     public AppointmentRequest awaitingPayment(UUID chosenHoldId, LocalDateTime newStart, LocalDateTime newEnd,
                                               long depositCents, Instant validUntil, LocalDateTime now) {
+        requireStatus(Status.PENDING, Status.OPTIONS_PROPOSED);
         Objects.requireNonNull(validUntil, "validUntil");
         if (depositCents <= 0) {
             throw new IllegalArgumentException("El anticipo debe ser positivo.");
@@ -157,6 +159,7 @@ public record AppointmentRequest(
      * intento y marca {@code paymentEventAdopted = TRUE}, de modo que el barrido ya no la toma (I12/C-4).
      */
     public AppointmentRequest paymentEventApplied(UUID intentId, int attempt) {
+        requireStatus(Status.AWAITING_PAYMENT, Status.PAYMENT_FAILED);
         return payment(status, holdId, validUntil, true, intentId, attempt, appointmentId, respondedAt);
     }
 
@@ -166,6 +169,7 @@ public record AppointmentRequest(
      * un no-op. El evento se cuenta como aplicado.
      */
     public AppointmentRequest paymentFailed(int attempt) {
+        requireStatus(Status.AWAITING_PAYMENT);
         return payment(Status.PAYMENT_FAILED, holdId, validUntil, true, null, attempt, appointmentId, respondedAt);
     }
 
@@ -177,6 +181,12 @@ public record AppointmentRequest(
      * @param proposedIntentId id que Payments usara para el intent nuevo; puede ser null solo en pruebas de vinculo
      */
     public AppointmentRequest paymentRetry(UUID newHoldId, Instant newValidUntil, UUID proposedIntentId, int attempt) {
+        requireStatus(Status.PAYMENT_FAILED);
+        if (attempt <= activeAttempt) {
+            throw new IllegalArgumentException("El número del reintento debe ser mayor que el intento activo.");
+        }
+        Objects.requireNonNull(newHoldId, "newHoldId");
+        Objects.requireNonNull(newValidUntil, "newValidUntil");
         return payment(Status.AWAITING_PAYMENT, newHoldId, newValidUntil, false, proposedIntentId, attempt, appointmentId,
                 respondedAt);
     }
@@ -188,6 +198,7 @@ public record AppointmentRequest(
      */
     public AppointmentRequest bookedByPayment(UUID reservedHoldId, UUID newAppointmentId, UUID intentId, int attempt,
                                               LocalDateTime now) {
+        requireStatus(Status.AWAITING_PAYMENT, Status.PAYMENT_FAILED);
         return payment(Status.BOOKED, reservedHoldId, validUntil, true, intentId, attempt, newAppointmentId,
                 respondedAt == null ? now : respondedAt);
     }
@@ -197,7 +208,17 @@ public record AppointmentRequest(
      * con un caso. Conserva el intent pagado.
      */
     public AppointmentRequest paymentBookingFailed(UUID intentId, int attempt) {
+        requireStatus(Status.AWAITING_PAYMENT, Status.PAYMENT_FAILED);
         return payment(Status.PAYMENT_BOOKING_FAILED, holdId, validUntil, true, intentId, attempt, appointmentId, respondedAt);
+    }
+
+    private void requireStatus(Status... allowed) {
+        for (Status candidate : allowed) {
+            if (status == candidate) {
+                return;
+            }
+        }
+        throw new IllegalStateException("La transición no está permitida desde " + status + ".");
     }
 
     private AppointmentRequest payment(Status newStatus, UUID newHoldId, Instant newValidUntil, boolean adopted,

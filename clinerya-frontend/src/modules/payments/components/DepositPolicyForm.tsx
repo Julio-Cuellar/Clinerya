@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiClientError, depositPolicyApi } from "@shared/api/api";
 import type { DepositPolicyView } from "../types";
-import { basisPointsToPercent, centsToFixedAmount, validateDepositDraft, type DepositDraft } from "../logic/depositPolicy";
+import { basisPointsToPercent, centsToFixedAmount, fixedAmountToCents, percentExample, percentToBasisPoints,
+  validateDepositDraft, type DepositDraft } from "../logic/depositPolicy";
 
 export function DepositPolicyForm({ clinicId, canManage, peyAccountActive }: {
   clinicId: string; canManage: boolean; peyAccountActive: boolean;
@@ -11,6 +12,7 @@ export function DepositPolicyForm({ clinicId, canManage, peyAccountActive }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const fixedPreviewCents = fixedAmountToCents(draft.value);
 
   useEffect(() => {
     let live = true;
@@ -63,6 +65,12 @@ export function DepositPolicyForm({ clinicId, canManage, peyAccountActive }: {
           <input inputMode="numeric" value={draft.qrMinutes} disabled={!canManage || busy}
             onChange={(e) => setDraft({ ...draft, qrMinutes: e.target.value })} /></label>
       </div>
+      {draft.mode === "PERCENT" ? <p className="wa-help">
+        Se calcula sobre el precio fijo del servicio de la cita, tomado del catálogo de la clínica. El cálculo se redondea
+        a centavos (mitad hacia arriba). Ejemplo: {percentExample(percentToBasisPoints(draft.value)) ?? "30.00 % de $800.00 = $240.00"}.
+      </p> : <p className="wa-help">
+        Se cobra el monto fijo configurado: {fixedPreviewCents == null ? "—" : `$${centsToFixedAmount(fixedPreviewCents)}`}.
+      </p>}
       {canManage && <div className="wa-actions"><button className="btn primary" type="submit" disabled={busy}>Guardar anticipo</button></div>}
     </>}
     {error && <p className="alert error" role="alert">{error}</p>}
