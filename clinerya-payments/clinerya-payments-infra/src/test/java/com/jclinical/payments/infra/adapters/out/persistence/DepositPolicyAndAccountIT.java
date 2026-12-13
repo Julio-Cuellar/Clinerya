@@ -49,14 +49,13 @@ class DepositPolicyAndAccountIT {
     void accountRoundTripAndUpsert() {
         assertEquals(Optional.empty(), accounts.findByClinic(CLINIC));
 
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", true));
-        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", true),
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
+        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true),
                 accounts.findByClinic(CLINIC).orElseThrow());
 
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, false));
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, false));
         ClinicPeyAccount updated = accounts.findByClinic(CLINIC).orElseThrow();
         assertEquals(false, updated.active());
-        assertEquals(null, updated.apiKeyRef());
         assertEquals(1L, jdbc.queryForObject(
                 "SELECT version FROM payments.clinic_pey_accounts WHERE clinic_id = ?", Long.class, CLINIC));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM payments.clinic_pey_accounts", Integer.class));
@@ -64,10 +63,10 @@ class DepositPolicyAndAccountIT {
 
     @Test
     void aPeyAccountCannotBelongToTwoClinics() {
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true));
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
 
         assertThrows(org.springframework.dao.DuplicateKeyException.class,
-                () -> accounts.save(new ClinicPeyAccount(CLINIC_2, "acct_1", BANK, null, true)));
+                () -> accounts.save(new ClinicPeyAccount(CLINIC_2, "acct_1", BANK, true)));
     }
 
     @Test

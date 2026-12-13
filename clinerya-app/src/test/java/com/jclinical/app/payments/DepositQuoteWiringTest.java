@@ -89,7 +89,7 @@ class DepositQuoteWiringTest {
     @Test
     void thePolicyOfTheClinicDecidesTheDepositThatAutomationSees() {
         runner(DepositPolicy.percent(CLINIC, true, 2_000, Duration.ofMinutes(30)),
-                new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true))
+                new ClinicPeyAccount(CLINIC, "acct_1", BANK, true))
                 .withPropertyValues(LIMITS)
                 .run(context -> {
                     DepositDecisionPort port = context.getBean(DepositDecisionPort.class);
@@ -112,7 +112,7 @@ class DepositQuoteWiringTest {
     @Test
     void withoutThePaymentsLimitsNobodyIsAskedForADeposit() {
         runner(DepositPolicy.fixed(CLINIC, true, 15_000L, Duration.ofMinutes(30)),
-                new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true))
+                new ClinicPeyAccount(CLINIC, "acct_1", BANK, true))
                 .run(context -> assertEquals(0L,
                         context.getBean(DepositDecisionPort.class).decide(request()).depositCents()));
     }

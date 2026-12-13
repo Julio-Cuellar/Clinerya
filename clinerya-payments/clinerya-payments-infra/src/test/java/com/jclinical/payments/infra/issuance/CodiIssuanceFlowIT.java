@@ -120,7 +120,7 @@ class CodiIssuanceFlowIT {
         ClinicPeyAccountPort accounts = new ClinicPeyAccountPort() {
             @Override
             public Optional<ClinicPeyAccount> findByClinic(UUID clinicId) {
-                return Optional.of(new ClinicPeyAccount(clinicId, "01ACCOUNTULID", UUID.randomUUID(), null, true));
+                return Optional.of(new ClinicPeyAccount(clinicId, "01ACCOUNTULID", UUID.randomUUID(), true));
             }
 
             @Override

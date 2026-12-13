@@ -68,7 +68,7 @@ class CodiIssuanceServiceTest {
     private final List<Integer> txDepthAtExternalCall = new ArrayList<>();
 
     private final MutableClock clock = new MutableClock(NOW);
-    private ClinicPeyAccount account = new ClinicPeyAccount(CLINIC, "01ACCOUNTULID", UUID.randomUUID(), null, true);
+    private ClinicPeyAccount account = new ClinicPeyAccount(CLINIC, "01ACCOUNTULID", UUID.randomUUID(), true);
     private DepositPolicy policy = DepositPolicy.fixed(CLINIC, true, DEPOSIT, Duration.ofSeconds(900));
     private PayerContact payer = new PayerContact(PATIENT, "5512345678");
     private IssuanceSettings settings = new IssuanceSettings(PeyChargeMode.QR, 2, Duration.ofMinutes(10),
@@ -499,7 +499,7 @@ class CodiIssuanceServiceTest {
 
     @Test
     void aMissingOrInactiveAccountFailsBeforeAskingTheAntifraud() {
-        account = new ClinicPeyAccount(CLINIC, "01ACCOUNTULID", UUID.randomUUID(), null, false);
+        account = new ClinicPeyAccount(CLINIC, "01ACCOUNTULID", UUID.randomUUID(), false);
 
         service.handle(resolved());
 
