@@ -408,6 +408,14 @@ class World:
 
     def seed_fixed(self) -> None:
         c = L(self.clinic)
+        # La gestion de integraciones depende del plan (PRO+): una clinica recien registrada no tiene plan hasta pagar.
+        ex(f"INSERT INTO billing.clinic_entitlements (clinic_id, plan_code, status) VALUES ({c}, 'MAX', 'ACTIVE') "
+           f"ON CONFLICT (clinic_id) DO UPDATE SET plan_code = 'MAX', status = 'ACTIVE', updated_at = now()")
+        # El plan se lee con una cache de TTL corto: se espera a que el permiso sea visible antes de seguir.
+        visible = wait_for(lambda: http("GET", BASE + self.settings_path, None,
+                                        {"Authorization": f"Bearer {self.token}"})[0] != 403, 120, 3)
+        if not visible:
+            raise RuntimeError(f"la clínica {self.label} no obtuvo permiso de integraciones tras asignar el plan")
         # Horario de atencion de 7 dias (Agenda lo exige al agendar la cita pagada).
         days = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
         for index, day in enumerate(days):
@@ -445,7 +453,7 @@ class World:
         account = q1(f"SELECT pey_account_ref, cash_bank_account_id FROM payments.clinic_pey_accounts WHERE clinic_id = {c}")
         if credentials and credentials["api_key_fingerprint"] != hashlib.sha256(self.api_key.encode()).hexdigest():
             raise RuntimeError(f"la clínica {self.label} ya tiene credenciales ajenas al E2E")
-        if account and account != {"pey_account_ref": PEY_ACCOUNT_REF, "cash_bank_account_id": self.bank}:
+        if account and account != {"pey_account_ref": self.account_ref, "cash_bank_account_id": self.bank}:
             raise RuntimeError(f"la clínica {self.label} ya tiene una cuenta de Pey ajena al E2E")
         self.owns_settings = True
 
@@ -459,10 +467,14 @@ class World:
         COMMIT;
         """)
 
-    def configure_pey(self) -> None:
-        self.claim_settings()
+    @property
+    def account_ref(self) -> str:
+        """El identificador de cuenta de Pey es unico en toda la plataforma: cada clinica usa el suyo."""
+        return f"{PEY_ACCOUNT_REF}-{self.label}"
+
+    def ensure_bank(self) -> None:
+        """Cuenta elegible real de Contabilidad. Pey se configura exclusivamente por HTTP."""
         c = L(self.clinic)
-        # Cuenta elegible real de Contabilidad. Pey se configura exclusivamente por HTTP.
         ex(f"""
         INSERT INTO accounting.bank_accounts (id, clinic_id, active, opening_balance, opening_date, created_at,
             updated_at, currency, account_code, alias, bank_name, account_type, account_kind)
@@ -470,6 +482,11 @@ class World:
             'E2E CoDi', 'Banco de prueba', 'DEBIT', 'BANK')
         ON CONFLICT (id) DO NOTHING;
         """)
+
+    def configure_pey(self) -> None:
+        self.claim_settings()
+        c = L(self.clinic)
+        self.ensure_bank()
         banks, _ = self.settings(suffix="/bank-accounts")
         if not isinstance(banks, list) or not any(bank.get("id") == self.bank for bank in banks):
             raise RuntimeError(f"la cuenta de prueba de {self.label} no aparece entre las elegibles de CoDi")
@@ -478,7 +495,7 @@ class World:
         if not KEYED_PATH.fullmatch(self.webhook_path):
             raise RuntimeError(f"PUT credentials de {self.label} no devolvió un webhookPath válido")
         account, _ = self.settings("PUT", "/account",
-                                   {"peyAccountRef": PEY_ACCOUNT_REF, "cashBankAccountId": self.bank, "active": True})
+                                   {"peyAccountRef": self.account_ref, "cashBankAccountId": self.bank, "active": True})
         if account.get("active") is not True or account.get("webhookPath") != self.webhook_path:
             raise RuntimeError(f"PUT account de {self.label} no activó la cuenta o cambió la ruta del webhook")
 
@@ -1019,6 +1036,11 @@ def scenario_j(world: World, peylog: PeyLog) -> None:
     settings, _ = world.settings()
     R.check("J: B carece de API key y secreto",
             settings.get("hasApiKey") is False and settings.get("hasWebhookSecret") is False)
+    # Estado inconsistente (solo alcanzable con datos manuales): cuenta activa sin credenciales. Sin cuenta alguna,
+    # Automation no cobra anticipo y la emision nunca se intenta.
+    world.ensure_bank()
+    ex(f"INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id, active) "
+       f"VALUES ({L(world.clinic)}, {L(world.account_ref)}, {L(world.bank)}, TRUE)")
     req = world.new_request(8, 10, WA_PHONE_PREFIX + "0010")
     rid = req["request"]
     status, _ = world.accept(rid)
