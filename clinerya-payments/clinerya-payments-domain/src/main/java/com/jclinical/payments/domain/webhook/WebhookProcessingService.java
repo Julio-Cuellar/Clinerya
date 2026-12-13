@@ -43,7 +43,8 @@ import static com.jclinical.payments.domain.intent.PaymentIntentStatus.RISK_PEND
  * <ol>
  *   <li>vincula la fila con su intent: por {@code chargeId} ({@code pey_charge_id}); si no hay, por el
  *       {@code intentId} que Payments mandó como metadato al emitir (un intent en {@code UNKNOWN} no guardó el
- *       cobro) y entonces enlaza también el {@code chargeId};</li>
+ *       cobro) y entonces enlaza también el {@code chargeId}. Si el aviso especifica una clínica, debe coincidir
+ *       con la del intent antes de enlazar o registrar el pago;</li>
  *   <li>registra el pago con {@link HardConflictService} (ledger + casos; B14);</li>
  *   <li>si el pago es el primario, puntual y exacto, hace el compare-and-set a {@code RISK_PENDING} y encola
  *       {@code fraud.assessment.requested}; si no, lo deja a B14/B11 (caso de revisión) y, si el intent pasó a
@@ -61,6 +62,8 @@ import static com.jclinical.payments.domain.intent.PaymentIntentStatus.RISK_PEND
  * {@code transaction_id}. Montos en centavos, instantes UTC; sin datos personales en logs ni errores.
  */
 public class WebhookProcessingService {
+
+    private static final System.Logger LOG = System.getLogger(WebhookProcessingService.class.getName());
 
     /** Resultado de procesar una fila. */
     public enum Step { IDLE, ADVANCED, RECORDED, REVIEW, DEFERRED, NO_INTENT, FAILED }
@@ -161,9 +164,6 @@ public class WebhookProcessingService {
         UUID intentId;
         if (byCharge.isPresent()) {
             intentId = byCharge.get();
-            if (row.intentRef() != null && !row.intentRef().equals(intentId)) {
-                return permanent(row, "INTENT_REF_MISMATCH");
-            }
         } else if (row.intentRef() != null && links.exists(row.intentRef())) {
             intentId = row.intentRef();
             byReference = true;
@@ -173,6 +173,13 @@ public class WebhookProcessingService {
         }
 
         IntentSnapshot intent = intents.lockAndFind(intentId).orElseThrow(() -> new IntentNotFoundException(intentId));
+        if (row.clinicId() != null && !row.clinicId().equals(intent.clinicId())) {
+            LOG.log(System.Logger.Level.WARNING, "Se rechazó un webhook de Pey por CLINIC_MISMATCH");
+            return permanent(row, "CLINIC_MISMATCH");
+        }
+        if (row.intentRef() != null && !row.intentRef().equals(intentId)) {
+            return permanent(row, "INTENT_REF_MISMATCH");
+        }
         if (intent.status() == ASSESSING || intent.status() == ISSUING) {
             return new StepResult(row.webhookId(), Step.DEFERRED);
         }

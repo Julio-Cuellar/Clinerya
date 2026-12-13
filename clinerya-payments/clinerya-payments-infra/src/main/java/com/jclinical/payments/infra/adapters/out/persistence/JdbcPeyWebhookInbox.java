@@ -23,8 +23,8 @@ public class JdbcPeyWebhookInbox implements PeyWebhookInboxPort {
     private static final String INSERT = """
             INSERT INTO payments.pey_webhook_inbox
                 (webhook_id, webhook_timestamp, event_type, transaction_id, charge_id, paid_amount_cents,
-                 raw_body, status, duplicate_of, received_at, intent_ref, paid_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 raw_body, status, duplicate_of, received_at, intent_ref, paid_at, clinic_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             """;
 
@@ -53,19 +53,22 @@ public class JdbcPeyWebhookInbox implements PeyWebhookInboxPort {
     }
 
     private int insert(InboxEntry entry, String status, String duplicateOf) {
-        return jdbc.update(INSERT,
-                entry.webhookId(),
-                Timestamp.from(entry.webhookTimestamp()),
-                entry.eventType(),
-                entry.transactionId(),
-                entry.chargeId(),
-                entry.paidAmountCents(),
-                entry.rawBody(),
-                status,
-                duplicateOf,
-                Timestamp.from(entry.receivedAt()),
-                entry.intentRef(),
-                entry.paidAt() == null ? null : Timestamp.from(entry.paidAt()));
+        // El enlace directo evita que JdbcTemplate registre el cuerpo crudo en TRACE.
+        return jdbc.update(INSERT, statement -> {
+            statement.setString(1, entry.webhookId());
+            statement.setTimestamp(2, Timestamp.from(entry.webhookTimestamp()));
+            statement.setString(3, entry.eventType());
+            statement.setString(4, entry.transactionId());
+            statement.setString(5, entry.chargeId());
+            statement.setObject(6, entry.paidAmountCents());
+            statement.setString(7, entry.rawBody());
+            statement.setString(8, status);
+            statement.setString(9, duplicateOf);
+            statement.setTimestamp(10, Timestamp.from(entry.receivedAt()));
+            statement.setObject(11, entry.intentRef());
+            statement.setTimestamp(12, entry.paidAt() == null ? null : Timestamp.from(entry.paidAt()));
+            statement.setObject(13, entry.clinicId());
+        });
     }
 
     private boolean exists(String webhookId) {

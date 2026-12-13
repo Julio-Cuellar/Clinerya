@@ -1,6 +1,8 @@
 package com.jclinical.payments.infra.adapters.in.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jclinical.payments.domain.account.ClinicPeyCredentialsPort;
+import com.jclinical.payments.domain.account.PeyCredentials;
 import com.jclinical.payments.domain.webhook.InboxEntry;
 import com.jclinical.payments.domain.webhook.InboxResult;
 import com.jclinical.payments.domain.webhook.PeyWebhookService;
@@ -21,10 +23,14 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,6 +39,11 @@ class PeyWebhookControllerTest {
 
     private static final byte[] KEY = "clave-de-prueba-del-webhook-pey!".getBytes(StandardCharsets.UTF_8);
     private static final String SECRET = "whsec_" + Base64.getEncoder().encodeToString(KEY);
+    private static final String WEBHOOK_PATH = "/api/v1/public/payments/pey/webhook";
+    private static final String CLINIC_KEY = "a".repeat(43);
+    private static final String CLINIC_WITHOUT_SECRET = "b".repeat(43);
+    private static final UUID CLINIC = UUID.fromString("20000000-0000-0000-0000-000000000001");
+    private static final UUID OTHER_CLINIC = UUID.fromString("20000000-0000-0000-0000-000000000002");
     private static final long NOW = 1_765_300_000L;
     private static final String BODY =
             "{\"type\":\"codi.qr.payment_received\",\"transactionId\":\"01JEXYZ\",\"codiQrId\":\"chg_1\",\"amount\":150}";
@@ -41,11 +52,19 @@ class PeyWebhookControllerTest {
     private InboxResult next = InboxResult.NEW;
 
     private MockMvc mvc(Optional<StandardWebhookSignature> signature) {
-        PeyWebhookService service = new PeyWebhookService(signature,
+        ClinicPeyCredentialsPort credentials = mock(ClinicPeyCredentialsPort.class);
+        when(credentials.findByWebhookKey(CLINIC_KEY)).thenReturn(Optional.of(
+                new PeyCredentials(CLINIC, null, SECRET, CLINIC_KEY, null, null)));
+        when(credentials.findByWebhookKey(CLINIC_WITHOUT_SECRET)).thenReturn(Optional.of(
+                PeyCredentials.empty(OTHER_CLINIC, CLINIC_WITHOUT_SECRET)));
+        PeyWebhookService service = new PeyWebhookService(credentials, signature, 300,
                 new JacksonPeyWebhookPayloadReader(new ObjectMapper()),
                 entry -> { stored.add(entry); return next; },
                 Clock.fixed(Instant.ofEpochSecond(NOW), ZoneOffset.UTC));
-        return MockMvcBuilders.standaloneSetup(new PeyWebhookController(service)).build();
+        var controller = new PeyWebhookController(service);
+        return signature.isPresent()
+                ? MockMvcBuilders.standaloneSetup(controller, new PeyWebhookController.Legacy(controller)).build()
+                : MockMvcBuilders.standaloneSetup(controller).build();
     }
 
     private MockMvc mvc() {
@@ -61,6 +80,58 @@ class PeyWebhookControllerTest {
         mac.init(new SecretKeySpec(KEY, "HmacSHA256"));
         mac.update((id + "." + timestamp + ".").getBytes(StandardCharsets.UTF_8));
         return "v1," + Base64.getEncoder().encodeToString(mac.doFinal(body));
+    }
+
+    @Test
+    void theClinicRouteAcceptsItsSignedNotificationWithoutTheGlobalSecret() throws Exception {
+        mvc(Optional.empty()).perform(post(WEBHOOK_PATH + "/" + CLINIC_KEY)
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", sign("msg_1", NOW, BODY)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"));
+        assertEquals(CLINIC, stored.getFirst().clinicId());
+    }
+
+    @Test
+    void anUnknownClinicKeyHasAGeneric404() throws Exception {
+        mvc().perform(post(WEBHOOK_PATH + "/" + "c".repeat(43))
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", sign("msg_1", NOW, BODY)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().json("""
+                        {"status":404,"error":"Not Found","message":"No encontrado."}
+                        """, org.springframework.test.json.JsonCompareMode.STRICT));
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void theClinicRouteRejectsInvalidOrStaleSignaturesMissingHeadersAndMissingSecrets() throws Exception {
+        MockMvc mvc = mvc();
+        String path = WEBHOOK_PATH + "/" + CLINIC_KEY;
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", "v1,AAAA"))
+                .andExpect(status().isUnauthorized());
+        long old = NOW - 3600;
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(old))
+                        .header("webhook-signature", sign("msg_1", old, BODY)))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(WEBHOOK_PATH + "/" + CLINIC_WITHOUT_SECRET)
+                        .contentType(MediaType.APPLICATION_JSON).content(BODY)
+                        .header("webhook-id", "msg_1")
+                        .header("webhook-timestamp", String.valueOf(NOW))
+                        .header("webhook-signature", sign("msg_1", NOW, BODY)))
+                .andExpect(status().isServiceUnavailable());
+        assertTrue(stored.isEmpty());
     }
 
     @Test
@@ -125,7 +196,7 @@ class PeyWebhookControllerTest {
                         .header("webhook-id", "msg_1")
                         .header("webhook-timestamp", String.valueOf(NOW))
                         .header("webhook-signature", sign("msg_1", NOW, BODY)))
-                .andExpect(status().isServiceUnavailable());
+                .andExpect(status().isNotFound());
 
         assertTrue(stored.isEmpty());
     }

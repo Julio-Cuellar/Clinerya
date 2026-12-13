@@ -18,7 +18,8 @@ import java.util.UUID;
  * <ul>
  *   <li>{@code previousWebhooksForIntent}: <b>otras transacciones</b> del mismo cobro, recibidas antes que este
  *       webhook (por {@code received_at}, desempate por {@code webhook_id}); las filas {@code DUPLICATE} y
- *       {@code UNPARSEABLE} (re-notificaciones de la misma transacción) no cuentan. Mayor que 0 dispara la regla
+ *       {@code UNPARSEABLE} (re-notificaciones de la misma transacción) y los avisos de otras clínicas no cuentan.
+ *       Mayor que 0 dispara la regla
  *       DUPLICATE_PAYMENT_WEBHOOK, así que contar de más bloquearía un pago legítimo.</li>
  *   <li>{@code patientPaidIntents24h}: otros intents del mismo paciente (misma clínica y {@code patient_hmac}) con
  *       cobro primario en el ledger en las últimas 24 h.</li>
@@ -44,6 +45,7 @@ public class JdbcPostWebhookContext implements PostWebhookContextPort {
              AND p.transaction_id IS NOT NULL
              AND p.transaction_id <> cur.transaction_id
              AND p.status NOT IN ('DUPLICATE', 'UNPARSEABLE')
+             AND (p.clinic_id IS NULL OR p.clinic_id = ?)
              AND (p.received_at, p.webhook_id) < (cur.received_at, cur.webhook_id)
             WHERE cur.webhook_id = ? AND cur.charge_id IS NOT NULL
             """;
@@ -74,7 +76,7 @@ public class JdbcPostWebhookContext implements PostWebhookContextPort {
                 .orElseThrow(() -> new IllegalStateException("El intent " + intentId + " no existe"));
         UUID clinicId = UUID.fromString(row[2]);
         String hmac = row[1];
-        int previous = count(PREVIOUS_WEBHOOKS, webhookId);
+        int previous = count(PREVIOUS_WEBHOOKS, clinicId, webhookId);
         int patientPaid = count(PATIENT_PAID, clinicId, hmac, intentId, Timestamp.from(now.minus(PATIENT_WINDOW)),
                 Timestamp.from(now));
         Long average = jdbc.queryForObject(CLINIC_AVERAGE, Long.class, clinicId,

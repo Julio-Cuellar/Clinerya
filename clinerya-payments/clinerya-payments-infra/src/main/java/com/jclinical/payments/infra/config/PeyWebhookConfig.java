@@ -1,6 +1,7 @@
 package com.jclinical.payments.infra.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jclinical.payments.domain.account.ClinicPeyCredentialsPort;
 import com.jclinical.payments.domain.webhook.PeyWebhookService;
 import com.jclinical.payments.domain.webhook.StandardWebhookSignature;
 import com.jclinical.payments.infra.adapters.in.web.JacksonPeyWebhookPayloadReader;
@@ -15,26 +16,29 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Clock;
 import java.util.Optional;
 
-/** Ensambla la recepción del webhook de Pey. El secreto sale solo de variables de entorno. */
+/** Ensambla la recepción por clínica y configura la ruta global obsoleta si tiene secreto de entorno. */
 @Configuration
 public class PeyWebhookConfig {
 
     private static final Logger log = LoggerFactory.getLogger(PeyWebhookConfig.class);
 
+    /** Configura la tolerancia en segundos. El reloj de recepción y verificación está en UTC. */
     @Bean
     public PeyWebhookService peyWebhookService(
             @Value("${app.payments.pey.webhook.secret:}") String secret,
             @Value("${app.payments.pey.webhook.tolerance-seconds:300}") long toleranceSeconds,
             ObjectMapper objectMapper,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate,
+            ClinicPeyCredentialsPort credentials) {
         Optional<StandardWebhookSignature> signature = signature(secret, toleranceSeconds);
-        return new PeyWebhookService(signature, new JacksonPeyWebhookPayloadReader(objectMapper),
-                new JdbcPeyWebhookInbox(jdbcTemplate), Clock.systemUTC());
+        return new PeyWebhookService(credentials, signature, toleranceSeconds,
+                new JacksonPeyWebhookPayloadReader(objectMapper), new JdbcPeyWebhookInbox(jdbcTemplate),
+                Clock.systemUTC());
     }
 
     static Optional<StandardWebhookSignature> signature(String secret, long toleranceSeconds) {
         if (secret == null || secret.isBlank()) {
-            log.warn("PEY_WEBHOOK_SECRET sin configurar: el webhook de Pey respondera 503 a toda notificacion.");
+            log.warn("Secreto global sin configurar: la ruta obsoleta del webhook de Pey está deshabilitada.");
             return Optional.empty();
         }
         // Un secreto mal formado es un error de configuracion: la app no arranca.

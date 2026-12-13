@@ -146,6 +146,29 @@ class PaymentWebhookPipelineIT {
     // ------------------------------------------------------------------ B8 + B9, camino feliz
 
     @Test
+    void reprocessingAndFraudSignalsIgnoreSignedRowsFromADifferentClinic() throws Exception {
+        UUID otherClinic = UUID.fromString("20000000-0000-0000-0000-000000000002");
+        seedIntent(INTENT, "ISSUED", "qr_1");
+        assertEquals(InboxResult.NEW, inbox.store(new InboxEntry("msg_foreign", NOW.minusSeconds(90),
+                "codi.qr.payment_received", "tx_foreign", "qr_1", 15_000L, "{}", true,
+                NOW.minusSeconds(60), null, PAID_AT, otherClinic)));
+        assertEquals(InboxResult.NEW, receive("msg_1", "tx_1", "qr_1", 15_000L, INTENT, PAID_AT));
+
+        var source = new JdbcInboxTransactionSource(jdbc, json, SETTLED);
+        assertEquals(List.of("tx_1"), source.pending(10).stream().map(row -> row.transactionId()).toList());
+
+        DispatchReport report = processing.processPending(10);
+
+        assertEquals(1, report.failed());
+        assertEquals(1, report.advanced());
+        assertEquals("CLINIC_MISMATCH", jdbc.queryForObject(
+                "SELECT last_error FROM payments.pey_webhook_inbox WHERE webhook_id = 'msg_foreign'", String.class));
+        assertEquals(1, count("payments.payment_transactions"));
+        assertEquals(0, outboxPayload("fraud.assessment.requested").path("signals")
+                .path("previousWebhooksForIntent").asInt(-1));
+    }
+
+    @Test
     void theWholeFlowFromTheInboxToPaidWithTheConfirmedEventInTheOutbox() throws Exception {
         seedIntent(INTENT, "ISSUED", "qr_1");
         assertEquals(InboxResult.NEW, receive("msg_1", "tx_1", "qr_1", 15_000L, INTENT, PAID_AT));
