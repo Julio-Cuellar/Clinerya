@@ -6,3 +6,5 @@ services:
       GEMINI_BASE_URL: https://generativelanguage.googleapis.com
       TELEGRAM_BASE_URL: https://api.telegram.org
       APP_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Indica la URL https pública (ngrok) del backend}
+      # Pey real (solo produccion): la prueba de conexion es una lectura, pero emitir un QR cobra de verdad.
+      APP_PAYMENTS_PEY_BASE_URL: https://api.pey.mx
