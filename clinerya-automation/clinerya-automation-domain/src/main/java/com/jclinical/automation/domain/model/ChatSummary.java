@@ -11,13 +11,20 @@ import java.util.UUID;
  */
 public record ChatSummary(String phone, List<String> patientNames, LocalDateTime lastMessageAt, int messageCount,
                           boolean humanAttention, UUID attentionUserId, LocalDateTime attentionSince,
-                          String profileName) {
+                          String profileName, String channel) {
 
     public ChatSummary {
         patientNames = patientNames == null ? List.of() : List.copyOf(patientNames);
+        channel = channel == null ? "WHATSAPP" : channel;
+    }
+
+    public ChatSummary(String phone, List<String> patientNames, LocalDateTime lastMessageAt, int messageCount,
+                       boolean humanAttention, UUID attentionUserId, LocalDateTime attentionSince, String profileName) {
+        this(phone, patientNames, lastMessageAt, messageCount, humanAttention, attentionUserId, attentionSince,
+                profileName, "WHATSAPP");
     }
 
     public ChatSummary(String phone, List<String> patientNames, LocalDateTime lastMessageAt, int messageCount) {
-        this(phone, patientNames, lastMessageAt, messageCount, false, null, null, null);
+        this(phone, patientNames, lastMessageAt, messageCount, false, null, null, null, "WHATSAPP");
     }
 }

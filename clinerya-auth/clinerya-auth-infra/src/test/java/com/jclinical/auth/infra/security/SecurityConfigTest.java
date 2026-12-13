@@ -101,6 +101,9 @@ class SecurityConfigTest {
         String peyWebhook(@PathVariable String webhookKey) {
             return "recibido";
         }
+
+        @PostMapping("/api/v1/public/telegram/webhook/{webhookKey}")
+        String telegramWebhook(@PathVariable String webhookKey) { return "recibido"; }
     }
 
     @Autowired
@@ -174,5 +177,11 @@ class SecurityConfigTest {
     void aPeyWebhookPathWithMoreSegmentsStillRequiresASession() throws Exception {
         mvc.perform(post("/api/v1/public/payments/pey/webhook/clave/extra"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void perClinicTelegramWebhookIsPublicButExtraSegmentsRequireSession() throws Exception {
+        mvc.perform(post("/api/v1/public/telegram/webhook/" + "s".repeat(43))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/public/telegram/webhook/clave/extra")).andExpect(status().isUnauthorized());
     }
 }

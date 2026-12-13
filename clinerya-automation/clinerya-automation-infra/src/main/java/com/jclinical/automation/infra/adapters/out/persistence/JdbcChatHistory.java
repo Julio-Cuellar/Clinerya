@@ -33,10 +33,12 @@ public class JdbcChatHistory implements ChatHistoryPort {
             """;
 
     private static final String CHATS_SQL = """
-            SELECT phone, max(created_at) AS last_message_at, count(*) AS message_count
-              FROM automation.chat_messages
-             WHERE clinic_id = ?
-             GROUP BY phone
+            SELECT m.phone, max(m.created_at) AS last_message_at, count(*) AS message_count,
+                   COALESCE(cc.channel, 'WHATSAPP') AS channel
+              FROM automation.chat_messages m
+              LEFT JOIN automation.contact_channels cc ON cc.clinic_id = m.clinic_id AND cc.phone = m.phone
+             WHERE m.clinic_id = ?
+             GROUP BY m.phone, cc.channel
              ORDER BY last_message_at DESC
              LIMIT ?
             """;
@@ -91,7 +93,8 @@ public class JdbcChatHistory implements ChatHistoryPort {
     @Override
     public List<ChatSummary> findChats(UUID clinicId, int limit) {
         return jdbcTemplate.query(CHATS_SQL, (row, rowNum) -> new ChatSummary(row.getString("phone"), List.of(),
-                row.getTimestamp("last_message_at").toLocalDateTime(), row.getInt("message_count")), clinicId, limit);
+                row.getTimestamp("last_message_at").toLocalDateTime(), row.getInt("message_count"), false,
+                null, null, null, row.getString("channel")), clinicId, limit);
     }
 
     @Override

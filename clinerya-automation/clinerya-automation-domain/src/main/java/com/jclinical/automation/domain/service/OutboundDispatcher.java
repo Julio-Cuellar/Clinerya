@@ -11,6 +11,9 @@ import com.jclinical.automation.domain.ports.out.OutboundDispatchRepositoryPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.Credentials;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.SendResult;
+import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
+import com.jclinical.automation.domain.telegram.TelegramOutboundPort;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -35,6 +38,9 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
     private final ChannelSettingsRepositoryPort settings;
     private final CustomerServiceWindowPort window;
     private final WhatsAppSenderPort sender;
+    private final TelegramLinksPort telegramLinks;
+    private final TelegramOutboundPort telegramSender;
+    private final List<ChannelSenderPort> channelSenders;
     private final Clock clock;
 
     public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
@@ -43,7 +49,30 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
         this.settings = settings;
         this.window = window;
         this.sender = sender;
+        this.telegramLinks = null;
+        this.telegramSender = null;
+        this.channelSenders = List.of();
         this.clock = clock;
+    }
+
+    public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
+            CustomerServiceWindowPort window, WhatsAppSenderPort sender, TelegramLinksPort telegramLinks,
+            TelegramOutboundPort telegramSender, Clock clock) {
+        this(queue, settings, window, sender, telegramLinks, List.of(telegramSender), telegramSender, clock);
+    }
+
+    public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
+            CustomerServiceWindowPort window, WhatsAppSenderPort sender, TelegramLinksPort telegramLinks,
+            List<ChannelSenderPort> channelSenders, Clock clock) {
+        this(queue, settings, window, sender, telegramLinks, channelSenders, null, clock);
+    }
+
+    private OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
+            CustomerServiceWindowPort window, WhatsAppSenderPort sender, TelegramLinksPort telegramLinks,
+            List<ChannelSenderPort> channelSenders, TelegramOutboundPort telegramSender, Clock clock) {
+        this.queue = queue; this.settings = settings; this.window = window; this.sender = sender;
+        this.telegramLinks = telegramLinks; this.telegramSender = telegramSender;
+        this.channelSenders = List.copyOf(channelSenders); this.clock = clock;
     }
 
     @Override
@@ -54,10 +83,25 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
             return false;
         }
         QueuedMessage message = next.get();
-        Optional<ChannelSettings> clinic = settings.findByClinicId(message.clinicId()).filter(OutboundDispatcher::canSend);
+        Optional<ChannelSettings> clinic = settings.findByClinicId(message.clinicId()).filter(ChannelSettings::enabled);
         if (clinic.isEmpty()) {
             queue.markFailed(message.id(), message.attempts() + 1,
-                    "El asistente de WhatsApp de la clínica está desactivado o sin credenciales.", now);
+                    "El asistente de la clínica está desactivado.", now);
+            return true;
+        }
+        String preferredChannel = telegramLinks == null ? "WHATSAPP" : telegramLinks.preferredChannel(
+                message.clinicId(), message.phone()).orElse("WHATSAPP");
+        if ("TELEGRAM".equals(preferredChannel)) {
+            ChannelSenderPort channelSender = channelSender("TELEGRAM");
+            SendResult result = channelSender != null ? channelSender.send(message.clinicId(), message.phone(), message.reply())
+                    : telegramSender == null ? SendResult.failed(false, "El emisor de Telegram no está configurado.")
+                    : telegramSender.send(message.clinicId(), message.phone(), message.reply());
+            record(message, result, false, now);
+            return true;
+        }
+        if (!canSend(clinic.get())) {
+            queue.markFailed(message.id(), message.attempts() + 1,
+                    "El canal de WhatsApp de la clínica no tiene credenciales.", now);
             return true;
         }
         Credentials credentials = new Credentials(clinic.get().whatsappPhoneNumberId(), clinic.get().whatsappAccessToken());
@@ -90,11 +134,17 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
      * también falla, su resultado es el que decide el reintento.
      */
     private SendResult sendInsideWindow(Credentials credentials, QueuedMessage message) {
-        SendResult result = sender.sendMessage(credentials, message.phone(), message.reply());
+        ChannelSenderPort whatsapp = channelSender("WHATSAPP");
+        SendResult result = whatsapp == null ? sender.sendMessage(credentials, message.phone(), message.reply())
+                : whatsapp.send(message.clinicId(), message.phone(), message.reply());
         if (result.sent() || !message.reply().hasImage()) {
             return result;
         }
         return sender.sendMessage(credentials, message.phone(), message.reply().withoutImage());
+    }
+
+    private ChannelSenderPort channelSender(String channel) {
+        return channelSenders.stream().filter(s -> channel.equals(s.channel())).findFirst().orElse(null);
     }
 
     private void record(QueuedMessage message, SendResult result, boolean viaTemplate, LocalDateTime now) {

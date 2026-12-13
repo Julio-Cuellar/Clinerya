@@ -90,6 +90,8 @@ import com.jclinical.automation.domain.service.OutboundDispatcher;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcDeliveryStatusRecorder;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundDispatchRepository;
 import com.jclinical.automation.infra.adapters.out.whatsapp.MetaWhatsAppSender;
+import com.jclinical.automation.domain.telegram.TelegramLinksPort;
+import com.jclinical.automation.domain.telegram.TelegramOutboundPort;
 import com.jclinical.automation.domain.service.WhatsAppWebhookService;
 import com.jclinical.automation.infra.adapters.in.webhook.MetaWebhookPayloadParser;
 import com.jclinical.automation.infra.adapters.in.webhook.WebhookRateLimiter;
@@ -201,11 +203,13 @@ public class AutomationConfig {
     public OutboundDispatcher outboundDispatcher(
             JdbcTemplate jdbcTemplate, ConversationOptionsCodec codec, ObjectMapper objectMapper,
             ChannelSettingsRepositoryPort settings, JdbcInboundMessageLedger inboundMessageLedger,
+            TelegramLinksPort telegramLinks, TelegramOutboundPort telegramSender,
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion) {
+        MetaWhatsAppSender whatsapp = new MetaWhatsAppSender(externalRestClient(), objectMapper, graphBaseUrl,
+                graphVersion, settings);
         return new OutboundDispatcher(new JdbcOutboundDispatchRepository(jdbcTemplate, codec, objectMapper), settings,
-                inboundMessageLedger, new MetaWhatsAppSender(externalRestClient(), objectMapper, graphBaseUrl, graphVersion),
-                Clock.systemDefaultZone());
+                inboundMessageLedger, whatsapp, telegramLinks, List.of(whatsapp, telegramSender), Clock.systemDefaultZone());
     }
 
     @Bean
@@ -528,11 +532,12 @@ public class AutomationConfig {
                                                          JdbcInboundMessageLedger inboundMessageLedger,
                                                          JdbcTemplate jdbcTemplate, DomainEventPublisherPort events,
                                                          ChatHistoryPort chatHistory, DoctorChannelRepositoryPort doctorChannels,
-                                                         ChatContactsPort chatContacts) {
+                                                         ChatContactsPort chatContacts, TelegramLinksPort telegramLinks) {
         WhatsAppWebhookService service = new WhatsAppWebhookService(settings,
                 new MetaWebhookPayloadParser(objectMapper, ZoneId.systemDefault()), inboundMessageLedger,
                 new JdbcDeliveryStatusRecorder(jdbcTemplate), chatHistory, doctorChannels, events, Clock.systemDefaultZone());
         service.setChatContacts(chatContacts);
+        service.setContactChannels(telegramLinks);
         return service;
     }
 

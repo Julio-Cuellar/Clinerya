@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class JwtAuthenticationFilterLogPathTest {
 
     private static final String BASE = "/api/v1/public/payments/pey/webhook/";
+    private static final String TELEGRAM = "/api/v1/public/telegram/webhook/";
 
     @Test
     void theWebhookKeySegmentIsRedacted() {
@@ -17,6 +18,12 @@ class JwtAuthenticationFilterLogPathTest {
     @Test
     void anythingAfterTheKeyIsRedactedToo() {
         assertEquals(BASE + "{clave}", JwtAuthenticationFilter.loggablePath(BASE + "abc/extra?x=1"));
+    }
+
+    @Test
+    void telegramWebhookKeyIsRedacted() {
+        assertEquals(TELEGRAM + "{clave}", JwtAuthenticationFilter.loggablePath(TELEGRAM + "s".repeat(43)));
+        assertEquals(TELEGRAM + "{clave}", JwtAuthenticationFilter.loggablePath(TELEGRAM + "secret/extra"));
     }
 
     @Test
