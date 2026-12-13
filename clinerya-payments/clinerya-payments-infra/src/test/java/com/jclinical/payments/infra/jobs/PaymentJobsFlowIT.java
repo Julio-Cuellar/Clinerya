@@ -18,6 +18,7 @@ import com.jclinical.payments.domain.pey.PeyChargeMode;
 import com.jclinical.payments.domain.pey.PeyChargeRequest;
 import com.jclinical.payments.domain.pey.PeyChargeResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.pey.PeyPayment;
 import com.jclinical.payments.domain.review.ReviewCaseService;
 import com.jclinical.payments.domain.webhook.WebhookProcessingService;
@@ -58,6 +59,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * B12 de punta a punta contra PostgreSQL real, con {@code PeyClient} siempre doble: expiracion, cierre, conciliacion,
@@ -104,7 +107,9 @@ class PaymentJobsFlowIT {
         ReviewCaseService cases = new ReviewCaseService(new JdbcReviewCases(jdbc), intents, new JdbcPaymentLedger(jdbc),
                 new OutboxPaymentEvents(publisher, clock), com.jclinical.payments.domain.review.CaseNotificationPort.NONE,
                 atomic, clock, UUID::randomUUID);
-        return new PaymentJobsService(new JdbcPaymentJobsStore(jdbc), pey, events, cases::openMissingFormalCases,
+        PeyClientProvider clients = mock(PeyClientProvider.class);
+        when(clients.forClinic(CLINIC)).thenReturn(pey);
+        return new PaymentJobsService(new JdbcPaymentJobsStore(jdbc), clients, events, cases::openMissingFormalCases,
                 new LoggingPaymentJobsMonitor(), atomic, settings, clock);
     }
 

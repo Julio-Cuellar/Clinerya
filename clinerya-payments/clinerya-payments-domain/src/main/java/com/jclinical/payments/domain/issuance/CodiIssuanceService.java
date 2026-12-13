@@ -8,6 +8,7 @@ import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.payments.domain.account.ClinicPeyAccount;
 import com.jclinical.payments.domain.account.ClinicPeyAccountPort;
+import com.jclinical.payments.domain.account.PeyAccountNotConfiguredException;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort.Decision;
 import com.jclinical.payments.domain.fraud.FraudAssessmentPort.PreQrRequest;
@@ -19,6 +20,7 @@ import com.jclinical.payments.domain.pey.PeyChargeMode;
 import com.jclinical.payments.domain.pey.PeyChargeRequest;
 import com.jclinical.payments.domain.pey.PeyChargeResult;
 import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.policy.DepositPolicy;
 import com.jclinical.payments.domain.policy.DepositPolicyPort;
 import com.jclinical.payments.domain.tx.Atomic;
@@ -38,7 +40,7 @@ import java.util.regex.Pattern;
  *
  * <pre>
  *  TX1  reclamar comando (consumed_commands) → ¿vencido? → leer paciente → crear intent ASSESSING   [commit]
- *       (sin TX) config local → PRE_QR (antifraude)
+ *       (sin TX) config local y cliente Pey de la clínica → PRE_QR (antifraude)
  *  TX2  registrar PRE_QR + CAS ASSESSING→ISSUING | ISSUE_FAILED + failed                              [commit]
  *       (sin TX) renewHold en Agenda → (sin TX) PeyClient.createCharge
  *  TX3  CAS ISSUING→ISSUED | ISSUE_FAILED | UNKNOWN | CANCELLED + evento                             [commit]
@@ -80,7 +82,7 @@ public class CodiIssuanceService {
     private final FraudAssessmentPort fraud;
     private final PreQrSignalsPort signals;
     private final HoldRenewalPort holds;
-    private final PeyClient pey;
+    private final PeyClientProvider peyClients;
     private final DomainEventPublisherPort events;
     private final Atomic atomic;
     private final IssuanceSettings settings;
@@ -88,7 +90,7 @@ public class CodiIssuanceService {
 
     public CodiIssuanceService(IssuanceStore store, PayerContactPort contacts, PatientPseudonymizer pseudonymizer,
                                ClinicPeyAccountPort accounts, DepositPolicyPort policies, FraudAssessmentPort fraud,
-                               PreQrSignalsPort signals, HoldRenewalPort holds, PeyClient pey,
+                               PreQrSignalsPort signals, HoldRenewalPort holds, PeyClientProvider peyClients,
                                DomainEventPublisherPort events, Atomic atomic, IssuanceSettings settings, Clock clock) {
         this.store = Objects.requireNonNull(store, "store");
         this.contacts = Objects.requireNonNull(contacts, "contacts");
@@ -98,7 +100,7 @@ public class CodiIssuanceService {
         this.fraud = Objects.requireNonNull(fraud, "fraud");
         this.signals = Objects.requireNonNull(signals, "signals");
         this.holds = Objects.requireNonNull(holds, "holds");
-        this.pey = Objects.requireNonNull(pey, "pey");
+        this.peyClients = Objects.requireNonNull(peyClients, "peyClients");
         this.events = Objects.requireNonNull(events, "events");
         this.atomic = Objects.requireNonNull(atomic, "atomic");
         this.settings = Objects.requireNonNull(settings, "settings");
@@ -219,6 +221,12 @@ public class CodiIssuanceService {
     private PaymentIntentStatus issue(IssuanceCommand command, IssuanceIntent intent, String phone) {
         Optional<ClinicPeyAccount> account = accounts.findByClinic(intent.clinicId()).filter(ClinicPeyAccount::active);
         if (account.isEmpty()) {
+            return failAssessing(command, intent, IssuanceReasons.PEY_ACCOUNT_NOT_CONFIGURED, null);
+        }
+        PeyClient pey;
+        try {
+            pey = peyClients.forClinic(intent.clinicId());
+        } catch (PeyAccountNotConfiguredException missing) {
             return failAssessing(command, intent, IssuanceReasons.PEY_ACCOUNT_NOT_CONFIGURED, null);
         }
         Optional<DepositPolicy> policy = policies.findByClinic(intent.clinicId());

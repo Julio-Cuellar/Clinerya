@@ -1,7 +1,7 @@
 package com.jclinical.payments.infra.jobs;
 
 import com.jclinical.core.events.DomainEventPublisherPort;
-import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.review.ReviewCaseService;
 import com.jclinical.payments.domain.tx.Atomic;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -23,7 +23,7 @@ class PaymentJobsWiringTest {
             .withUserConfiguration(PaymentJobsConfig.class)
             .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
             .withBean(DomainEventPublisherPort.class, () -> mock(DomainEventPublisherPort.class))
-            .withBean(PeyClient.class, () -> mock(PeyClient.class))
+            .withBean(PeyClientProvider.class, () -> mock(PeyClientProvider.class))
             .withBean(ReviewCaseService.class, () -> mock(ReviewCaseService.class))
             .withBean(Atomic.class, () -> Atomic.NONE);
 
@@ -68,7 +68,7 @@ class PaymentJobsWiringTest {
     }
 
     @Test
-    void enabledWithoutAPeyClientFailsTheStartupInsteadOfRunningBlind() {
+    void enabledWithoutAPeyClientProviderFailsTheStartupInsteadOfRunningBlind() {
         new ApplicationContextRunner().withUserConfiguration(PaymentJobsConfig.class)
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
                 .withBean(DomainEventPublisherPort.class, () -> mock(DomainEventPublisherPort.class))

@@ -7,7 +7,7 @@ import com.jclinical.payments.domain.jobs.PaymentJobEvents;
 import com.jclinical.payments.domain.jobs.PaymentJobsMonitor;
 import com.jclinical.payments.domain.jobs.PaymentJobsService;
 import com.jclinical.payments.domain.jobs.PaymentJobsStore;
-import com.jclinical.payments.domain.pey.PeyClient;
+import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.review.ReviewCaseService;
 import com.jclinical.payments.domain.tx.Atomic;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -24,8 +24,8 @@ import java.time.format.DateTimeParseException;
 
 /**
  * Ensambla B12 (jobs de expiracion y conciliacion). APAGADO por defecto: todo existe solo con
- * {@code app.payments.jobs.enabled=true}; al encenderlo hace falta un {@link PeyClient} (clave de Pey configurada) y se
- * consulta a Pey con {@code getCharge} (nunca se emite).
+ * {@code app.payments.jobs.enabled=true}; al encenderlo hace falta un {@link PeyClientProvider} y se
+ * consulta a Pey con las credenciales de cada clínica mediante {@code getCharge}.
  *
  * <p>Propiedades ({@code app.payments.jobs.*}, duraciones ISO-8601): {@code interval-ms} (60 000), {@code initial-delay-ms}
  * (30 000), {@code batch-size} (50), {@code lookup-batch-size} (20), {@code orphan-after} (PT3M),
@@ -102,11 +102,11 @@ public class PaymentJobsConfig {
     }
 
     @Bean
-    public PaymentJobsService paymentJobsService(PaymentJobsStore store, PeyClient pey, PaymentJobEvents events,
-                                                 ReviewCaseService reviewCases, PaymentJobsMonitor monitor,
-                                                 Atomic atomic, JobsSettings settings) {
+    public PaymentJobsService paymentJobsService(PaymentJobsStore store, PeyClientProvider peyClients,
+                                                 PaymentJobEvents events, ReviewCaseService reviewCases,
+                                                 PaymentJobsMonitor monitor, Atomic atomic, JobsSettings settings) {
         FormalCases formalCases = reviewCases::openMissingFormalCases;
-        return new PaymentJobsService(store, pey, events, formalCases, monitor, atomic, settings, Clock.systemUTC());
+        return new PaymentJobsService(store, peyClients, events, formalCases, monitor, atomic, settings, Clock.systemUTC());
     }
 
     @Bean

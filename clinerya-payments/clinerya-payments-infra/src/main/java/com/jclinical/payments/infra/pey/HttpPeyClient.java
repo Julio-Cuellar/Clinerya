@@ -254,7 +254,7 @@ public final class HttpPeyClient implements PeyClient {
 
     private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20"); }
 
-    private static URI validateBaseUri(URI uri) {
+    static URI validateBaseUri(URI uri) {
         Objects.requireNonNull(uri, "baseUri");
         boolean secure = "https".equalsIgnoreCase(uri.getScheme());
         boolean localTest = "http".equalsIgnoreCase(uri.getScheme())
@@ -266,7 +266,7 @@ public final class HttpPeyClient implements PeyClient {
         return uri;
     }
 
-    private static Duration positive(Duration duration, String name) {
+    static Duration positive(Duration duration, String name) {
         Objects.requireNonNull(duration, name);
         if (duration.isZero() || duration.isNegative()) throw new IllegalArgumentException(name + " debe ser positiva");
         return duration;
