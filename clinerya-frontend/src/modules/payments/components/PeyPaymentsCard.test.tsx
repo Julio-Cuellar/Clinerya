@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiClientError, peySettingsApi } from "@shared/api/api";
+import { ApiClientError, depositPolicyApi, peySettingsApi } from "@shared/api/api";
 import type { PeySettingsView } from "../types";
 import { PeyPaymentsCard } from "./PeyPaymentsCard";
 
@@ -15,6 +15,9 @@ vi.mock("@shared/api/api", async (importOriginal) => ({
     removeSecret: vi.fn(),
     rotateWebhookKey: vi.fn(),
     testConnection: vi.fn()
+  },
+  depositPolicyApi: {
+    get: vi.fn(), save: vi.fn()
   }
 }));
 
@@ -34,6 +37,9 @@ describe("PeyPaymentsCard", () => {
     vi.resetAllMocks();
     vi.mocked(peySettingsApi.get).mockResolvedValue(empty);
     vi.mocked(peySettingsApi.listBankAccounts).mockResolvedValue([bank]);
+    vi.mocked(depositPolicyApi.get).mockResolvedValue({ enabled: false, mode: "FIXED", fixedAmountCents: null,
+      percentBasisPoints: null, qrTtlSeconds: 900, maxFixedAmountCents: 500000,
+      minQrTtlSeconds: 360, maxQrTtlSeconds: 1800 });
   });
 
   afterEach(() => {
@@ -263,5 +269,34 @@ describe("PeyPaymentsCard", () => {
     rerender(<PeyPaymentsCard clinicId="clinic-test-2" canManage />);
     expect((await screen.findByLabelText<HTMLInputElement>("API key de Pey")).value).toBe("");
     expect(peySettingsApi.get).toHaveBeenLastCalledWith("clinic-test-2");
+  });
+
+  it("renders the deposit form, disables enabling without the active CoDi account, and displays backend errors", async () => {
+    vi.mocked(depositPolicyApi.save).mockRejectedValue(new ApiClientError("Primero guarda la cuenta bancaria CoDi de la clínica.", 400));
+    render(<PeyPaymentsCard clinicId="clinic-test" canManage />);
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "Exigir anticipo" });
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText("El anticipo genera cobros reales con tu cuenta de Pey.")).toBeTruthy();
+    expect(screen.getByText("Guarda y activa la cuenta bancaria CoDi de la clínica para habilitar el anticipo.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Monto (MXN)"), { target: { value: "150.50" } });
+    fireEvent.click(button("Guardar anticipo"));
+    expect(await screen.findByText("Primero guarda la cuenta bancaria CoDi de la clínica.")).toBeTruthy();
+  });
+
+  it("converts fixed pesos and percentage to integer API units", async () => {
+    vi.mocked(peySettingsApi.get).mockResolvedValue(ready);
+    vi.mocked(depositPolicyApi.save).mockImplementation(async (_clinic, body) => ({
+      enabled: body.enabled, mode: body.mode, fixedAmountCents: body.fixedAmountCents,
+      percentBasisPoints: body.percentBasisPoints, qrTtlSeconds: body.qrTtlSeconds,
+      maxFixedAmountCents: 500000, minQrTtlSeconds: 360, maxQrTtlSeconds: 1800
+    }));
+    render(<PeyPaymentsCard clinicId="clinic-test" canManage />);
+    fireEvent.change(await screen.findByLabelText("Monto (MXN)"), { target: { value: "150.50" } });
+    fireEvent.click(button("Guardar anticipo"));
+    await waitFor(() => expect(depositPolicyApi.save).toHaveBeenCalledWith("clinic-test", expect.objectContaining({ fixedAmountCents: 15050, qrTtlSeconds: 900 })));
+    fireEvent.change(screen.getByLabelText("Modo"), { target: { value: "PERCENT" } });
+    fireEvent.change(screen.getByLabelText("Porcentaje (%)"), { target: { value: "12.5" } });
+    fireEvent.click(button("Guardar anticipo"));
+    await waitFor(() => expect(depositPolicyApi.save).toHaveBeenLastCalledWith("clinic-test", expect.objectContaining({ percentBasisPoints: 1250, fixedAmountCents: null })));
   });
 });

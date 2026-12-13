@@ -35,3 +35,24 @@ export interface PeyBankAccount {
   id: string;
   name: string;
 }
+
+export type DepositPolicyMode = "FIXED" | "PERCENT";
+export interface DepositPolicyLimits {
+  maxFixedAmountCents: number;
+  minQrTtlSeconds: number;
+  maxQrTtlSeconds: number;
+}
+export interface DepositPolicyView extends DepositPolicyLimits {
+  enabled: boolean;
+  mode: DepositPolicyMode;
+  fixedAmountCents: number | null;
+  percentBasisPoints: number | null;
+  qrTtlSeconds: number;
+}
+export interface DepositPolicyUpdate {
+  enabled: boolean;
+  mode: DepositPolicyMode;
+  fixedAmountCents: number | null;
+  percentBasisPoints: number | null;
+  qrTtlSeconds: number;
+}

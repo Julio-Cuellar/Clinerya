@@ -145,7 +145,9 @@ import type {
   PeyConnectionTestResult,
   PeyCredentialsUpdate,
   PeySecretKind,
-  PeySettingsView
+  PeySettingsView,
+  DepositPolicyUpdate,
+  DepositPolicyView
 } from "@modules/payments/types";
 import type {
   BankAccountMovementResponse,
@@ -1563,6 +1565,13 @@ export const peySettingsApi = {
     request<PeyConnectionTestResult>(`${peySettingsBase(clinicId)}/test-connection`, postJson()),
   listBankAccounts: (clinicId: string) =>
     request<PeyBankAccount[]>(`${peySettingsBase(clinicId)}/bank-accounts`)
+};
+
+const depositPolicyBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/settings/deposit-policy`;
+export const depositPolicyApi = {
+  get: (clinicId: string) => request<DepositPolicyView>(depositPolicyBase(clinicId)),
+  save: (clinicId: string, body: DepositPolicyUpdate) =>
+    request<DepositPolicyView>(depositPolicyBase(clinicId), putJson(body))
 };
 
 // ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------

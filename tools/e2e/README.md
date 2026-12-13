@@ -1,5 +1,15 @@
 # Prueba de punta a punta del flujo de pago (CLINYA-2)
 
+## Política de anticipo por clínica (CLINYA-3 frente G)
+
+`deposit_policy_e2e.py` valida GET por defecto y límites, PUT inválido, rechazo de activación sin cuenta CoDi activa,
+guardado y lectura de una política válida, y aislamiento de otra clínica. Usa la sesión local de demo; no llama a Pey.
+El script se edita y compila como parte del frente, pero no se ejecuta contra el stack durante esta entrega.
+
+```bash
+python3 tools/e2e/deposit_policy_e2e.py
+```
+
 `pey_payment_flow_e2e.py` recorre el flujo completo de un anticipo CoDi con la aplicación real, PostgreSQL real,
 RabbitMQ real y el servicio antifraude real (API + worker). **El único doble es Pey** (`fake_pey.py`): Pey solo tiene
 producción y esta prueba jamás lo toca ni usa credenciales reales.

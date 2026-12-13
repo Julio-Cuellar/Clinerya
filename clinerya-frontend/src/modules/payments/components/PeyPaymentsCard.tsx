@@ -3,6 +3,7 @@ import { IconCopy, IconCreditCard } from "@tabler/icons-react";
 import { ApiClientError, peySettingsApi } from "@shared/api/api";
 import { peySettingsControls, peySettingsStatus, validatePeyCredentials } from "../logic/peySettings";
 import type { PeyBankAccount, PeyConnectionTestResult, PeySecretKind, PeySettingsView } from "../types";
+import { DepositPolicyForm } from "./DepositPolicyForm";
 
 const connectionMessages: Record<PeyConnectionTestResult["status"], string> = {
   OK: "Pey aceptó la API key.",
@@ -289,6 +290,8 @@ function PeyPaymentsSettings({ clinicId, canManage }: { clinicId: string; canMan
           )}
         </div>
       </form>
+
+      <DepositPolicyForm clinicId={clinicId} canManage={canManage} peyAccountActive={view.active} />
 
       <div className="pey-settings-section">
         <h4>Webhook</h4>
