@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { IconBrandWhatsapp, IconCheck, IconCopy, IconX } from "@tabler/icons-react";
-import { ApiClientError, getFriendlyError, whatsAppSettingsApi } from "@shared/api/api";
+import { ApiClientError, getFriendlyError, telegramSettingsApi, whatsAppSettingsApi } from "@shared/api/api";
 import type { ChannelSettingsView, ConnectionTestResult, PromptMode, SecretKind } from "../types";
 import { assistantStatus, setupSteps } from "../logic/assistant";
 import { DoctorChannelsSection } from "./DoctorChannelsSection";
 import { AssistantProfileSection } from "./AssistantProfileSection";
+import { AgentSelector } from "./AgentSelector";
+import { TelegramChannelCard } from "./TelegramChannelCard";
 
 const MAX_PROMPT = 4000;
 const MIN_RETENTION = 1;
@@ -26,6 +28,7 @@ function Step({ number, done, title, help, children }: { number: number; done: b
 function SecretField({ label, hint, value, onChange, onRemove, disabled }: {
   label: string; hint: string | null; value: string; onChange: (value: string) => void; onRemove: () => void; disabled: boolean;
 }) {
+  const helpId = useId();
   return (
     <div className="wa-row" style={{ alignItems: "flex-end" }}>
       <label className="field">
@@ -34,12 +37,14 @@ function SecretField({ label, hint, value, onChange, onRemove, disabled }: {
           type="password"
           autoComplete="off"
           value={value}
+          aria-describedby={helpId}
           disabled={disabled}
           placeholder={hint ? `Guardado ${hint} · escribe uno nuevo para reemplazarlo` : "Sin guardar"}
           onChange={(event) => onChange(event.target.value)}
         />
       </label>
       {hint && !disabled && <button className="btn ghost" type="button" onClick={onRemove}>Quitar</button>}
+      <span id={helpId} className="sr-only">{hint ? `Configurada · ${hint}. La clave no se vuelve a mostrar.` : "Sin configurar. La clave no se volverá a mostrar."}</span>
     </div>
   );
 }
@@ -57,7 +62,9 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState<ConnectionTestResult | null>(null);
   const [whatsApp, setWhatsApp] = useState({ phoneNumberId: "", businessAccountId: "", accessToken: "", appSecret: "" });
-  const [gemini, setGemini] = useState({ apiKey: "", model: "" });
+  const [showTelegram, setShowTelegram] = useState(false);
+  const [showWhatsApp, setShowWhatsApp] = useState(false);
+  const [channelToAdd, setChannelToAdd] = useState("");
   const [templates, setTemplates] = useState({ patientTemplateName: "", doctorTemplateName: "", languageCode: "es_MX" });
   const [tone, setTone] = useState<{ promptMode: PromptMode; customPrompt: string; chatRetentionMonths: number }>({
     promptMode: "DEFAULT", customPrompt: "", chatRetentionMonths: 12
@@ -71,7 +78,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
       accessToken: "",
       appSecret: ""
     });
-    setGemini({ apiKey: "", model: next.geminiModel });
+    setShowWhatsApp((current) => current || Boolean(next.whatsappPhoneNumberId || next.accessTokenHint || next.appSecretHint));
     setTemplates({
       patientTemplateName: next.patientTemplateName ?? "",
       doctorTemplateName: next.doctorTemplateName ?? "",
@@ -91,6 +98,10 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
           setError(getFriendlyError(caught));
         }
       });
+  }, [clinicId]);
+
+  useEffect(() => {
+    telegramSettingsApi.get(clinicId).then((telegram) => setShowTelegram(telegram.configured)).catch(() => undefined);
   }, [clinicId]);
 
   const run = async (action: () => Promise<ChannelSettingsView>, done: string) => {
@@ -148,9 +159,9 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         <div className="wa-row" style={{ alignItems: "flex-start", gap: 14 }}>
           <IconBrandWhatsapp size={32} stroke={1.6} style={{ color: "var(--color-success)", flex: "none" }} aria-hidden="true" />
           <div>
-            <h3 id="wa-assistant-title">Asistente de WhatsApp</h3>
+            <h3 id="wa-assistant-title">Asistente de IA para pacientes</h3>
             <p className="wa-help" style={{ maxWidth: 560 }}>
-              Los pacientes piden cita escribiendo al WhatsApp de la clínica. El asistente ofrece horarios reales de la agenda y el médico aprueba desde Clinerya.
+              Los pacientes escriben por los canales conectados. El asistente ofrece horarios reales de la agenda y el médico aprueba desde Clinerya.
             </p>
           </div>
         </div>
@@ -162,7 +173,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
             <strong>El asistente está apagado.</strong> Los pacientes no reciben respuesta y los mensajes de Chats no se envían.
             {view.missingToEnable.length > 0
               ? ` Falta: ${view.missingToEnable.join(", ")}.`
-              : " Cambiar la clave o el modelo de Gemini lo apaga hasta que lo vuelvas a activar abajo."}
+              : " Cambiar el agente, su clave o modelo lo apaga hasta que lo vuelvas a activar abajo."}
           </span>
         </div>
       )}
@@ -170,6 +181,27 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
       {error && <p className="alert error" style={{ marginTop: 12 }}>{error}</p>}
       {notice && <p className="alert success" style={{ marginTop: 12 }}>{notice}</p>}
 
+      <AgentSelector clinicId={clinicId} view={view} canManage={canManage} onSaved={adopt} />
+
+      <section className="wa-card" aria-labelledby="channels-title">
+        <div className="wa-card-head"><div><h3 id="channels-title">Canales</h3><p className="wa-help">Agrega WhatsApp o Telegram para recibir y responder mensajes.</p></div>
+          <label className="field" style={{ maxWidth: 220 }}><span>Agregar canal</span>
+            <select value={channelToAdd} disabled={!canManage} onChange={(event) => {
+              const selected = event.target.value;
+              setChannelToAdd("");
+              if (selected === "TELEGRAM") setShowTelegram(true);
+              if (selected === "WHATSAPP") setShowWhatsApp(true);
+            }}>
+              <option value="">Agregar canal</option><option value="WHATSAPP" disabled={showWhatsApp}>WhatsApp</option><option value="TELEGRAM" disabled={showTelegram}>Telegram</option>
+            </select>
+          </label>
+        </div>
+        <div className="wa-row" style={{ marginTop: 12 }}>{showWhatsApp && <span className="wa-pill info">WhatsApp</span>}{showTelegram && <span className="wa-pill info">Telegram</span>}</div>
+        {showTelegram && <div style={{ marginTop: 16 }}><TelegramChannelCard clinicId={clinicId} canManage={canManage} /></div>}
+      </section>
+
+      {showWhatsApp && <section className="wa-card" aria-labelledby="whatsapp-channel-title">
+      <h3 id="whatsapp-channel-title">WhatsApp</h3>
       <Step number={1} done={steps.whatsapp} title="Cuenta de WhatsApp Business (Meta)"
         help="Datos de tu app en Meta for Developers. Los secretos se guardan cifrados y nunca se vuelven a mostrar completos.">
         <div className="wa-grid">
@@ -220,28 +252,9 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         </div>
       </Step>
 
-      <Step number={3} done={steps.gemini} title="Gemini (entiende lo que escribe el paciente)"
-        help="Sin clave de Gemini no se puede activar el asistente. La clave es de la clínica y se guarda cifrada.">
-        <div className="wa-grid">
-          <SecretField label="Clave de API de Gemini" hint={view.geminiApiKeyHint} value={gemini.apiKey} disabled={readOnly}
-            onChange={(value) => setGemini({ ...gemini, apiKey: value })}
-            onRemove={() => removeSecret("GEMINI_API_KEY", "Clave de Gemini")} />
-          <label className="field"><span>Modelo</span>
-            <input value={gemini.model} disabled={readOnly} placeholder="gemini-2.5-flash"
-              onChange={(e) => setGemini({ ...gemini, model: e.target.value })} /></label>
-        </div>
-        {canManage && (
-          <div className="wa-row end">
-            <button className="btn primary" type="button" disabled={busy}
-              onClick={() => run(() => whatsAppSettingsApi.updateGemini(clinicId, gemini), "Gemini guardado. Vuelve a probar la conexión.")}>
-              Guardar Gemini
-            </button>
-          </div>
-        )}
-      </Step>
-
-      <Step number={4} done={steps.tested} title="Prueba la conexión"
-        help="Consulta de solo lectura a Meta y a Gemini. Hay que repetirla cada vez que cambias una credencial.">
+      </section>}
+      <Step number={3} done={steps.tested} title="Prueba la conexión"
+        help="Prueba WhatsApp cuando tiene credenciales y el agente activo. Hay que repetirla al cambiar sus ajustes.">
         {canManage && (
           <div className="wa-row" style={{ marginTop: 10 }}>
             <button className="btn primary" type="button" disabled={busy} onClick={testConnection}>Probar conexión</button>
@@ -250,8 +263,8 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         {test && (
           <div className="wa-grid">
             {[
-              { ok: test.whatsappOk, title: test.whatsappOk ? "WhatsApp conectado" : "WhatsApp no respondió bien", detail: test.whatsappDetail },
-              { ok: test.geminiOk, title: test.geminiOk ? "Gemini conectado" : "Gemini rechazó la conexión", detail: test.geminiDetail }
+              ...(test.whatsappTested ? [{ ok: test.whatsappOk, title: test.whatsappOk ? "WhatsApp conectado" : "WhatsApp no respondió bien", detail: test.whatsappDetail }] : []),
+              { ok: test.agentOk, title: test.agentOk ? `${test.agentProvider === "GEMINI" ? "Gemini" : "DeepSeek"} conectado` : `${test.agentProvider === "GEMINI" ? "Gemini" : "DeepSeek"} rechazó la conexión`, detail: test.agentDetail }
             ].map((item) => (
               <div key={item.title} className={`wa-result${item.ok ? "" : " bad"}`} role="status">
                 {item.ok ? <IconCheck size={18} color="var(--color-success)" aria-hidden="true" /> : <IconX size={18} color="var(--color-error)" aria-hidden="true" />}
@@ -262,7 +275,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         )}
       </Step>
 
-      <Step number={5} done={steps.templates} title="Plantillas aprobadas en Meta"
+      <Step number={4} done={steps.templates} title="Plantillas aprobadas en Meta"
         help="Dentro de las 24 h desde el último mensaje el asistente escribe con texto libre. Pasado ese plazo WhatsApp solo permite una plantilla aprobada.">
         <div className="wa-grid three">
           <label className="field"><span>Plantilla para pacientes</span>
@@ -286,7 +299,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         )}
       </Step>
 
-      <Step number={6} done title="Tono del asistente e historial"
+      <Step number={5} done title="Tono del asistente e historial"
         help="Cómo se dirige a los pacientes. Las reglas de seguridad (no inventar horarios, no dar diagnósticos) siempre se aplican.">
         <div className="wa-row" style={{ marginTop: 12, alignItems: "stretch" }}>
           {(["DEFAULT", "CUSTOM"] as PromptMode[]).map((mode) => (
@@ -321,7 +334,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
         )}
       </Step>
 
-      <Step number={7} done title="Médicos que reciben avisos por WhatsApp"
+      <Step number={6} done title="Médicos que reciben avisos por WhatsApp"
         help="Cada médico recibe un aviso cuando le llega una solicitud y responde desde Clinerya. Sin su consentimiento el aviso no se activa; también pueden configurarlo desde su Perfil.">
         {canManage ? (
           <DoctorChannelsSection clinicId={clinicId} canManage={canManage} />

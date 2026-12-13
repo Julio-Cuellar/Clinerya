@@ -115,6 +115,7 @@ import type {
   VoidTicketRequest
 } from "@modules/cash/types";
 import type {
+  AgentProvider,
   AppointmentRequestView,
   ChannelSettingsView,
   ChatAccess,
@@ -128,7 +129,9 @@ import type {
   OnlineBookingSettings,
   PromptMode,
   SecretKind,
-  Slot
+  Slot,
+  TelegramConnectionTestResult,
+  TelegramSettingsView
 } from "@modules/automation/types";
 import type {
   ExternalAccessGrantResponse,
@@ -1589,8 +1592,8 @@ export const whatsAppSettingsApi = {
     clinicId: string,
     body: { phoneNumberId: string; businessAccountId: string; accessToken: string; appSecret: string }
   ) => request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/whatsapp`, putJson(body)),
-  updateGemini: (clinicId: string, body: { apiKey: string; model: string }) =>
-    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/gemini`, putJson(body)),
+  updateAgent: (clinicId: string, body: { provider: AgentProvider; model: string; apiKey?: string; acceptDataNotice?: boolean }) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/agent`, putJson(body)),
   updateAssistant: (clinicId: string, body: { promptMode: PromptMode; customPrompt: string; chatRetentionMonths: number }) =>
     request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/assistant`, putJson(body)),
   updateTemplates: (clinicId: string, body: { patientTemplateName: string; doctorTemplateName: string; languageCode: string }) =>
@@ -1603,6 +1606,18 @@ export const whatsAppSettingsApi = {
     request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/verify-token`, postJson()),
   testConnection: (clinicId: string) =>
     request<ConnectionTestResult>(`${automationBase(clinicId)}/settings/test-connection`, postJson())
+};
+
+export const telegramSettingsApi = {
+  get: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`),
+  updateCredentials: (clinicId: string, body: { botToken: string }) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/credentials`, putJson(body)),
+  connect: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/connect`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<TelegramConnectionTestResult>(`${automationBase(clinicId)}/settings/telegram/test-connection`, postJson()),
+  rotateWebhookKey: (clinicId: string) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/webhook-key`, postJson()),
+  remove: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`, { method: "DELETE" })
 };
 
 export const doctorChannelsApi = {
