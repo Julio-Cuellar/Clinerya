@@ -336,7 +336,9 @@ public class AutomationConfig {
                 new AcceptConsentTool(agentPendingActions),
                 new RegisterPatientTool(automationPatientRegistration, agentPendingActions, doctors));
         ConversationAgent agent = new ConversationAgent(
-                new GeminiConversationModel(agentRestClient(), objectMapper, baseUrl, channelSettings), tools);
+                new GeminiConversationModel(agentRestClient(), objectMapper, baseUrl,
+                        new com.jclinical.automation.infra.adapters.out.gemini.LegacyGeminiCredentials(channelSettings::findByClinicId)),
+                tools);
         agent.setDiagnostics(line -> org.slf4j.LoggerFactory.getLogger(ConversationAgent.class).warn(">>>> [AGENTE] {}", line));
         return agent;
     }

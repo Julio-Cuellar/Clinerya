@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jclinical.automation.domain.model.ChannelSettings;
 import com.jclinical.automation.domain.model.ConversationOption;
-import com.jclinical.automation.domain.ports.out.ChannelSettingsRepositoryPort;
+import com.jclinical.automation.domain.agent.AgentCredentials;
+import com.jclinical.automation.domain.agent.AgentCredentialsPort;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
@@ -141,32 +143,17 @@ class GeminiIntentInterpreterTest {
         server.verify();
     }
 
-    /** Lectura de la configuracion por clinica, como la hace el repositorio real. */
-    record SettingsById(Map<UUID, ChannelSettings> byClinic) implements ChannelSettingsRepositoryPort {
+    /** Credenciales de Gemini por clinica, como las entrega el puerto real. */
+    record SettingsById(Map<UUID, ChannelSettings> byClinic) implements AgentCredentialsPort {
         @Override
-        public Optional<ChannelSettings> findByClinicId(UUID clinicId) {
-            return Optional.ofNullable(byClinic.get(clinicId));
+        public Optional<AgentCredentials> findActive(UUID clinicId) {
+            return find(clinicId, AgentProvider.GEMINI);
         }
 
         @Override
-        public Optional<ChannelSettings> findByPhoneNumberId(String phoneNumberId) {
-            return Optional.empty();
-        }
-
-        @Override
-        public Optional<ChannelSettings> findByWebhookKey(String webhookKey) {
-            return Optional.empty();
-        }
-
-        @Override
-        public ChannelSettings save(ChannelSettings value) {
-            byClinic.put(value.clinicId(), value);
-            return value;
-        }
-
-        @Override
-        public List<ChannelSettings> findAll() {
-            return List.copyOf(byClinic.values());
+        public Optional<AgentCredentials> find(UUID clinicId, AgentProvider provider) {
+            return provider != AgentProvider.GEMINI ? Optional.empty() : Optional.ofNullable(byClinic.get(clinicId))
+                    .map(found -> new AgentCredentials(clinicId, provider, found.geminiApiKey(), found.geminiModel()));
         }
     }
 

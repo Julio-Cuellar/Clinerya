@@ -1,7 +1,8 @@
 package com.jclinical.automation.infra.adapters.out.gemini;
 
-import com.jclinical.automation.domain.model.ChannelSettings;
-import com.jclinical.automation.domain.ports.out.ChannelSettingsRepositoryPort;
+import com.jclinical.automation.domain.agent.AgentCredentials;
+import com.jclinical.automation.domain.agent.AgentCredentialsPort;
+import com.jclinical.automation.domain.agent.AgentProvider;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -42,14 +43,14 @@ public class GeminiIntentInterpreter implements IntentInterpreterPort {
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String baseUrl;
-    private final ChannelSettingsRepositoryPort settings;
+    private final AgentCredentialsPort credentials;
 
     public GeminiIntentInterpreter(RestClient restClient, ObjectMapper objectMapper, String baseUrl,
-                                   ChannelSettingsRepositoryPort settings) {
+                                   AgentCredentialsPort credentials) {
         this.restClient = restClient;
         this.objectMapper = objectMapper;
         this.baseUrl = baseUrl;
-        this.settings = settings;
+        this.credentials = credentials;
     }
 
     /** Cada clinica paga su propio Gemini: se usan su clave y su modelo; sin clave no se interpreta. */
@@ -58,15 +59,15 @@ public class GeminiIntentInterpreter implements IntentInterpreterPort {
         if (text == null || text.isBlank() || options.isEmpty()) {
             return Optional.empty();
         }
-        Optional<ChannelSettings> clinic = settings.findByClinicId(clinicId)
-                .filter(found -> found.geminiApiKey() != null && !found.geminiApiKey().isBlank());
+        Optional<AgentCredentials> clinic = credentials.find(clinicId, AgentProvider.GEMINI)
+                .filter(found -> found.apiKey() != null && !found.apiKey().isBlank());
         if (clinic.isEmpty()) {
             return Optional.empty();
         }
         try {
             JsonNode response = restClient.post()
-                    .uri(baseUrl + "/v1beta/models/" + clinic.get().geminiModel() + ":generateContent")
-                    .header("x-goog-api-key", clinic.get().geminiApiKey())
+                    .uri(baseUrl + "/v1beta/models/" + clinic.get().model() + ":generateContent")
+                    .header("x-goog-api-key", clinic.get().apiKey())
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(objectMapper.writeValueAsString(request(text, options)))
                     .retrieve()
