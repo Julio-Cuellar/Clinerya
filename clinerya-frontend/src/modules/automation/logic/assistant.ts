@@ -17,8 +17,8 @@ export function assistantStatus(view: ChannelSettingsView): { tone: Tone; label:
 export function setupSteps(view: ChannelSettingsView) {
   return {
     whatsapp: Boolean(view.whatsappPhoneNumberId && view.accessTokenHint && view.appSecretHint),
-    gemini: Boolean(view.geminiApiKeyHint),
-    tested: Boolean(view.whatsappVerifiedAt && view.geminiVerifiedAt),
+    agent: Boolean(view.activeAgent && view.agents.find((agent) => agent.provider === view.activeAgent)?.hasApiKey),
+    tested: Boolean(view.activeAgent && view.agents.find((agent) => agent.provider === view.activeAgent)?.verifiedAt),
     templates: Boolean(view.patientTemplateName && view.doctorTemplateName)
   };
 }

@@ -1,0 +1,116 @@
+import { useId, useState } from "react";
+import { whatsAppSettingsApi } from "@shared/api/api";
+import type { AgentProvider, AgentSettings, ChannelSettingsView } from "../types";
+
+const SECRET_KIND: Record<AgentProvider, "GEMINI_API_KEY" | "DEEPSEEK_API_KEY"> = {
+  GEMINI: "GEMINI_API_KEY", DEEPSEEK: "DEEPSEEK_API_KEY"
+};
+
+export function AgentSelector({ clinicId, view, canManage, onSaved }: {
+  clinicId: string; view: ChannelSettingsView; canManage: boolean; onSaved: (view: ChannelSettingsView) => void;
+}) {
+  const noticeId = useId();
+  const providerHelpId = useId();
+  const secretHelpId = useId();
+  const [provider, setProvider] = useState<AgentProvider | "">(view.activeAgent ?? "");
+  const [models, setModels] = useState<Record<AgentProvider, string>>({
+    GEMINI: view.agents.find((agent) => agent.provider === "GEMINI")?.model ?? view.agents.find((agent) => agent.provider === "GEMINI")?.defaultModel ?? "",
+    DEEPSEEK: view.agents.find((agent) => agent.provider === "DEEPSEEK")?.model ?? view.agents.find((agent) => agent.provider === "DEEPSEEK")?.defaultModel ?? ""
+  });
+  const [keys, setKeys] = useState<Record<AgentProvider, string>>({ GEMINI: "", DEEPSEEK: "" });
+  const [accepted, setAccepted] = useState<Record<AgentProvider, boolean>>({ GEMINI: false, DEEPSEEK: false });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const agent = provider ? view.agents.find((item) => item.provider === provider) : undefined;
+
+  const save = async () => {
+    if (!agent || !canManage || busy) return;
+    if (agent.requiresDataNotice && !agent.dataNoticeAcceptedAt && !accepted[agent.provider]) {
+      setError("Acepta el aviso de transferencia de datos antes de guardar.");
+      return;
+    }
+    setBusy(true); setError(""); setStatus("");
+    try {
+      const next = await whatsAppSettingsApi.updateAgent(clinicId, {
+        provider: agent.provider,
+        model: models[agent.provider],
+        ...(keys[agent.provider] ? { apiKey: keys[agent.provider] } : {}),
+        ...(agent.requiresDataNotice && !agent.dataNoticeAcceptedAt ? { acceptDataNotice: true } : {})
+      });
+      setKeys((current) => ({ ...current, [agent.provider]: "" }));
+      setStatus("Agente guardado. Vuelve a probar la conexión antes de activarlo.");
+      onSaved(next);
+    } catch { setError("No se pudo guardar el agente. Revisa la selección e intenta de nuevo."); }
+    finally { setBusy(false); }
+  };
+
+  const removeKey = async () => {
+    if (!agent || !canManage || busy) return;
+    setBusy(true); setError(""); setStatus("");
+    try {
+      onSaved(await whatsAppSettingsApi.removeSecret(clinicId, SECRET_KIND[agent.provider]));
+      setKeys((current) => ({ ...current, [agent.provider]: "" }));
+      setStatus("Clave eliminada.");
+    } catch { setError("No se pudo quitar la clave del agente."); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <section className="wa-card" aria-labelledby="agent-selector-title">
+      <h3 id="agent-selector-title">Agente de IA</h3>
+      {error && <p role="alert" className="alert error">{error}</p>}
+      {status && <p role="status" className="alert success">{status}</p>}
+      <div className="wa-grid">
+        <label className="field">
+          <span>Seleccionar agente</span>
+          <select value={provider} aria-describedby={providerHelpId} disabled={!canManage || busy} onChange={(event) => setProvider(event.target.value as AgentProvider | "")}>
+            <option value="">Seleccionar agente</option>
+            <option value="GEMINI">Gemini</option>
+            <option value="DEEPSEEK">DeepSeek</option>
+          </select>
+        </label>
+        <span id={providerHelpId} className="sr-only">Elige Gemini o DeepSeek; sus modelos y claves se mantienen separados.</span>
+        {agent && <AgentFields agent={agent} model={models[agent.provider]} onModelChange={(model) => setModels((old) => ({ ...old, [agent.provider]: model }))}
+          apiKey={keys[agent.provider]} onKeyChange={(apiKey) => setKeys((old) => ({ ...old, [agent.provider]: apiKey }))}
+          disabled={!canManage || busy} secretHelpId={secretHelpId} noticeId={noticeId}
+          onRemove={removeKey}
+          accepted={accepted[agent.provider] || Boolean(agent.dataNoticeAcceptedAt)}
+          onAccept={(value) => setAccepted((old) => ({ ...old, [agent.provider]: value }))} />}
+      </div>
+    {agent && canManage && <div className="wa-row end"><button className="btn primary" type="button" disabled={busy} onClick={() => void save()}>Guardar agente</button></div>}
+    </section>
+  );
+}
+
+function AgentFields({ agent, model, onModelChange, apiKey, onKeyChange, disabled, secretHelpId, noticeId, accepted, onAccept, onRemove }: {
+  agent: AgentSettings; model: string; onModelChange: (value: string) => void; apiKey: string; onKeyChange: (value: string) => void;
+  disabled: boolean; secretHelpId: string; noticeId: string; accepted: boolean; onAccept: (value: boolean) => void; onRemove: () => void;
+}) {
+  const modelHelpId = useId();
+  const knownModel = agent.models.some((option) => option.id === model);
+  return <>
+    <label className="field"><span>Modelo</span>
+      <select value={model} aria-describedby={modelHelpId} disabled={disabled} onChange={(event) => onModelChange(event.target.value)}>
+        {!knownModel && model && <option value={model}>{model} (anterior)</option>}
+        {agent.models.map((option) => <option key={option.id} value={option.id}>{option.displayName}</option>)}
+      </select>
+      {!agent.modelListed && <span className="wa-help">El modelo guardado ya no está en el catálogo. Al guardar debes elegir uno de la lista.</span>}
+    </label>
+    <span id={modelHelpId} className="sr-only">Modelos disponibles para {agent.displayName}.</span>
+    <div>
+      <div className="wa-row" style={{ alignItems: "flex-end" }}>
+        <label className="field"><span>Clave de API</span>
+          <input type="password" autoComplete="new-password" value={apiKey} disabled={disabled} aria-describedby={secretHelpId}
+            onChange={(event) => onKeyChange(event.target.value)} />
+        </label>
+        {agent.hasApiKey && !disabled && <button className="btn ghost" type="button" aria-label="Quitar clave" onClick={onRemove}>Quitar</button>}
+      </div>
+      <p className="wa-help" id={secretHelpId}>{agent.hasApiKey ? `Configurada · ${agent.apiKeyHint ?? "terminación oculta"}` : "Sin configurar"}. La clave no se vuelve a mostrar.</p>
+    </div>
+    {agent.requiresDataNotice && !agent.dataNoticeAcceptedAt && <label className="wa-check" style={{ alignItems: "flex-start" }}>
+      <input type="checkbox" checked={accepted} disabled={disabled} aria-describedby={noticeId} onChange={(event) => onAccept(event.target.checked)} />
+      <span id={noticeId}>Los mensajes de los pacientes se envían a DeepSeek, un proveedor externo. Incluye esto en tu aviso de privacidad.</span>
+    </label>}
+  </>;
+}

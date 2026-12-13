@@ -10,6 +10,7 @@ import { receivedAgo } from "../logic/requests";
 import { chatsTopic } from "../realtime/destinations";
 import { useRealtimeTopic } from "../realtime/useRealtimeTopic";
 import { LiveBadge } from "../components/LiveBadge";
+import { ChatChannelBadge } from "../components/ChatChannelBadge";
 
 const DATE_TIME = new Intl.DateTimeFormat("es-MX", { dateStyle: "short", timeStyle: "short" });
 const TIME = new Intl.DateTimeFormat("es-MX", { timeStyle: "short" });
@@ -278,6 +279,7 @@ export function WhatsAppChatsScreen({
                 >
                   <div className="wa-request-top">
                     <strong>{chatTitle(chat)}</strong>
+                    <ChatChannelBadge channel={chat.channel} />
                     {chat.humanAttention ? (
                       <span className="wa-pill warn">Atención humana</span>
                     ) : chat.unread ? (

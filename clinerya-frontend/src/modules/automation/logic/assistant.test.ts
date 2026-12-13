@@ -7,8 +7,11 @@ const base: ChannelSettingsView = {
   whatsappBusinessAccountId: null,
   accessTokenHint: null,
   appSecretHint: null,
-  geminiApiKeyHint: null,
-  geminiModel: "gemini-2.5-flash",
+  activeAgent: null,
+  agents: [
+    { provider: "GEMINI", displayName: "Gemini", defaultModel: "gemini-4-hydrogen", models: [], hasApiKey: false, apiKeyHint: null, model: null, modelListed: true, verifiedAt: null, requiresDataNotice: false, dataNoticeAcceptedAt: null },
+    { provider: "DEEPSEEK", displayName: "DeepSeek", defaultModel: "deepseek-flash", models: [], hasApiKey: false, apiKeyHint: null, model: null, modelListed: true, verifiedAt: null, requiresDataNotice: true, dataNoticeAcceptedAt: null }
+  ],
   promptMode: "DEFAULT",
   customPrompt: null,
   defaultPrompt: "Cordial y breve.",
@@ -17,7 +20,6 @@ const base: ChannelSettingsView = {
   chatRetentionMonths: 12,
   enabled: false,
   whatsappVerifiedAt: null,
-  geminiVerifiedAt: null,
   missingToEnable: [],
   patientTemplateName: null,
   doctorTemplateName: null,
@@ -43,20 +45,21 @@ describe("assistantStatus", () => {
 
 describe("setupSteps", () => {
   it("marks each step done only when its data is complete", () => {
-    expect(setupSteps(base)).toEqual({ whatsapp: false, gemini: false, tested: false, templates: false });
+    expect(setupSteps(base)).toEqual({ whatsapp: false, agent: false, tested: false, templates: false });
 
     const configured = {
       ...base,
       whatsappPhoneNumberId: "106540352242922",
       accessTokenHint: "••••7890",
       appSecretHint: "••••9876",
-      geminiApiKeyHint: "••••4321",
+      activeAgent: "GEMINI" as const,
+      agents: [{ ...base.agents[0], hasApiKey: true, apiKeyHint: "••••4321" }, base.agents[1]],
       whatsappVerifiedAt: "2026-09-25T15:32:00",
       patientTemplateName: "clinerya_aviso",
       doctorTemplateName: "clinerya_aviso_medico"
     };
-    expect(setupSteps(configured)).toEqual({ whatsapp: true, gemini: true, tested: false, templates: true });
-    expect(setupSteps({ ...configured, geminiVerifiedAt: "2026-09-25T15:33:00" }).tested).toBe(true);
+    expect(setupSteps(configured)).toEqual({ whatsapp: true, agent: true, tested: false, templates: true });
+    expect(setupSteps({ ...configured, agents: [{ ...configured.agents[0], verifiedAt: "2026-09-25T15:33:00" }, configured.agents[1]] }).tested).toBe(true);
   });
 });
 
