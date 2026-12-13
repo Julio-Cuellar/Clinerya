@@ -10,8 +10,8 @@ Recorre la cadena completa con la aplicacion real, PostgreSQL real, RabbitMQ rea
     webhook firmado de Pey -> bandeja -> RISK_PENDING -> fraud.assessment.requested -> worker antifraude real ->
     completed -> PAID -> payment.codi.confirmed -> A5 -> cita BOOKED.
 
-Escenarios: A camino feliz + replay + segundo pago, B monto distinto, C UNKNOWN (Pey caido), D vencimiento del QR
-(B12), E firma invalida. Python 3 estandar, sin dependencias; usa `docker exec` hacia psql y rabbitmqctl.
+Escenarios A–K: flujo de pago, credenciales, aislamiento entre clínicas y cifrado.
+Python 3 estándar, sin dependencias. Usa `docker exec` para consultar PostgreSQL y RabbitMQ.
 
 Uso:  python3 tools/e2e/pey_payment_flow_e2e.py [--keep] [--only A,B,...] [--skip-cleanup-start] [-v]
 Salida: PASS/FAIL por aserciones; codigo de salida 0 solo si todas pasan. Ver tools/e2e/README.md.
@@ -30,11 +30,13 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -42,40 +44,44 @@ import uuid
 
 BASE = os.environ.get("E2E_BASE_URL", "http://localhost:18082")
 PG_CONTAINER = os.environ.get("E2E_PG_CONTAINER", "clinerya-impl-postgres-1")
-PG_DB = os.environ.get("E2E_PG_DB", "medicloud")
+PG_DB = "clinerya_pc_e2e"
 PG_USER = os.environ.get("E2E_PG_USER", "postgres")
 RMQ_CONTAINER = os.environ.get("E2E_RABBIT_CONTAINER", "clinerya-impl-rabbitmq-1")
 FAKEPEY_CONTAINER = os.environ.get("E2E_FAKEPEY_CONTAINER", "clinerya-impl-fakepey-1")
-STACK_DIR = pathlib.Path(os.environ.get("E2E_STACK_DIR", "/home/julio_jcode/Documentos/Clinerya-wt/_briefs/stack"))
+BACKEND_CONTAINER = "clinerya-impl-backend-1"
+STACK_DIR = pathlib.Path(os.environ.get("E2E_STACK_DIR", pathlib.Path(__file__).resolve().parent / "stack-pc"))
 FAKE_PEY_LOG = pathlib.Path(os.environ.get("E2E_FAKE_PEY_LOG", str(STACK_DIR / "fake_pey.log")))
-WEBHOOK_SECRET_FILE = pathlib.Path(os.environ.get("E2E_WEBHOOK_SECRET_FILE", str(STACK_DIR / "test-webhook-secret.txt")))
 LOGIN_EMAIL = os.environ.get("E2E_LOGIN_EMAIL", "demo@medicloud.local")
 LOGIN_PASSWORD = os.environ.get("E2E_LOGIN_PASSWORD", "Demo12345!")  # usuario de desarrollo del stack aislado
-WEBHOOK_URL = BASE + "/api/v1/public/payments/pey/webhook"
-
-# El script solo opera sobre la base del stack aislado de pruebas (nunca la del usuario).
-EXPECTED_PG_PORT_HINT = "clinerya-impl"
+SECOND_EMAIL = "pey-e2e-clinic-b@example.test"
+SECOND_PASSWORD = "Pey-E2e-Only-Clinic-B-123!"
+SECOND_NAME = "Clinica E2E Pey B"
+WEBHOOK_PATH = "/api/v1/public/payments/pey/webhook"
+KEYED_PATH = re.compile(re.escape(WEBHOOK_PATH) + r"/[A-Za-z0-9_-]{43}")
+API_KEYS = {"A": "pey_test_clinic_a_A001", "B": "pey_test_clinic_b_B002"}
+SECRET_FILES = {"A": "test-webhook-secret.txt", "B": "test-webhook-secret-b.txt"}
+SETTINGS_FIELDS = {
+    "hasApiKey", "apiKeyHint", "hasWebhookSecret", "webhookPath", "peyAccountRef", "cashBankAccountId",
+    "active", "canActivate", "connectionVerifiedAt", "webhookVerifiedAt",
+}
 
 PREFIX = "e2e0"                               # prefijo de uuid de todo lo sembrado
 WA_PHONE_PREFIX = "52559999"                  # telefonos de WhatsApp ficticios: 52559999 + 4 digitos por escenario
 
-PATIENT_PHONE = "5599990001"                  # telefono del paciente: 10 digitos
 FIXED_DEPOSIT_CENTS = 15_050                  # $150.50: detecta cualquier redondeo o conversion a double
 SERVICE_PRICE_PESOS = "600.00"
 QR_TTL_SECONDS = 900
 JOB_INTERVAL = 60                             # app.payments.jobs.interval-ms del stack
 PEY_ACCOUNT_REF = "E2E-PEY-ACCOUNT"
-CASH_BANK_ACCOUNT_ID = PREFIX + "0000-0000-4000-8000-0000000000b1"   # bankAccountId ficticio (sin FK)
-
-FIXED = {
-    "service": PREFIX + "0000-0000-4000-8000-0000000000a1",
-    "patient": PREFIX + "0000-0000-4000-8000-0000000000a2",
-}
 
 
 def uid(tag: str = "") -> str:
     """uuid aleatorio con el prefijo e2e0 (para limpiar sin tocar nada ajeno)."""
     return str(uuid.UUID(PREFIX + uuid.uuid4().hex[4:]))
+
+
+def fixture_id(label: str, suffix: str) -> str:
+    return PREFIX + "0000-0000-4000-8000-" + label.lower() + suffix.zfill(11)
 
 
 # ----------------------------------------------------------------------------------------------- reporte
@@ -108,13 +114,12 @@ class Report:
 
     def gap(self, name: str, ok: bool, ref: str, detail: str = "") -> bool:
         """Hueco CONOCIDO y documentado (hallazgo del informe): no falla la corrida salvo con --strict."""
+        if self.strict:
+            return self.check(f"{name} [{ref}]", ok, detail)
         if ok:
             self.passed += 1
             print(f"  PASS  {name}  (el hueco {ref} ya esta cerrado)", flush=True)
             return True
-        if self.strict:
-            self.failed += 1
-            self.failures.append(f"{name} [{ref}]")
         self.gaps.append(f"{ref}: {name}")
         print(f"  HUECO {name}  [{ref}]" + (f"  {detail}" if detail else ""), flush=True)
         return False
@@ -135,9 +140,10 @@ def run(cmd: list[str], stdin: str | None = None, timeout: int = 120) -> subproc
 
 def psql_raw(sql: str) -> str:
     p = run(["docker", "exec", "-i", PG_CONTAINER, "psql", "-X", "-q", "-tA", "-U", PG_USER, "-d", PG_DB,
-             "-v", "ON_ERROR_STOP=1"], stdin=sql)
+             "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate"], stdin=sql)
     if p.returncode != 0:
-        raise RuntimeError(f"psql fallo: {p.stderr.strip()[:600]}\nSQL: {sql[:400]}")
+        state = re.search(r"ERROR:\s+([0-9A-Z]{5})\b", p.stderr)
+        raise RuntimeError(f"psql falló (salida {p.returncode}, SQLSTATE {state[1] if state else 'no disponible'})")
     return p.stdout
 
 
@@ -180,6 +186,8 @@ def db_now() -> dt.datetime:
 
 def queue_stats() -> dict[str, tuple[int, int]]:
     p = run(["docker", "exec", RMQ_CONTAINER, "rabbitmqctl", "list_queues", "-q", "name", "messages", "consumers"])
+    if p.returncode != 0:
+        raise RuntimeError("no se pudieron consultar las colas de RabbitMQ")
     stats = {}
     for line in p.stdout.splitlines():
         parts = line.split()
@@ -196,7 +204,7 @@ def dlq_depth() -> dict[str, int]:
 
 class PeyLog:
     """Lee fake_pey.log desde un desplazamiento (solo las lineas de esta corrida)."""
-    LINE = re.compile(r"^(POST|GET) (\S+)(?: amount=(\S+) exp=(\S+) meta=(.*))?$")
+    LINE = re.compile(r"^(POST|GET) (\S+)(?: amount=(\S+) exp=(\S+) meta=(\S+) key=(\S+))?$")
 
     def __init__(self) -> None:
         self.offset = FAKE_PEY_LOG.stat().st_size if FAKE_PEY_LOG.exists() else 0
@@ -215,7 +223,7 @@ class PeyLog:
             meta = m.group(5) or ""
             intent = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", meta)
             out.append({"method": m.group(1), "path": m.group(2), "amount": m.group(3), "exp": m.group(4),
-                        "meta": meta, "intent": intent.group(1) if intent else None})
+                        "key_hint": m.group(6), "intent": intent.group(1) if intent else None})
         return out
 
     def posts_for(self, intent_id: str) -> list[dict]:
@@ -225,18 +233,33 @@ class PeyLog:
 
 # ----------------------------------------------------------------------------------------------- HTTP / webhook
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+LOCAL_HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
 def http(method: str, url: str, body: bytes | None = None, headers: dict | None = None, timeout: int = 30):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "http" or parts.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("la prueba requiere una URL HTTP local")
     req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with LOCAL_HTTP.open(req, timeout=timeout) as resp:
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as err:
-        return err.code, err.read().decode("utf-8", "replace")
+        with err:
+            return err.code, err.read().decode("utf-8", "replace")
 
 
-def webhook_secret_key() -> bytes:
-    secret = os.environ.get("E2E_WEBHOOK_SECRET") or WEBHOOK_SECRET_FILE.read_text().strip()
-    return base64.b64decode(secret.removeprefix("whsec_"))
+def test_webhook_secret(label: str) -> str:
+    secret = (STACK_DIR / SECRET_FILES[label]).read_text().strip()
+    if not secret.startswith("whsec_") or not base64.b64decode(
+            secret.removeprefix("whsec_"), validate=True).startswith(b"secreto inventado de prueba Pey "):
+        raise RuntimeError("el archivo de webhook debe contener el secreto ficticio del stack-pc")
+    return secret
 
 
 def pesos_text(cents: int) -> str:
@@ -253,17 +276,17 @@ def webhook_body(tx: str, charge: str, cents: int, intent_id: str | None, paid_a
             f'"datePaid":{paid}{meta}}}')
 
 
-def send_webhook(body: str, webhook_id: str | None = None, sign: bool = True, key: bytes | None = None,
+def send_webhook(path: str, key: bytes, body: str, webhook_id: str | None = None, sign: bool = True,
                  timestamp: int | None = None, headers: bool = True):
     wid = webhook_id or ("msg_e2e_" + uuid.uuid4().hex[:12])
     stamp = str(timestamp if timestamp is not None else int(time.time()))
     raw = body.encode()
     hdrs = {"Content-Type": "application/json"}
     if headers:
-        digest = hmac.new(key or webhook_secret_key(), f"{wid}.{stamp}.".encode() + raw, hashlib.sha256).digest()
+        digest = hmac.new(key, f"{wid}.{stamp}.".encode() + raw, hashlib.sha256).digest()
         hdrs.update({"webhook-id": wid, "webhook-timestamp": stamp,
                      "webhook-signature": "v1," + base64.b64encode(digest).decode() if sign else "v1,AAAA"})
-    status, text = http("POST", WEBHOOK_URL, raw, hdrs)
+    status, text = http("POST", BASE + path, raw, hdrs)
     return wid, status, text
 
 
@@ -305,62 +328,163 @@ class StatusWatcher(threading.Thread):
 
 # ----------------------------------------------------------------------------------------------- siembra y limpieza
 
+def api_json(method: str, path: str, expected: int, operation: str, data=None, token: str | None = None):
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    body = json.dumps(data).encode() if data is not None else None
+    status, text = http(method, BASE + path, body, headers)
+    if status != expected:
+        raise RuntimeError(f"{operation} falló (HTTP {status}, esperado {expected})")
+    try:
+        return json.loads(text), text
+    except ValueError:
+        raise RuntimeError(f"{operation} devolvió un cuerpo que no es JSON") from None
+
+
+def backend_logs(since: str) -> str:
+    logs = run(["docker", "logs", "--since", since, BACKEND_CONTAINER])
+    if logs.returncode != 0:
+        raise RuntimeError("no se pudieron leer los logs del backend")
+    return logs.stdout + "\n" + logs.stderr
+
+
+def login(email: str, password: str) -> dict:
+    session, _ = api_json("POST", "/api/v1/auth/login", 200, "inicio de sesión de prueba",
+                          {"email": email, "password": password})
+    return session
+
+
+def second_clinic_session() -> dict:
+    existing = q1(f"SELECT id FROM users.users WHERE email = {L(SECOND_EMAIL)}")
+    if existing is None:
+        since = dt.datetime.now(dt.timezone.utc).isoformat()
+        api_json("POST", "/api/v1/users/register", 201, "registro público de la clínica B",
+                 {"email": SECOND_EMAIL, "password": SECOND_PASSWORD,
+                  "fullName": "Titular de prueba Pey B", "clinicName": SECOND_NAME})
+        pattern = re.compile(r"\[VERIFICACION-DEV\] Código para '" + re.escape(SECOND_EMAIL)
+                             + r"' \(válido hasta [^)]*\): ([A-Z0-9]{6})\b")
+        code = wait_for(lambda: pattern.search(backend_logs(since)), 20)
+        if not code:
+            raise RuntimeError("no apareció el código de registro de B en VERIFICACION-DEV")
+        api_json("POST", "/api/v1/users/verify-email", 200, "verificación de la clínica B",
+                 {"email": SECOND_EMAIL, "token": code[1]})
+    return login(SECOND_EMAIL, SECOND_PASSWORD)
+
+
 class World:
-    """Datos de la clinica de desarrollo y la siembra idempotente de lo minimo."""
+    """Sesión del titular y datos de prueba independientes por clínica."""
 
-    def __init__(self) -> None:
-        clinic = q1("SELECT id FROM clinics.clinics ORDER BY created_at LIMIT 1") or q1("SELECT id FROM clinics.clinics LIMIT 1")
+    def __init__(self, label: str, session: dict) -> None:
+        self.label = label
+        self.token = session["token"]
+        self.patient = fixture_id(label, "2")
+        self.service = fixture_id(label, "1")
+        self.bank = fixture_id(label, "3")
+        self.api_key = API_KEYS[label]
+        self.webhook_secret = test_webhook_secret(label)
+        self.webhook_key = base64.b64decode(self.webhook_secret.removeprefix("whsec_"), validate=True)
+        self.webhook_path = ""
+        owner = L(session["user"]["id"])
+        clinic = wait_for(lambda: q1(f"SELECT id FROM clinics.clinics WHERE owner_user_id = {owner} AND is_active "
+                                     "ORDER BY created_at LIMIT 1"), 20)
         if not clinic:
-            raise RuntimeError("no hay clinica de desarrollo: arranca el stack con APP_DEV_SEED_ENABLED=true")
+            raise RuntimeError(f"la clínica {label} de la sesión de prueba no está activa")
         self.clinic = clinic["id"]
+        self.settings_path = f"/api/v1/clinics/{self.clinic}/payments/pey/settings"
+        if label == "B":
+            api_json("PUT", f"/api/v1/clinics/{self.clinic}/setup", 200, "alta del médico de prueba de B",
+                     {"name": SECOND_NAME, "timezone": "UTC", "responsibleDoctorName": "Titular de prueba Pey B",
+                      "responsibleDoctorProfessionalLicense": "99990002", "ownerIsResponsibleDoctor": True},
+                     self.token)
         doctor = q1(f"SELECT cs.id, cs.user_id FROM staff.clinic_staff cs JOIN staff.doctor_profiles dp "
-                    f"ON dp.clinic_staff_id = cs.id WHERE cs.clinic_id = {L(self.clinic)} AND cs.is_active LIMIT 1")
+                    f"ON dp.clinic_staff_id = cs.id WHERE cs.clinic_id = {L(self.clinic)} "
+                    f"AND cs.user_id = {owner} AND cs.is_active")
         if not doctor:
-            raise RuntimeError("la clinica no tiene un medico activo (doctor_profiles)")
+            raise RuntimeError(f"el titular de la clínica {label} no tiene perfil médico activo")
         self.doctor = doctor["id"]
-        self.token = None
-        self.created_account = False
+        self.owns_settings = False
         self.created_policy = False
-        self.run_started = db_now()
 
-    # --- siembra idempotente (ON CONFLICT) -------------------------------------------------------------
     def seed_fixed(self) -> None:
         c = L(self.clinic)
         # Horario de atencion de 7 dias (Agenda lo exige al agendar la cita pagada).
         days = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
         for index, day in enumerate(days):
             ex(f"INSERT INTO agenda.clinic_schedules (id, clinic_id, day_of_week, open, start_time, end_time) VALUES "
-               f"({L(PREFIX + f'0000-0000-4000-8000-0000000000d{index}')}, {c}, {L(day)}, TRUE, '00:00', '23:59') "
+               f"({L(fixture_id(self.label, f'd{index}'))}, {c}, {L(day)}, TRUE, '00:00', '23:59') "
                f"ON CONFLICT (clinic_id, day_of_week) DO NOTHING")
         # Servicio de catalogo (precio fijo; visible para el asistente: lo exige la cotizacion de anticipo).
         ex(f"INSERT INTO treatments.treatment_catalog_items (id, clinic_id, name, description, category, default_price, "
            f"pricing_type, active, available_in_assistant, estimated_duration_minutes, created_at, updated_at) VALUES "
-           f"({L(FIXED['service'])}, {c}, 'E2E Consulta con anticipo', 'Consulta de prueba de punta a punta del anticipo', "
+           f"({L(self.service)}, {c}, 'E2E Consulta con anticipo', 'Consulta de prueba de punta a punta del anticipo', "
            f"'E2E', {SERVICE_PRICE_PESOS}, 'FIXED', TRUE, TRUE, 30, now(), now()) "
            f"ON CONFLICT (id) DO UPDATE SET active = TRUE, available_in_assistant = TRUE, default_price = {SERVICE_PRICE_PESOS}")
         # Paciente con telefono de 10 digitos.
         ex(f"INSERT INTO patients.patients (id, clinic_id, first_name, last_name_paterno, last_name_materno, gender, "
-           f"date_of_birth, phone, created_at, updated_at) VALUES ({L(FIXED['patient'])}, {c}, 'E2E', 'Pagos', 'Prueba', "
-           f"'FEMALE', '1991-05-05', {L(PATIENT_PHONE)}, now(), now()) ON CONFLICT (id) DO NOTHING")
-        # Cuenta de Pey de la clinica (bankAccountId ficticio) y politica de deposito fija.
-        existing = q1(f"SELECT pey_account_ref, active FROM payments.clinic_pey_accounts WHERE clinic_id = {c}")
-        if existing is None:
-            ex(f"INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id, active) "
-               f"VALUES ({c}, {L(PEY_ACCOUNT_REF)}, {L(CASH_BANK_ACCOUNT_ID)}, TRUE)")
-            self.created_account = True
-        elif existing["pey_account_ref"] != PEY_ACCOUNT_REF and not os.environ.get("E2E_OVERWRITE"):
-            raise RuntimeError("la clinica ya tiene una cuenta de Pey que no es de esta prueba; "
-                               "usa E2E_OVERWRITE=1 solo en un stack aislado")
-        policy = q1(f"SELECT fixed_amount_cents, qr_ttl_seconds FROM payments.deposit_policies WHERE clinic_id = {c}")
+           f"date_of_birth, phone, created_at, updated_at) VALUES ({L(self.patient)}, {c}, 'E2E', 'Pagos', 'Prueba', "
+           f"'FEMALE', '1991-05-05', {L('559999001' + str(1 if self.label == 'A' else 2))}, now(), now()) "
+           "ON CONFLICT (id) DO NOTHING")
+        policy = q1(f"SELECT enabled, mode, fixed_amount_cents, qr_ttl_seconds FROM payments.deposit_policies WHERE clinic_id = {c}")
         if policy is None:
             ex(f"INSERT INTO payments.deposit_policies (clinic_id, enabled, mode, fixed_amount_cents, qr_ttl_seconds) "
                f"VALUES ({c}, TRUE, 'FIXED', {FIXED_DEPOSIT_CENTS}, {QR_TTL_SECONDS})")
             self.created_policy = True
-        elif (policy["fixed_amount_cents"], policy["qr_ttl_seconds"]) != (FIXED_DEPOSIT_CENTS, QR_TTL_SECONDS):
-            if not os.environ.get("E2E_OVERWRITE"):
-                raise RuntimeError("la clinica ya tiene otra politica de deposito; usa E2E_OVERWRITE=1 en un stack aislado")
-            ex(f"UPDATE payments.deposit_policies SET enabled = TRUE, mode = 'FIXED', fixed_amount_cents = "
-               f"{FIXED_DEPOSIT_CENTS}, percent_basis_points = NULL, qr_ttl_seconds = {QR_TTL_SECONDS} WHERE clinic_id = {c}")
+        elif policy != {"enabled": True, "mode": "FIXED", "fixed_amount_cents": FIXED_DEPOSIT_CENTS,
+                        "qr_ttl_seconds": QR_TTL_SECONDS}:
+            raise RuntimeError(f"la clínica {self.label} ya tiene otra política de depósito")
+
+    def settings(self, method: str = "GET", suffix: str = "", data=None):
+        return api_json(method, self.settings_path + suffix, 200,
+                        f"{method} settings{suffix} de la clínica {self.label}", data, self.token)
+
+    def claim_settings(self) -> None:
+        """Comprueba que las filas existentes pertenecen al E2E antes de reemplazarlas o limpiarlas."""
+        c = L(self.clinic)
+        credentials = q1(f"SELECT api_key_fingerprint FROM payments.clinic_pey_credentials WHERE clinic_id = {c}")
+        account = q1(f"SELECT pey_account_ref, cash_bank_account_id FROM payments.clinic_pey_accounts WHERE clinic_id = {c}")
+        if credentials and credentials["api_key_fingerprint"] != hashlib.sha256(self.api_key.encode()).hexdigest():
+            raise RuntimeError(f"la clínica {self.label} ya tiene credenciales ajenas al E2E")
+        if account and account != {"pey_account_ref": PEY_ACCOUNT_REF, "cash_bank_account_id": self.bank}:
+            raise RuntimeError(f"la clínica {self.label} ya tiene una cuenta de Pey ajena al E2E")
+        self.owns_settings = True
+
+    def clear_settings(self) -> None:
+        c = L(self.clinic)
+        ex(f"""
+        BEGIN;
+        DELETE FROM payments.pey_settings_audit WHERE clinic_id = {c};
+        DELETE FROM payments.clinic_pey_accounts WHERE clinic_id = {c};
+        DELETE FROM payments.clinic_pey_credentials WHERE clinic_id = {c};
+        COMMIT;
+        """)
+
+    def configure_pey(self) -> None:
+        self.claim_settings()
+        c = L(self.clinic)
+        # Cuenta elegible real de Contabilidad. Pey se configura exclusivamente por HTTP.
+        ex(f"""
+        INSERT INTO accounting.bank_accounts (id, clinic_id, active, opening_balance, opening_date, created_at,
+            updated_at, currency, account_code, alias, bank_name, account_type, account_kind)
+        VALUES ({L(self.bank)}, {c}, TRUE, 0, CURRENT_DATE, now(), now(), 'MXN', '1020',
+            'E2E CoDi', 'Banco de prueba', 'DEBIT', 'BANK')
+        ON CONFLICT (id) DO NOTHING;
+        """)
+        banks, _ = self.settings(suffix="/bank-accounts")
+        if not isinstance(banks, list) or not any(bank.get("id") == self.bank for bank in banks):
+            raise RuntimeError(f"la cuenta de prueba de {self.label} no aparece entre las elegibles de CoDi")
+        credentials, _ = self.settings("PUT", "/credentials", {"apiKey": self.api_key, "webhookSecret": self.webhook_secret})
+        self.webhook_path = credentials.get("webhookPath") or ""
+        if not KEYED_PATH.fullmatch(self.webhook_path):
+            raise RuntimeError(f"PUT credentials de {self.label} no devolvió un webhookPath válido")
+        account, _ = self.settings("PUT", "/account",
+                                   {"peyAccountRef": PEY_ACCOUNT_REF, "cashBankAccountId": self.bank, "active": True})
+        if account.get("active") is not True or account.get("webhookPath") != self.webhook_path:
+            raise RuntimeError(f"PUT account de {self.label} no activó la cuenta o cambió la ruta del webhook")
+
+    def send_webhook(self, body: str, **kwargs):
+        key = kwargs.pop("key", self.webhook_key)
+        return send_webhook(self.webhook_path, key, body, **kwargs)
 
     def new_request(self, day_offset: int, hour: int, phone: str) -> dict:
         """Solicitud de cita de Automation en PENDING con su hold de Agenda vigente (hora civil = UTC en este stack)."""
@@ -371,50 +495,65 @@ class World:
         ex(f"""
         INSERT INTO automation.conversations (id, clinic_id, phone, state, patient_id, patient_name, doctor_staff_id,
             doctor_name, request_id, created_at, last_activity_at)
-        VALUES ({L(conv)}, {c}, {L(phone)}, 'ESPERANDO_MEDICO', {L(FIXED['patient'])}, 'E2E Pagos', {L(self.doctor)},
+        VALUES ({L(conv)}, {c}, {L(phone)}, 'ESPERANDO_MEDICO', {L(self.patient)}, 'E2E Pagos', {L(self.doctor)},
             'Doctor Demo', {L(rid)}, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'));
         INSERT INTO agenda.slot_holds (id, clinic_id, doctor_staff_id, start_at, end_at, expires_at, reference, status, created_at)
         VALUES ({L(hold)}, {c}, {L(self.doctor)}, {L(start_at.isoformat(sep=' '))}, {L(end_at.isoformat(sep=' '))},
             (now() AT TIME ZONE 'UTC') + interval '30 minutes', {L(rid)}, 'ACTIVE', (now() AT TIME ZONE 'UTC'));
         INSERT INTO automation.appointment_requests (id, clinic_id, conversation_id, patient_id, patient_name, patient_phone,
             doctor_staff_id, doctor_name, start_at, end_at, hold_id, status, created_at, service_id)
-        VALUES ({L(rid)}, {c}, {L(conv)}, {L(FIXED['patient'])}, 'E2E Pagos', {L(phone)}, {L(self.doctor)}, 'Doctor Demo',
+        VALUES ({L(rid)}, {c}, {L(conv)}, {L(self.patient)}, 'E2E Pagos', {L(phone)}, {L(self.doctor)}, 'Doctor Demo',
             {L(start_at.isoformat(sep=' '))}, {L(end_at.isoformat(sep=' '))}, {L(hold)}, 'PENDING',
-            (now() AT TIME ZONE 'UTC'), {L(FIXED['service'])});
+            (now() AT TIME ZONE 'UTC'), {L(self.service)});
         """)
         return {"request": rid, "conversation": conv, "hold": hold, "start": start_at, "end": end_at, "phone": phone}
 
     # --- sesion del medico -------------------------------------------------------------------------------
-    def login(self) -> None:
-        status, text = http("POST", BASE + "/api/v1/auth/login",
-                            json.dumps({"email": LOGIN_EMAIL, "password": LOGIN_PASSWORD}).encode(),
-                            {"Content-Type": "application/json"})
-        if status != 200:
-            raise RuntimeError(f"login del usuario de desarrollo fallo ({status})")
-        self.token = json.loads(text)["token"]
-
     def accept(self, request_id: str):
         return http("POST", f"{BASE}/api/v1/clinics/{self.clinic}/appointment-requests/{request_id}/accept", b"",
                     {"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
 
     # --- limpieza ------------------------------------------------------------------------------------------
-    def cleanup(self) -> None:
-        """Borra solo lo sembrado y los efectos de esas solicitudes (ids e2e0..., telefono ficticio, webhooks msg_e2e_)."""
-        ex(f"""
+    def cleanup_fixtures(self) -> None:
+        if self.owns_settings:
+            self.clear_settings()
+            ex(f"DELETE FROM accounting.bank_accounts WHERE id = {L(self.bank)} AND clinic_id = {L(self.clinic)}")
+        if self.created_policy:
+            ex(f"DELETE FROM payments.deposit_policies WHERE clinic_id = {L(self.clinic)}")
+        ex(f"DELETE FROM agenda.clinic_schedules WHERE clinic_id = {L(self.clinic)} AND id::text LIKE '{PREFIX}%'")
+        ex(f"DELETE FROM treatments.treatment_catalog_items WHERE id = {L(self.service)} AND clinic_id = {L(self.clinic)}")
+        ex(f"DELETE FROM patients.patients WHERE id = {L(self.patient)} AND clinic_id = {L(self.clinic)}")
+
+
+def cleanup_flow(run_started: dt.datetime) -> None:
+    """Borra solicitudes y efectos sembrados por el E2E en su base aislada."""
+    ex(f"""
+        BEGIN;
         CREATE TEMP TABLE e2e_req AS SELECT id, appointment_id, hold_id, conversation_id
             FROM automation.appointment_requests WHERE id::text LIKE '{PREFIX}%';
         CREATE TEMP TABLE e2e_int AS SELECT id FROM payments.payment_intents
             WHERE appointment_request_id IN (SELECT id FROM e2e_req);
         CREATE TEMP TABLE e2e_app AS SELECT id FROM agenda.appointments
             WHERE id IN (SELECT appointment_id FROM e2e_req WHERE appointment_id IS NOT NULL)
-               OR patient_id = {L(FIXED['patient'])};
+               OR patient_id IN ({L(fixture_id("A", "2"))}, {L(fixture_id("B", "2"))});
+        CREATE TEMP TABLE e2e_ticket AS SELECT id FROM cash.cash_tickets
+            WHERE source = 'PEY' AND source_ref IN (SELECT id FROM e2e_int);
+        CREATE TEMP TABLE e2e_journal AS SELECT id FROM accounting.journal_entries
+            WHERE source_event_type = 'PagoRegistrado'
+              AND description IN (SELECT 'Cobro registrado en caja - ticket ' || id::text FROM e2e_ticket);
+        DELETE FROM accounting.journal_lines WHERE journal_entry_id IN (SELECT id FROM e2e_journal);
+        DELETE FROM accounting.journal_entries WHERE id IN (SELECT id FROM e2e_journal);
+        DELETE FROM cash.cash_payment_lines WHERE ticket_id IN (SELECT id FROM e2e_ticket);
+        DELETE FROM cash.cash_tickets WHERE id IN (SELECT id FROM e2e_ticket);
+        DELETE FROM notifications.notifications WHERE source_module = 'PAYMENTS'
+            AND source_key IN (SELECT 'PAYMENT_CASE_' || id::text FROM payments.payment_review_cases
+                               WHERE intent_id IN (SELECT id FROM e2e_int));
         DELETE FROM payments.payment_review_case_log WHERE case_id IN
             (SELECT id FROM payments.payment_review_cases WHERE intent_id IN (SELECT id FROM e2e_int));
         DELETE FROM payments.payment_review_cases WHERE intent_id IN (SELECT id FROM e2e_int);
         DELETE FROM payments.payment_transactions WHERE intent_id IN (SELECT id FROM e2e_int);
         DELETE FROM payments.fraud_reviews WHERE payment_intent_id IN (SELECT id FROM e2e_int);
-        DELETE FROM payments.pey_webhook_inbox WHERE webhook_id LIKE 'msg_e2e_%' OR webhook_id LIKE 'b12-reconcile-%'
-            AND (payment_intent_id IN (SELECT id FROM e2e_int) OR intent_ref IN (SELECT id FROM e2e_int))
+        DELETE FROM payments.pey_webhook_inbox WHERE starts_with(webhook_id, 'msg_e2e_')
             OR payment_intent_id IN (SELECT id FROM e2e_int) OR intent_ref IN (SELECT id FROM e2e_int);
         DELETE FROM payments.payment_intents WHERE id IN (SELECT id FROM e2e_int);
         DELETE FROM payments.consumed_commands WHERE request_id IN (SELECT id FROM e2e_req);
@@ -426,8 +565,9 @@ class World:
         DELETE FROM automation.conversations WHERE id IN (SELECT conversation_id FROM e2e_req) OR phone LIKE '{WA_PHONE_PREFIX}%';
         DELETE FROM agenda.slot_holds WHERE id::text LIKE '{PREFIX}%' OR id IN (SELECT hold_id FROM e2e_req);
         DELETE FROM agenda.appointments WHERE id IN (SELECT id FROM e2e_app);
-        DELETE FROM automation.consumed_events WHERE created_at >= {L(self.run_started.isoformat())};
-        """)
+        DELETE FROM automation.consumed_events WHERE created_at >= {L(run_started.isoformat())};
+        COMMIT;
+    """)
 
 
 # ----------------------------------------------------------------------------------------------- consultas de estado
@@ -460,60 +600,63 @@ def count(sql: str) -> int:
     return int(q1(f"SELECT count(*) AS n FROM ({sql}) s")["n"])
 
 
+def case_notified(intent_id: str, case_type: str) -> bool:
+    return bool(wait_for(lambda: q1(
+        "SELECT 1 FROM notifications.notifications n JOIN payments.payment_review_cases c "
+        "ON n.source_key = 'PAYMENT_CASE_' || c.id::text WHERE n.source_module = 'PAYMENTS' "
+        f"AND c.intent_id = {L(intent_id)} AND c.case_type = {L(case_type)}"), 15))
+
+
 # ----------------------------------------------------------------------------------------------- escenarios
 
-def issue_intent(world: World, label: str, day_offset: int, hour: int, phone: str, peylog: PeyLog) -> dict:
+def issue_intent(world: World, label: str, day_offset: int, hour: int, phone: str) -> dict:
     """Siembra una solicitud, el medico la acepta por REST y espera a que el intent llegue a ISSUED."""
     req = world.new_request(day_offset, hour, phone)
     rid = req["request"]
-    hold_before = q1(f"SELECT expires_at FROM agenda.slot_holds WHERE id = {L(req['hold'])}")["expires_at"]
     holds_updated_before = hold_updates()
     watcher = StatusWatcher(rid, req["hold"])
     watcher.start()
-    status, text = world.accept(rid)
-    R.eq(f"{label}: el medico acepta la solicitud (REST real) -> 200", status, 200)
     try:
+        status, text = world.accept(rid)
+        if not R.eq(f"{label}: el medico acepta la solicitud (REST real) -> 200", status, 200):
+            return {**req, "intent": None}
         body = json.loads(text)
-    except ValueError:
-        body = {}
-    R.eq(f"{label}: la solicitud queda AWAITING_PAYMENT en Automation", body.get("status"), "AWAITING_PAYMENT")
-    outbox_row = request_row(rid)
-    R.check(f"{label}: la solicitud guarda el anticipo cotizado de la politica ({FIXED_DEPOSIT_CENTS} centavos)",
-            outbox_row["deposit_cents"] == FIXED_DEPOSIT_CENTS, f"deposit_cents={outbox_row['deposit_cents']}")
-    intent = wait_intent_status(rid, {"ISSUED", "UNKNOWN", "ISSUE_FAILED", "REVIEW_REQUIRED"}, 40)
-    watcher.stop_flag = True
-    watcher.join(timeout=3)
+        R.eq(f"{label}: la solicitud queda AWAITING_PAYMENT en Automation", body.get("status"), "AWAITING_PAYMENT")
+        outbox_row = request_row(rid)
+        R.eq(f"{label}: la solicitud guarda el anticipo cotizado en centavos",
+             outbox_row["deposit_cents"], FIXED_DEPOSIT_CENTS)
+        intent = wait_intent_status(rid, {"ISSUED", "UNKNOWN", "ISSUE_FAILED", "REVIEW_REQUIRED"}, 40)
+    finally:
+        watcher.stop_flag = True
+        watcher.join(timeout=3)
     R.note(f"{label}: estados del intent observados por sondeo = {watcher.seen}")
     time.sleep(2)   # las estadisticas de PostgreSQL se vuelcan con un breve retraso
     renewed = hold_updates() - holds_updated_before
     R.check(f"{label}: el hold se renueva dos veces (Automation al aceptar y renewHold de Payments al emitir)",
             renewed >= 2 or intent is None, f"UPDATEs sobre agenda.slot_holds durante el escenario = {renewed}")
-    req.update({"watcher": watcher, "hold_before": hold_before, "intent": intent, "accept_body": body})
+    req["intent"] = intent
     if intent is None:
         R.check(f"{label}: Payments crea el intent y lo lleva a ISSUED/UNKNOWN en 40 s", False,
                 f"estado={intent_status(rid)}")
     return req
 
 
-def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
+def scenario_a(world: World, peylog: PeyLog) -> None:
     R.section("A. Camino feliz: aceptar -> intent -> PRE_QR -> Pey -> ISSUED -> webhook -> PAID -> cita BOOKED")
-    req = issue_intent(world, "A", 2, 10, WA_PHONE_PREFIX + "0001", peylog)
+    req = issue_intent(world, "A", 2, 10, WA_PHONE_PREFIX + "0001")
     rid, intent = req["request"], req["intent"]
-    if not intent:
-        return None
+    if not R.eq("A: intent ISSUED", intent and intent["status"], "ISSUED"):
+        return
     iid = intent["id"]
-    R.eq("A: intent ISSUED", intent["status"], "ISSUED")
     R.eq("A: monto del intent en centavos (long)", intent["amount_cents"], FIXED_DEPOSIT_CENTS)
     R.eq("A: canal por defecto QR", intent["channel"], "QR")
     R.eq("A: intento 1", intent["attempt_number"], 1)
     R.check("A: pey_charge_id lo asigna Pey", bool(intent["pey_charge_id"]) and intent["pey_charge_id"].startswith("FAKEQR"),
             str(intent["pey_charge_id"]))
-    R.check("A: qr_payload guardado con el monto exacto", bool(intent["qr_payload"]) and f"AMOUNT-{pesos_text(FIXED_DEPOSIT_CENTS)}" in intent["qr_payload"],
-            str(intent["qr_payload"])[:80])
+    R.check("A: qr_payload guardado con el monto exacto", bool(intent["qr_payload"]) and f"AMOUNT-{pesos_text(FIXED_DEPOSIT_CENTS)}" in intent["qr_payload"])
     R.check("A: patient_hmac seudonimo de 64 hex (no el id del paciente)", bool(re.fullmatch(r"[0-9a-f]{64}", intent["patient_hmac"] or "")))
     R.eq("A: doctor y hold viajan en el intent", (intent["doctor_staff_id"], intent["hold_id"]), (world.doctor, req["hold"]))
     expires = ts(intent["expires_at"])
-    created = ts(intent["created_at"])
     R.check(f"A: expires_at = emision + {QR_TTL_SECONDS} s de la politica", expires is not None
             and abs((expires - ts(intent["updated_at"])).total_seconds() - QR_TTL_SECONDS) < 30,
             f"expires={intent['expires_at']} updated={intent['updated_at']}")
@@ -532,7 +675,7 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
     if posts:
         R.eq("A: monto enviado a Pey en pesos exactos (150.5, sin float ni centavos)", posts[0]["amount"], pesos_text(FIXED_DEPOSIT_CENTS))
         R.eq("A: expiration enviada a Pey = qr_ttl de la politica", posts[0]["exp"], str(QR_TTL_SECONDS))
-        R.check("A: metadata.intentId correlaciona el intent", posts[0]["intent"] == iid, posts[0]["meta"])
+        R.check("A: metadata.intentId correlaciona el intent", posts[0]["intent"] == iid)
     # Automation consume payment.codi.issued
     adopted = wait_for(lambda: (lambda r: r if r["active_intent_id"] == iid and r["status"] == "AWAITING_PAYMENT" else None)(request_row(rid)), 20)
     R.check("A: Automation adopto el intent (active_intent_id) y sigue en AWAITING_PAYMENT", adopted is not None,
@@ -544,7 +687,7 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
                               f"WHERE phone = {L(req['phone'])} AND body LIKE '%FAKE-CODI-QR%' ORDER BY created_at LIMIT 1"), 20)
     R.check("A: mensaje de WhatsApp con el codigo QR encolado en automation.outbound_messages", msg is not None)
     if msg:
-        R.check("A: el mensaje trae el monto en pesos ($150.50)", "$150.50" in msg["body"], msg["body"][:200])
+        R.check("A: el mensaje trae el monto en pesos ($150.50)", "$150.50" in msg["body"])
         R.check("A: el mensaje trae el codigo del QR", intent["qr_payload"] in msg["body"])
     # El destino real del mensaje (Meta) no esta disponible: no debe haber mensajes duplicados del QR
     R.eq("A: un solo mensaje con el QR", count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])} AND body LIKE '%FAKE-CODI-QR%'"), 1)
@@ -565,12 +708,12 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
     body = webhook_body(tx, intent["pey_charge_id"], FIXED_DEPOSIT_CENTS, iid)
     watcher = StatusWatcher(rid)
     watcher.start()
-    wid, status, text = send_webhook(body)
+    wid, status, text = world.send_webhook(body)
     R.eq("A: el webhook firmado se acepta (200)", status, 200)
     inbox = q1(f"SELECT * FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid)}")
     R.check("A: el webhook quedo en la bandeja con transaccion, cobro, monto y intentId", inbox is not None and
             inbox["transaction_id"] == tx and inbox["charge_id"] == intent["pey_charge_id"]
-            and inbox["paid_amount_cents"] == FIXED_DEPOSIT_CENTS and inbox["intent_ref"] == iid, str(inbox)[:300])
+            and inbox["paid_amount_cents"] == FIXED_DEPOSIT_CENTS and inbox["intent_ref"] == iid)
     paid = wait_intent_status(rid, {"PAID", "REVIEW_REQUIRED"}, 60)
     watcher.stop_flag = True
     watcher.join(timeout=3)
@@ -596,11 +739,11 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
     if booked and booked["appointment_id"]:
         appt = q1(f"SELECT id, status, patient_id, doctor_staff_id, scheduled_start, scheduled_end FROM agenda.appointments WHERE id = {L(booked['appointment_id'])}")
         R.check("A: la cita existe en Agenda (SCHEDULED) con paciente, medico y horario del hold", appt is not None
-                and appt["status"] == "SCHEDULED" and appt["patient_id"] == FIXED["patient"]
+                and appt["status"] == "SCHEDULED" and appt["patient_id"] == world.patient
                 and appt["doctor_staff_id"] == world.doctor
-                and ts(appt["scheduled_start"]).replace(tzinfo=None) == req["start"], str(appt))
+                and ts(appt["scheduled_start"]).replace(tzinfo=None) == req["start"])
         R.eq("A: el hold quedo CONSUMED", q1(f"SELECT status FROM agenda.slot_holds WHERE id = {L(req['hold'])}")["status"], "CONSUMED")
-    R.eq("A: una sola cita para el paciente de prueba", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(FIXED['patient'])}"), 1)
+    R.eq("A: una sola cita para el paciente de prueba", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(world.patient)}"), 1)
     conf = wait_for(lambda: count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])} AND body NOT LIKE '%FAKE-CODI-QR%'") >= 1, 20)
     R.check("A: el paciente recibe aviso de la cita confirmada (mensaje encolado)", bool(conf))
 
@@ -609,20 +752,20 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
         "ledger": count(f"SELECT 1 FROM payments.payment_transactions WHERE intent_id = {L(iid)}"),
         "fraud": count(f"SELECT 1 FROM payments.fraud_reviews WHERE payment_intent_id = {L(iid)}"),
         "inbox": count("SELECT 1 FROM payments.pey_webhook_inbox WHERE webhook_id LIKE 'msg_e2e_%'"),
-        "appts": count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(FIXED['patient'])}"),
+        "appts": count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(world.patient)}"),
         "msgs": count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])}"),
     }
-    _wid, status, text = send_webhook(body, webhook_id=wid)
+    _wid, status, text = world.send_webhook(body, webhook_id=wid)
     R.eq("A(a): replay del mismo webhook-id responde 200", status, 200)
-    R.check("A(a): replay reconocido como REPLAY (idempotente)", "REPLAY" in text.upper() or "DUPLICATE" in text.upper(), text[:120])
+    R.check("A(a): replay reconocido como REPLAY (idempotente)", "REPLAY" in text.upper() or "DUPLICATE" in text.upper())
     time.sleep(4)
     R.eq("A(a): replay no agrega filas a la bandeja", count("SELECT 1 FROM payments.pey_webhook_inbox WHERE webhook_id LIKE 'msg_e2e_%'"), before["inbox"])
     R.eq("A(a): replay no agrega al libro mayor", count(f"SELECT 1 FROM payments.payment_transactions WHERE intent_id = {L(iid)}"), before["ledger"])
     R.eq("A(a): replay no repite el antifraude", count(f"SELECT 1 FROM payments.fraud_reviews WHERE payment_intent_id = {L(iid)}"), before["fraud"])
-    R.eq("A(a): replay no crea otra cita", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(FIXED['patient'])}"), before["appts"])
+    R.eq("A(a): replay no crea otra cita", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(world.patient)}"), before["appts"])
     R.eq("A(a): replay no genera mensajes nuevos", count(f"SELECT 1 FROM automation.outbound_messages WHERE phone = {L(req['phone'])}"), before["msgs"])
     # Pey reintenta con OTRO webhook-id pero la misma transaccion: la bandeja la marca DUPLICATE
-    wid_retry, status, text = send_webhook(body)
+    wid_retry, status, text = world.send_webhook(body)
     R.eq("A(a): reintento de Pey con otro webhook-id y la misma transaccion responde 200", status, 200)
     row = q1(f"SELECT status, duplicate_of FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid_retry)}")
     R.check("A(a): la bandeja lo marca DUPLICATE de la fila original", row is not None and row["status"] == "DUPLICATE"
@@ -630,7 +773,7 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
 
     # ---- (b) segundo pago del mismo QR con otra transaccion
     tx2 = "01E2E" + uuid.uuid4().hex[:20].upper()
-    wid2, status, _ = send_webhook(webhook_body(tx2, intent["pey_charge_id"], FIXED_DEPOSIT_CENTS, iid))
+    wid2, status, _ = world.send_webhook(webhook_body(tx2, intent["pey_charge_id"], FIXED_DEPOSIT_CENTS, iid))
     R.eq("A(b): segundo pago (otra transaccion) se acepta en la bandeja", status, 200)
     processed = wait_for(lambda: (lambda r: r if r and r["status"] in ("PROCESSED", "FAILED") else None)(
         q1(f"SELECT status FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid2)}")), 30)
@@ -640,20 +783,18 @@ def scenario_a(world: World, peylog: PeyLog, dlq0: dict) -> dict | None:
     cases = q(f"SELECT case_type, status, transaction_id FROM payments.payment_review_cases WHERE intent_id = {L(iid)}")
     R.check("A(b): se abre un caso de revision manual para el pago duplicado", any(c["transaction_id"] == tx2 for c in cases), str(cases))
     R.eq("A(b): el intent sigue PAID (no vuelve a avanzar)", intent_status(rid), "PAID")
-    R.eq("A(b): sin segunda cita", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(FIXED['patient'])}"), 1)
+    R.eq("A(b): sin segunda cita", count(f"SELECT 1 FROM agenda.appointments WHERE patient_id = {L(world.patient)}"), 1)
     R.eq("A(b): la solicitud sigue BOOKED con la misma cita", request_row(rid)["appointment_id"], booked["appointment_id"] if booked else None)
-    R.gap("A: Cash registra el ticket PEY del anticipo cobrado (payment.codi.confirmed -> cash_tickets source=PEY)",
-          count(f"SELECT 1 FROM cash.cash_tickets WHERE source = 'PEY' AND source_ref = {L(iid)}") == 1, "H4",
-          f"cash_tickets PEY de este intent = {count(f'SELECT 1 FROM cash.cash_tickets WHERE source_ref = {L(iid)}')}")
+    ticket = wait_for(lambda: q1(f"SELECT id FROM cash.cash_tickets WHERE source = 'PEY' AND source_ref = {L(iid)}"), 15)
+    R.gap("A: Cash registra el ticket PEY del anticipo cobrado", ticket is not None, "H4")
     R.gap("A(b): la clinica recibe una notificacion in-app del caso de pago duplicado",
-          count("SELECT 1 FROM notifications.notifications WHERE source_module = 'PAYMENTS'") >= 1, "H2")
+          case_notified(iid, "DUPLICATE"), "H2")
     R.eq("A(b): no hubo segundo antifraude POST_WEBHOOK", count(f"SELECT 1 FROM payments.fraud_reviews WHERE payment_intent_id = {L(iid)} AND stage = 'POST_WEBHOOK'"), 1)
-    return {"req": req, "intent": paid}
 
 
-def scenario_b(world: World, peylog: PeyLog) -> None:
+def scenario_b(world: World) -> None:
     R.section("B. Monto distinto: el webhook trae otro monto -> REVIEW_REQUIRED, nunca PAID")
-    req = issue_intent(world, "B", 3, 11, WA_PHONE_PREFIX + "0002", peylog)
+    req = issue_intent(world, "B", 3, 11, WA_PHONE_PREFIX + "0002")
     rid, intent = req["request"], req["intent"]
     if not intent or intent["status"] != "ISSUED":
         R.check("B: intent ISSUED para el escenario", False, str(intent and intent["status"]))
@@ -661,7 +802,7 @@ def scenario_b(world: World, peylog: PeyLog) -> None:
     iid = intent["id"]
     wrong = FIXED_DEPOSIT_CENTS - 1050     # $140.00 en vez de $150.50
     tx = "01E2E" + uuid.uuid4().hex[:20].upper()
-    wid, status, _ = send_webhook(webhook_body(tx, intent["pey_charge_id"], wrong, iid))
+    wid, status, _ = world.send_webhook(webhook_body(tx, intent["pey_charge_id"], wrong, iid))
     R.eq("B: webhook aceptado", status, 200)
     row = wait_intent_status(rid, {"REVIEW_REQUIRED", "PAID", "RISK_PENDING"}, 40)
     R.eq("B: el intent pasa a REVIEW_REQUIRED (no PAID)", row and row["status"], "REVIEW_REQUIRED")
@@ -678,7 +819,7 @@ def scenario_b(world: World, peylog: PeyLog) -> None:
     verifying = wait_for(lambda: q1(f"SELECT 1 AS x FROM automation.outbound_messages WHERE phone = {L(req['phone'])} AND body LIKE 'Estamos verificando tu pago%'"), 20)
     R.check("B: Automation consume payment.codi.suspended y avisa al paciente que el pago esta en verificacion", verifying is not None)
     R.gap("B: la clinica recibe una notificacion in-app del caso de revision abierto (AMOUNT_MISMATCH)",
-          count("SELECT 1 FROM notifications.notifications WHERE source_module = 'PAYMENTS'") >= 1, "H2")
+          case_notified(iid, "AMOUNT_MISMATCH"), "H2")
     R.eq("B: la solicitud NO se agenda: sigue AWAITING_PAYMENT (suspended solo avisa)", r["status"], "AWAITING_PAYMENT")
     R.eq("B: sin cita para esta solicitud", r["appointment_id"], None)
     R.eq("B: el hold sigue vivo (no se libera ni se consume)", q1(f"SELECT status FROM agenda.slot_holds WHERE id = {L(req['hold'])}")["status"], "ACTIVE")
@@ -689,10 +830,11 @@ def scenario_c_start(world: World, peylog: PeyLog) -> dict | None:
     R.section("C. UNKNOWN: Pey no responde al emitir -> UNKNOWN, sin reemision; un webhook con intentId lo resuelve")
     req = world.new_request(5, 12, WA_PHONE_PREFIX + "0003")
     rid = req["request"]
-    stopped = run(["docker", "stop", "-t", "2", FAKEPEY_CONTAINER])
-    R.eq("C: Pey simulado detenido (docker stop)", stopped.returncode, 0)
     try:
-        status, text = world.accept(rid)
+        stopped = run(["docker", "stop", "-t", "2", FAKEPEY_CONTAINER])
+        if not R.eq("C: Pey simulado detenido (docker stop)", stopped.returncode, 0):
+            return None
+        status, _ = world.accept(rid)
         R.eq("C: el medico acepta (REST) aunque Pey este caido", status, 200)
         row = wait_intent_status(rid, {"UNKNOWN", "ISSUED", "ISSUE_FAILED", "REVIEW_REQUIRED"}, 40)
     finally:
@@ -721,7 +863,7 @@ def scenario_c_finish(world: World, req: dict, peylog: PeyLog) -> None:
     R.eq("C: NO hay reemision: 0 llamadas POST /codi/qr para este intent", len(peylog.posts_for(iid)), 0)
     charge = "E2E-CHG-" + uuid.uuid4().hex[:12]
     tx = "01E2E" + uuid.uuid4().hex[:20].upper()
-    wid, status, _ = send_webhook(webhook_body(tx, charge, FIXED_DEPOSIT_CENTS, iid))
+    wid, status, _ = world.send_webhook(webhook_body(tx, charge, FIXED_DEPOSIT_CENTS, iid))
     R.eq("C: webhook con metadata.intentId aceptado", status, 200)
     row = wait_intent_status(rid, {"PAID", "REVIEW_REQUIRED"}, 60)
     R.eq("C: el webhook resuelve el UNKNOWN: vincula el cobro y llega a PAID", row and row["status"], "PAID")
@@ -733,9 +875,9 @@ def scenario_c_finish(world: World, req: dict, peylog: PeyLog) -> None:
     R.eq("C: aun tras el pago NO hubo reemision en Pey", len(peylog.posts_for(iid)), 0)
 
 
-def scenario_d_start(world: World, peylog: PeyLog) -> dict | None:
+def scenario_d_start(world: World) -> dict | None:
     R.section("D. QR vencido: B12 expira y cierra el intent; Automation libera el hold")
-    req = issue_intent(world, "D", 4, 13, WA_PHONE_PREFIX + "0004", peylog)
+    req = issue_intent(world, "D", 4, 13, WA_PHONE_PREFIX + "0004")
     intent = req["intent"]
     if not intent or intent["status"] != "ISSUED":
         R.check("D: intent ISSUED para el escenario", False, str(intent and intent["status"]))
@@ -747,7 +889,7 @@ def scenario_d_start(world: World, peylog: PeyLog) -> dict | None:
     return req
 
 
-def scenario_d_expire(world: World, req: dict) -> None:
+def scenario_d_expire(req: dict) -> None:
     rid, iid = req["request"], req["intent"]["id"]
     row = wait_intent_status(rid, {"EXPIRED", "CLOSED", "PAID", "REVIEW_REQUIRED"}, JOB_INTERVAL + 60)
     R.eq("D: el job B12 lleva ISSUED -> EXPIRED (getCharge sin pagos)", row and row["status"], "EXPIRED")
@@ -773,19 +915,19 @@ def scenario_e(world: World) -> None:
     R.section("E. Firma invalida / cabeceras / marca de tiempo: 4xx y nada en la bandeja")
     before = count("SELECT 1 FROM payments.pey_webhook_inbox")
     body = webhook_body("01E2ESIGNATURE0000000001", "FAKEQR99999999", FIXED_DEPOSIT_CENTS, uid())
-    wid, status, _ = send_webhook(body, key=b"clave-equivocada-0123456789abcdef")
+    wid, status, _ = world.send_webhook(body, key=b"clave-equivocada-0123456789abcdef")
     R.eq("E: firma de otra clave -> 401", status, 401)
-    wid2, status, _ = send_webhook(body, sign=False)
+    wid2, status, _ = world.send_webhook(body, sign=False)
     R.eq("E: firma mal formada -> 401", status, 401)
-    wid3, status, _ = send_webhook(body, timestamp=int(time.time()) - 3600)
+    wid3, status, _ = world.send_webhook(body, timestamp=int(time.time()) - 3600)
     R.eq("E: marca de tiempo vencida (replay viejo) -> 401", status, 401)
-    wid4, status, _ = send_webhook(body, headers=False)
+    wid4, status, _ = world.send_webhook(body, headers=False)
     R.eq("E: sin cabeceras de webhook -> 400", status, 400)
     # un cuerpo alterado despues de firmar
     signed_wid, signed_ts = "msg_e2e_" + uuid.uuid4().hex[:12], str(int(time.time()))
-    digest = hmac.new(webhook_secret_key(), f"{signed_wid}.{signed_ts}.".encode() + body.encode(), hashlib.sha256).digest()
+    digest = hmac.new(world.webhook_key, f"{signed_wid}.{signed_ts}.".encode() + body.encode(), hashlib.sha256).digest()
     tampered = body.replace(str(pesos_text(FIXED_DEPOSIT_CENTS)), "1")
-    status, _ = http("POST", WEBHOOK_URL, tampered.encode(), {"Content-Type": "application/json", "webhook-id": signed_wid,
+    status, _ = http("POST", BASE + world.webhook_path, tampered.encode(), {"Content-Type": "application/json", "webhook-id": signed_wid,
                      "webhook-timestamp": signed_ts, "webhook-signature": "v1," + base64.b64encode(digest).decode()})
     R.eq("E: cuerpo alterado tras firmar -> 401", status, 401)
     time.sleep(1)
@@ -794,99 +936,251 @@ def scenario_e(world: World) -> None:
         f"SELECT 1 FROM payments.pey_webhook_inbox WHERE webhook_id IN ({L(wid)}, {L(wid2)}, {L(wid3)}, {L(wid4)}, {L(signed_wid)})"), 0)
 
 
+def scenario_f(world: World) -> None:
+    R.section("F. Prueba de conexión de solo lectura al Pey simulado")
+    probe, _ = world.settings("POST", "/test-connection")
+    R.check("F: el 404 de una transacción inexistente confirma la API key", probe.get("status") == "OK")
+    settings, _ = world.settings()
+    R.check("F: la clínica guarda la verificación de conexión", bool(settings.get("connectionVerifiedAt")))
+
+
+def scenario_g(first: World, second: World, peylog: PeyLog) -> dict | None:
+    R.section("G. Dos clínicas emiten con claves distintas")
+    R.check("G: clínicas y rutas de webhook distintas",
+            first.clinic != second.clinic and first.webhook_path != second.webhook_path)
+    intent_b = None
+    for world, phone_suffix in ((first, "0007"), (second, "0008")):
+        req = issue_intent(world, f"G/{world.label}", 6, 10, WA_PHONE_PREFIX + phone_suffix)
+        intent = req["intent"]
+        R.eq(f"G: el intent de {world.label} queda ISSUED", intent and intent["status"], "ISSUED")
+        if intent:
+            R.eq(f"G: el intent pertenece a la clínica {world.label}", intent["clinic_id"], world.clinic)
+            R.eq(f"G: exactamente un POST con la huella de {world.label}",
+                 [post["key_hint"] for post in peylog.posts_for(intent["id"])], [world.api_key[-4:]])
+            if intent["status"] == "ISSUED":
+                adopted = wait_for(lambda: request_row(req["request"])["active_intent_id"] == intent["id"], 20)
+                R.check(f"G: Automation adopta el intent de {world.label}", bool(adopted))
+            if world is second and intent["status"] == "ISSUED":
+                intent_b = intent
+    return intent_b
+
+
+def scenario_h(first: World, second: World, intent_b: dict | None) -> None:
+    R.section("H. El webhook de A no puede liquidar un intent de B")
+    if intent_b is None:
+        req = issue_intent(second, "H/B", 7, 10, WA_PHONE_PREFIX + "0008")
+        intent_b = req["intent"]
+    if not R.check("H: hay un intent ISSUED de B", bool(intent_b and intent_b["status"] == "ISSUED"
+                                                       and intent_b["clinic_id"] == second.clinic)):
+        return
+    iid = intent_b["id"]
+    request_id = intent_b["appointment_request_id"]
+    adopted = wait_for(lambda: request_row(request_id)["active_intent_id"] == iid, 20)
+    R.check("H: Automation adoptó el intent de B antes del webhook", bool(adopted))
+    tx = "01E2E" + uuid.uuid4().hex[:20].upper()
+    body = webhook_body(tx, intent_b["pey_charge_id"], FIXED_DEPOSIT_CENTS, iid)
+    wid, status, _ = send_webhook(second.webhook_path, first.webhook_key, body)
+    R.eq("H: firma de A en la URL de B devuelve 401", status, 401)
+    R.eq("H: la firma rechazada queda fuera de la bandeja", count(
+        f"SELECT 1 FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid)}"), 0)
+
+    wid, status, _ = first.send_webhook(body)
+    R.eq("H: la URL de A acepta su firma y encola para validar el intent", status, 200)
+    mismatch = wait_for(lambda: q1(
+        f"SELECT clinic_id, last_error FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid)} "
+        "AND (last_error IS NOT NULL OR status = 'PROCESSED')"), 30)
+    R.eq("H: la bandeja atribuye la entrega a A", mismatch and mismatch["clinic_id"], first.clinic)
+    R.eq("H: el procesamiento rechaza el intent ajeno", mismatch and mismatch["last_error"], "CLINIC_MISMATCH")
+    state = q1(f"SELECT status, paid_at, paid_amount_cents FROM payments.payment_intents WHERE id = {L(iid)}")
+    R.check("H: el intent de B conserva el pago sin liquidar",
+            state is not None and state["status"] not in {"PAID", "RISK_PENDING"}
+            and state["paid_at"] is None and state["paid_amount_cents"] is None)
+    R.eq("H: sin transacción de libro mayor en B",
+         count(f"SELECT 1 FROM payments.payment_transactions WHERE intent_id = {L(iid)}"), 0)
+    R.eq("H: sin evaluación POST_WEBHOOK en B", count(
+        f"SELECT 1 FROM payments.fraud_reviews WHERE payment_intent_id = {L(iid)} AND stage = 'POST_WEBHOOK'"), 0)
+    R.eq("H: sin cita para el intent de B", request_row(request_id)["appointment_id"], None)
+
+
+def scenario_i(world: World) -> None:
+    R.section("I. Clave de URL desconocida")
+    unknown_path = f"{WEBHOOK_PATH}/{secrets.token_urlsafe(32)}"
+    body = webhook_body("01E2EUNKNOWNHOOKKEY000001", "FAKEQR99999999", FIXED_DEPOSIT_CENTS, uid())
+    wid, status, _ = send_webhook(unknown_path, world.webhook_key, body)
+    R.eq("I: una ruta desconocida devuelve 404", status, 404)
+    R.eq("I: el webhook queda fuera de la bandeja", count(
+        f"SELECT 1 FROM payments.pey_webhook_inbox WHERE webhook_id = {L(wid)}"), 0)
+
+
+def scenario_j(world: World, peylog: PeyLog) -> None:
+    R.section("J. Emisión con clínica sin credenciales")
+    world.claim_settings()
+    world.clear_settings()
+    settings, _ = world.settings()
+    R.check("J: B carece de API key y secreto",
+            settings.get("hasApiKey") is False and settings.get("hasWebhookSecret") is False)
+    req = world.new_request(8, 10, WA_PHONE_PREFIX + "0010")
+    rid = req["request"]
+    status, _ = world.accept(rid)
+    R.eq("J: Automation acepta la solicitud", status, 200)
+    intent = wait_intent_status(rid, {"ISSUE_FAILED", "UNKNOWN", "ISSUED", "REVIEW_REQUIRED"}, 40)
+    R.eq("J: la emisión termina en ISSUE_FAILED", intent and intent["status"], "ISSUE_FAILED")
+    if intent:
+        R.check("J: no se generó cargo ni se llamó a Pey",
+                intent["pey_charge_id"] is None and not peylog.posts_for(intent["id"]))
+        R.eq("J: el fallo indica falta de configuración", intent["failure_reason"], "PEY_ACCOUNT_NOT_CONFIGURED")
+    failed = wait_for(lambda: request_row(rid)["status"] == "PAYMENT_FAILED", 30)
+    R.check("J: Automation recibe el fallo de emisión", bool(failed))
+
+
+def scenario_k(worlds: list[World], log_since: str) -> None:
+    R.section("K. Los secretos solo entran por la API y se almacenan cifrados")
+    secrets_in_use = {secret for world in worlds for secret in
+                      (world.api_key, world.webhook_secret, world.webhook_secret.removeprefix("whsec_"))}
+    for world in worlds:
+        view, raw = world.settings()
+        R.check(f"K: GET settings de {world.label} solo devuelve los campos públicos",
+                isinstance(view, dict) and set(view) == SETTINGS_FIELDS
+                and not any(secret in raw for secret in secrets_in_use))
+        R.check(f"K: GET settings de {world.label} confirma ambos secretos y muestra la huella",
+                view.get("hasApiKey") is True and view.get("hasWebhookSecret") is True
+                and view.get("apiKeyHint") == "****" + world.api_key[-4:])
+        row = q1(f"SELECT api_key_enc, webhook_secret_enc, to_jsonb(c)::text AS contents "
+                 f"FROM payments.clinic_pey_credentials c WHERE clinic_id = {L(world.clinic)}")
+        R.check(f"K: ambas columnas de {world.label} tienen cifrado ENC_GCM_V2",
+                row is not None and all(isinstance(value, str) and value.startswith("ENC_GCM_V2:")
+                                        for value in (row["api_key_enc"], row["webhook_secret_enc"])))
+        R.check(f"K: ninguna columna de {world.label} guarda los secretos en claro",
+                row is not None and not any(secret in row["contents"] for secret in secrets_in_use))
+    log = backend_logs(log_since)
+    R.check("K: el backend no escribió claves ni secretos de prueba en los logs",
+            not any(secret in log for secret in secrets_in_use))
+
+
 # ----------------------------------------------------------------------------------------------- principal
 
 def preflight() -> None:
     R.section("0. Precondiciones del stack")
-    names = run(["docker", "ps", "--format", "{{.Names}}"]).stdout.split()
-    for container in (PG_CONTAINER, RMQ_CONTAINER, FAKEPEY_CONTAINER, "clinerya-impl-backend-1", "clinerya-impl-antifraud-worker-1"):
-        R.check(f"contenedor {container} en ejecucion", container in names)
-    if not all(c in names for c in (PG_CONTAINER, RMQ_CONTAINER, FAKEPEY_CONTAINER)):
-        raise SystemExit("stack incompleto: no se continua")
-    R.check("la base es la del stack aislado (no la del usuario)", PG_CONTAINER.startswith(EXPECTED_PG_PORT_HINT), PG_CONTAINER)
+    containers = (PG_CONTAINER, RMQ_CONTAINER, FAKEPEY_CONTAINER, BACKEND_CONTAINER, "clinerya-impl-antifraud-worker-1")
+    if not all(container.startswith("clinerya-impl-") for container in containers):
+        raise RuntimeError("usa los contenedores clinerya-impl de stack-pc")
+    for container in containers:
+        info = run(["docker", "inspect", "--format",
+                    '{{.State.Running}} {{index .Config.Labels "com.docker.compose.project.config_files"}}', container])
+        running, _, configs = info.stdout.strip().partition(" ")
+        expected = (STACK_DIR / "compose.yml").resolve()
+        matches = any(pathlib.Path(config).resolve() == expected for config in configs.split(",") if config)
+        R.check(f"{container} en ejecución desde el compose de stack-pc", info.returncode == 0 and running == "true" and matches)
+    if R.failed:
+        raise RuntimeError("stack-pc incompleto o se usó otro archivo Compose")
+    if not q1(f"SELECT 1 AS ok WHERE current_database() = {L(PG_DB)}"):
+        raise RuntimeError("no se pudo comprobar la base dedicada del E2E")
     stats = queue_stats()
     for queue in ("payments.request.resolved", "payments.fraud.assessment.completed", "payments.fraud.assessment.requested",
                   "automation.payment.codi.issued", "automation.payment.codi.confirmed", "payments.retry.requested"):
         R.check(f"cola {queue} con consumidor", stats.get(queue, (0, 0))[1] >= 1, str(stats.get(queue)))
-    R.check("el worker antifraude real consume fraud.assessment.requested", stats.get("payments.fraud.assessment.requested", (0, 0))[1] >= 1)
-    R.check("hay un secreto de webhook de prueba disponible", bool(os.environ.get("E2E_WEBHOOK_SECRET")) or WEBHOOK_SECRET_FILE.exists())
-    R.check("el log del Pey simulado esta disponible", FAKE_PEY_LOG.exists(), str(FAKE_PEY_LOG))
+    R.check("los dos secretos ficticios están disponibles", test_webhook_secret("A") != test_webhook_secret("B"))
+    R.check("el log del Pey simulado está disponible", FAKE_PEY_LOG.is_file())
+    if R.failed:
+        raise RuntimeError("faltan precondiciones del E2E")
+
+
+def check_transverse(dlq_before: dict, log_since: str) -> None:
+    R.section("Efectos transversales")
+
+    def pending_messages():
+        return {key: stats[0] for key, stats in queue_stats().items() if not key.endswith(".dlq")
+                and stats[0] > 0 and key.startswith(("payments.", "automation.", "cash.", "accounting."))}
+
+    R.check("las colas de pagos y sus consumidores quedaron drenadas",
+            bool(wait_for(lambda: not pending_messages(), 30, 2)))
+    grown = {key: (dlq_before.get(key, 0), depth) for key, depth in dlq_depth().items()
+             if depth > dlq_before.get(key, 0)}
+    R.check("ninguna DLQ de RabbitMQ creció durante la corrida", not grown, str(grown))
+    log = backend_logs(log_since)
+    errors = sum(" ERROR " in line and ("payments" in line.lower() or "automation" in line.lower())
+                 for line in log.splitlines())
+    R.check("el backend no registró ERROR de Payments/Automation durante la corrida", errors == 0, f"líneas={errors}")
+    R.check("el backend no escribió el texto del QR en sus logs", "FAKE-CODI-QR" not in log)
+    R.gap("el backend no escribió teléfonos de prueba en sus logs", WA_PHONE_PREFIX not in log, "H1")
 
 
 def main() -> int:
     global R
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--keep", action="store_true", help="no borra lo sembrado al terminar (depuracion)")
-    parser.add_argument("--only", default="A,B,C,D,E", help="escenarios a correr, p. ej. A,B (C y D comparten espera)")
-    parser.add_argument("--skip-cleanup-start", action="store_true", help="no limpia restos de una corrida anterior")
-    parser.add_argument("--strict", action="store_true", help="los huecos conocidos (HUECO) tambien hacen fallar la corrida")
+    parser.add_argument("--keep", action="store_true", help="conserva los datos sembrados al terminar")
+    parser.add_argument("--only", default="A,B,C,D,E,F,G,H,I,J,K", help="escenarios separados por comas, p. ej. G,H,J")
+    parser.add_argument("--skip-cleanup-start", action="store_true", help="omite la limpieza inicial de solicitudes")
+    parser.add_argument("--strict", action="store_true", help="reporta toda regresión como FAIL")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    only = {s.strip().upper() for s in args.only.split(",")}
+    if only - set("ABCDEFGHIJK"):
+        parser.error("--only admite una lista de escenarios de A a K")
     R = Report(args.verbose)
     R.strict = args.strict
-    only = {s.strip().upper() for s in args.only.split(",")}
 
-    preflight()
-    world = World()
-    R.note(f"clinica de desarrollo {world.clinic}, medico {world.doctor}")
-    peylog = PeyLog()
+    log_since = dt.datetime.now(dt.timezone.utc).isoformat()
+    run_started = None
+    worlds = []
     try:
+        preflight()
+        run_started = db_now()
+        peylog = PeyLog()
         if not args.skip_cleanup_start:
-            world.cleanup()
-        world.seed_fixed()
-        world.login()
-        dlq0 = dlq_depth()
-        context: dict = {}
+            cleanup_flow(run_started)
+        dlq_before = dlq_depth()
+        first = World("A", login(LOGIN_EMAIL, LOGIN_PASSWORD))
+        worlds.append(first)
+        first.seed_fixed()
+        first.configure_pey()
+
         if "E" in only:
-            scenario_e(world)
+            scenario_e(first)
         if "A" in only:
-            context["A"] = scenario_a(world, peylog, dlq0)
+            scenario_a(first, peylog)
         if "B" in only:
-            scenario_b(world, peylog)
-        c_req = scenario_c_start(world, peylog) if "C" in only else None
-        d_req = scenario_d_start(world, peylog) if "D" in only else None
-        if c_req or d_req:
-            # un ciclo de jobs de B12 (60 s) corre mientras el UNKNOWN espera; asi se prueba que no reemite
-            if d_req:
-                scenario_d_expire(world, d_req)
-            elif c_req:
-                time.sleep(JOB_INTERVAL + 15)
+            scenario_b(first)
+        c_req = scenario_c_start(first, peylog) if "C" in only else None
+        d_req = scenario_d_start(first) if "D" in only else None
+        if d_req:
+            scenario_d_expire(d_req)
+        elif c_req:
+            time.sleep(JOB_INTERVAL + 15)
         if c_req:
-            # al menos un ciclo completo de jobs desde que el intent esta UNKNOWN
-            scenario_c_finish(world, c_req, peylog)
-        R.section("Efectos transversales")
-        dlq1 = dlq_depth()
-        grown = {k: (dlq0.get(k, 0), v) for k, v in dlq1.items() if v > dlq0.get(k, 0)}
-        R.check("ninguna cola DLQ de RabbitMQ crecio durante la corrida (nada se descarto en silencio)", not grown, str(grown))
-        stats = queue_stats()
-        pending = {k: v[0] for k, v in stats.items() if not k.endswith(".dlq") and v[0] > 0 and k.startswith(("payments.", "automation."))}
-        R.check("las colas de Payments/Automation quedaron drenadas", not pending, str(pending))
-        log = run(["docker", "logs", "--since", "20m", "clinerya-impl-backend-1"]).stdout
-        errors = [line for line in (log + run(["docker", "logs", "--since", "20m", "clinerya-impl-backend-1"]).stderr).splitlines()
-                  if " ERROR " in line and ("payments" in line.lower() or "automation" in line.lower())]
-        R.check("el backend no registro ERROR de payments/automation durante la corrida", not errors,
-                "; ".join(e[-160:] for e in errors[:3]))
-        leaked_qr = [line for line in log.splitlines() if "FAKE-CODI-QR" in line]
-        R.check("el backend no escribio el texto del QR en sus logs", not leaked_qr, leaked_qr[0][-120:] if leaked_qr else "")
-        leaked_phone = [line for line in log.splitlines() if WA_PHONE_PREFIX in line]
-        R.gap("el backend no escribio telefonos de pacientes en sus logs (sin PII; DebugEventListener, corregido en esta rama)", not leaked_phone, "H1",
-                f"{len(leaked_phone)} lineas, p. ej. logger={leaked_phone[0].split(' : ')[0][-40:]}" if leaked_phone else "")
+            scenario_c_finish(first, c_req, peylog)
+        if "F" in only:
+            scenario_f(first)
+        if "I" in only:
+            scenario_i(first)
+        if only & {"G", "H", "J", "K"}:
+            second = World("B", second_clinic_session())
+            worlds.append(second)
+            second.seed_fixed()
+            # B debe probar el fallo de emisión antes de que se instalen sus credenciales.
+            if "J" in only:
+                scenario_j(second, peylog)
+            if only & {"G", "H", "K"}:
+                second.configure_pey()
+            intent_b = scenario_g(first, second, peylog) if "G" in only else None
+            if "H" in only:
+                scenario_h(first, second, intent_b)
+        check_transverse(dlq_before, log_since)
+        if "K" in only:
+            scenario_k(worlds, log_since)
+    except RuntimeError as error:
+        R.check("la corrida terminó sus escenarios", False, str(error))
+    except Exception as error:
+        R.check("la corrida terminó sus escenarios", False, type(error).__name__)
     finally:
-        if run(["docker", "ps", "--format", "{{.Names}}"]).stdout.split().count(FAKEPEY_CONTAINER) == 0:
-            run(["docker", "start", FAKEPEY_CONTAINER])
-        if not args.keep:
+        if run_started is not None and not args.keep:
             try:
-                world.cleanup()
-                if world.created_account:
-                    ex(f"DELETE FROM payments.clinic_pey_accounts WHERE clinic_id = {L(world.clinic)} AND pey_account_ref = {L(PEY_ACCOUNT_REF)}")
-                if world.created_policy:
-                    ex(f"DELETE FROM payments.deposit_policies WHERE clinic_id = {L(world.clinic)}")
-                ex(f"DELETE FROM agenda.clinic_schedules WHERE id::text LIKE '{PREFIX}%'")
-                ex(f"DELETE FROM treatments.treatment_catalog_items WHERE id = {L(FIXED['service'])}")
-                ex(f"DELETE FROM patients.patients WHERE id = {L(FIXED['patient'])}")
-                print("\n  limpieza: lo sembrado se borro", flush=True)
-            except Exception as failure:  # la limpieza nunca oculta el resultado
-                print(f"\n  limpieza incompleta: {failure}", flush=True)
+                cleanup_flow(run_started)
+                for world in worlds:
+                    world.cleanup_fixtures()
+                print("\n  limpieza: se borraron las operaciones de prueba", flush=True)
+            except Exception as error:
+                R.check("limpieza de los datos de prueba", False, type(error).__name__)
     print(f"\nRESULTADO: {R.passed} PASS, {R.failed} FAIL, {len(R.gaps)} HUECOS conocidos", flush=True)
     for gap in R.gaps:
         print(f"  ~ {gap}")
