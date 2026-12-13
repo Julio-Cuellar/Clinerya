@@ -56,17 +56,20 @@ public class JdbcPaymentJobsStore implements PaymentJobsStore {
 
     /**
      * Bloquea el cierre si hay una fila RECEIVED/FAILED del cobro o del intent, o una UNPARSEABLE cuyo cuerpo menciona el
-     * cobro o el intent. {@code strpos} compara el texto literal (sin comodines de LIKE).
+     * cobro o el intent. {@code strpos} compara el texto literal (sin comodines de LIKE). Solo cuentan las filas sin clinica
+     * (historicas o de la ruta global) o de la clinica del intent: un aviso rechazado de otra clinica no aplaza el cierre.
      */
     private static final String UNRESOLVED_INBOX = """
             SELECT EXISTS (
-                SELECT 1 FROM payments.pey_webhook_inbox
-                 WHERE status IN ('RECEIVED', 'FAILED')
-                   AND ((?::text IS NOT NULL AND charge_id = ?) OR intent_ref = ?)
+                SELECT 1 FROM payments.pey_webhook_inbox w
+                 WHERE w.status IN ('RECEIVED', 'FAILED')
+                   AND ((?::text IS NOT NULL AND w.charge_id = ?) OR w.intent_ref = ?)
+                   AND (w.clinic_id IS NULL OR w.clinic_id = (SELECT clinic_id FROM payments.payment_intents WHERE id = ?))
                 UNION ALL
-                SELECT 1 FROM payments.pey_webhook_inbox
-                 WHERE status = 'UNPARSEABLE'
-                   AND ((?::text IS NOT NULL AND strpos(raw_body, ?) > 0) OR strpos(raw_body, ?) > 0)
+                SELECT 1 FROM payments.pey_webhook_inbox w
+                 WHERE w.status = 'UNPARSEABLE'
+                   AND ((?::text IS NOT NULL AND strpos(w.raw_body, ?) > 0) OR strpos(w.raw_body, ?) > 0)
+                   AND (w.clinic_id IS NULL OR w.clinic_id = (SELECT clinic_id FROM payments.payment_intents WHERE id = ?))
             )
             """;
 
@@ -115,7 +118,7 @@ public class JdbcPaymentJobsStore implements PaymentJobsStore {
     public boolean hasUnresolvedInbox(UUID intentId, String chargeId) {
         String intent = intentId.toString();
         Boolean blocked = jdbc.queryForObject(UNRESOLVED_INBOX, Boolean.class,
-                chargeId, chargeId, intentId, chargeId, chargeId == null ? "" : chargeId, intent);
+                chargeId, chargeId, intentId, intentId, chargeId, chargeId == null ? "" : chargeId, intent, intentId);
         return Boolean.TRUE.equals(blocked);
     }
 

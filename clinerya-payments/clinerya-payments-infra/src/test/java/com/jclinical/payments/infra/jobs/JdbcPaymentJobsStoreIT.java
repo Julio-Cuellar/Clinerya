@@ -178,6 +178,26 @@ class JdbcPaymentJobsStoreIT {
     }
 
     @Test
+    void inboxRowsOfAnotherClinicNeverBlockTheClosureOfAnIntent() {
+        UUID id = seed("ISSUED", T0, "qr_9", T0.minusSeconds(900), "QR");
+        UUID other = UUID.randomUUID();
+        inbox("w_foreign_failed", "FAILED", "qr_9", id, "{}");
+        jdbc.update("UPDATE payments.pey_webhook_inbox SET clinic_id = ? WHERE webhook_id = 'w_foreign_failed'", other);
+        inbox("w_foreign_unparseable", "UNPARSEABLE", null, null, "{\"chargeId\":\"qr_9\"}");
+        jdbc.update("UPDATE payments.pey_webhook_inbox SET clinic_id = ? WHERE webhook_id = 'w_foreign_unparseable'", other);
+        assertFalse(store.hasUnresolvedInbox(id, "qr_9"),
+                "un aviso rechazado de otra clinica no debe aplazar para siempre el cierre de este intent");
+
+        inbox("w_own", "RECEIVED", "qr_9", null, "{}");
+        jdbc.update("UPDATE payments.pey_webhook_inbox SET clinic_id = ? WHERE webhook_id = 'w_own'", CLINIC);
+        assertTrue(store.hasUnresolvedInbox(id, "qr_9"));
+        jdbc.update("DELETE FROM payments.pey_webhook_inbox WHERE webhook_id = 'w_own'");
+
+        inbox("w_legacy", "RECEIVED", "qr_9", null, "{}");
+        assertTrue(store.hasUnresolvedInbox(id, "qr_9"), "las filas historicas sin clinica siguen bloqueando");
+    }
+
+    @Test
     void anUnparseableRowBlocksOnlyWhenItsBodyMentionsTheChargeOrTheIntent() {
         UUID id = seed("ISSUED", T0, "qr_77", T0.minusSeconds(900), "QR");
         inbox("w_garbage", "UNPARSEABLE", null, null, "esto no es json de otro cobro");
