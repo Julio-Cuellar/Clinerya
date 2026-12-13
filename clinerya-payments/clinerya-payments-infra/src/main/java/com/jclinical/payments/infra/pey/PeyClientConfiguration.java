@@ -19,9 +19,9 @@ public class PeyClientConfiguration {
     @ConditionalOnProperty(name = "app.payments.pey.base-url")
     PeyClientProvider peyClientProvider(
             @Value("${app.payments.pey.base-url}") String baseUrl,
-            @Value("${app.payments.pey.connect-timeout-ms:1000}") long connectTimeoutMs,
-            @Value("${app.payments.pey.read-timeout-ms:3000}") long readTimeoutMs,
-            @Value("${app.payments.pey.total-timeout-ms:5000}") long totalTimeoutMs,
+            @Value("${app.payments.pey.connect-timeout-ms:3000}") long connectTimeoutMs,
+            @Value("${app.payments.pey.read-timeout-ms:15000}") long readTimeoutMs,
+            @Value("${app.payments.pey.total-timeout-ms:20000}") long totalTimeoutMs,
             ClinicPeyCredentialsPort credentials,
             ObjectMapper mapper) {
         return new ClinicPeyClientProvider(credentials, URI.create(baseUrl), mapper, Clock.systemUTC(),
