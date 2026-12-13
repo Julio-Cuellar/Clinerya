@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Prueba contra PostgreSQL real con M1 aplicada (V20261212_1110). Opcional: solo corre si se define
+ * Prueba contra PostgreSQL real con M1 y F1 aplicadas. Opcional: solo corre si se define
  * {@code PAYMENTS_IT_JDBC_URL} (y, si hace falta, {@code PAYMENTS_IT_JDBC_USER} y
  * {@code PAYMENTS_IT_JDBC_PASSWORD}). Usar una base desechable: borra las dos tablas de M1.
  */
@@ -67,6 +67,19 @@ class DepositPolicyAndAccountIT {
 
         assertThrows(org.springframework.dao.DuplicateKeyException.class,
                 () -> accounts.save(new ClinicPeyAccount(CLINIC_2, "acct_1", BANK, true)));
+    }
+
+    @Test
+    void twoClinicsCanSaveAccountsWithoutAPeyReference() {
+        ClinicPeyAccount first = new ClinicPeyAccount(CLINIC, null, BANK, true);
+        ClinicPeyAccount second = new ClinicPeyAccount(CLINIC_2, null, BANK, false);
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
+
+        accounts.save(first);
+        accounts.save(second);
+
+        assertEquals(Optional.of(first), accounts.findByClinic(CLINIC));
+        assertEquals(Optional.of(second), accounts.findByClinic(CLINIC_2));
     }
 
     @Test

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Prueba de esquema de M1 (V20261212_1110__payments_accounts_deposit_policy.sql). Requiere PostgreSQL
 # con createdb/dropdb/psql en el PATH (mismo patron que payments_m2_schema_test.sh).
-# Escenarios: A) base vacia; B) base con datos previos de payments (M2 + M-unknown); C) reversion y
-# reaplicacion. M1 no depende de otras tablas: tambien se aplica sola.
+# Escenarios: A) M1 y actualizacion de cuentas por F1; B) base con datos previos de payments
+# (M2 + M-unknown); C) reversion y reaplicacion de M1.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -10,6 +10,7 @@ migration_dir="$repo_root/clinerya-app/src/main/resources/db/migration"
 m2="$migration_dir/V20261209_2100__payments_intents_and_fraud_reviews.sql"
 m_unknown="$migration_dir/V20261212_1100__payments_m_unknown.sql"
 migration="$migration_dir/V20261212_1110__payments_accounts_deposit_policy.sql"
+credentials_migration="$migration_dir/V20261214_0900__payments_pey_credentials.sql"
 suffix="${BASHPID:-$$}"
 dbs=()
 
@@ -28,7 +29,7 @@ fail() {
 # Crea una base temporal y deja su nombre en la variable NEW_DB. No se invoca dentro de $(...): un
 # subshell perderia el registro en dbs y cleanup no borraria las bases.
 new_db() {
-    NEW_DB="m1_test_${1}_${suffix}"
+    NEW_DB="pca_m1_${1}_${suffix}"
     dbs+=("$NEW_DB")
     createdb -- "$NEW_DB"
 }
@@ -61,7 +62,10 @@ psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$migration" >/dev/null
 
 run "$db_a" "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id)
              VALUES ('$clinic', 'acct_1', '$bank');"
-printf 'PASS: cuenta valida aceptada (active=TRUE por defecto, api_key_ref NULL)\n'
+printf 'PASS: cuenta valida aceptada\n'
+psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$credentials_migration" >/dev/null
+assert_scalar "$db_a" 'F1 conserva la cuenta previa' \
+    "SELECT count(*) FROM payments.clinic_pey_accounts WHERE clinic_id = '$clinic' AND pey_account_ref = 'acct_1' AND cash_bank_account_id = '$bank';" '1'
 assert_scalar "$db_a" 'active vale TRUE por defecto' \
     "SELECT active::int FROM payments.clinic_pey_accounts WHERE clinic_id = '$clinic';" '1'
 assert_rejected "$db_a" 'una clinica no puede tener dos cuentas' 'clinic_pey_accounts_pkey' \
@@ -70,10 +74,17 @@ assert_rejected "$db_a" 'una cuenta de Pey no puede pertenecer a dos clinicas' '
     "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id) VALUES ('$clinic2', 'acct_1', '$bank');"
 assert_rejected "$db_a" 'cash_bank_account_id es obligatorio' 'cash_bank_account_id' \
     "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref) VALUES ('$clinic2', 'acct_9');"
-assert_rejected "$db_a" 'pey_account_ref vacio o con espacios en los extremos se rechaza' 'ck_clinic_pey_accounts_account_ref' \
+assert_rejected "$db_a" 'pey_account_ref con espacios en los extremos se rechaza' 'ck_clinic_pey_accounts_account_ref' \
     "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id) VALUES ('$clinic2', ' acct', '$bank');"
-assert_rejected "$db_a" 'api_key_ref en blanco se rechaza' 'ck_clinic_pey_accounts_key_ref' \
-    "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id, api_key_ref) VALUES ('$clinic2', 'acct_9', '$bank', '  ');"
+assert_rejected "$db_a" 'pey_account_ref vacio se rechaza' 'ck_clinic_pey_accounts_account_ref' \
+    "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id) VALUES ('$clinic2', '', '$bank');"
+assert_rejected "$db_a" 'pey_account_ref de solo espacios se rechaza' 'ck_clinic_pey_accounts_account_ref' \
+    "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id) VALUES ('$clinic2', '   ', '$bank');"
+run "$db_a" "INSERT INTO payments.clinic_pey_accounts (clinic_id, pey_account_ref, cash_bank_account_id)
+             VALUES ('$clinic2', NULL, '$bank');"
+printf 'PASS: pey_account_ref nulo se acepta\n'
+assert_scalar "$db_a" 'F1 retira la columna api_key_ref' \
+    "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'payments' AND table_name = 'clinic_pey_accounts' AND column_name = 'api_key_ref';" '0'
 
 run "$db_a" "INSERT INTO payments.deposit_policies (clinic_id, enabled, mode, fixed_amount_cents, qr_ttl_seconds)
              VALUES ('$clinic', TRUE, 'FIXED', 1, 1800);"
