@@ -52,4 +52,11 @@ class JdbcAgentCredentialsIT {
         assertTrue(repository.find(CLINIC,AgentProvider.DEEPSEEK).isEmpty());
         assertTrue(repository.find(CLINIC,AgentProvider.GEMINI).isPresent());
     }
+
+    @Test void anAgentWithoutVerificationOrNoticeReadsNullDates() {
+        repository.save(new AgentCredentials(CLINIC,AgentProvider.DEEPSEEK,"deepseek_test_0000","deepseek-flash"),null,null,null,NOW);
+        assertNull(repository.verifiedAt(CLINIC,AgentProvider.DEEPSEEK));
+        assertNull(repository.noticeAcceptedAt(CLINIC,AgentProvider.DEEPSEEK));
+        assertNull(repository.verifiedAt(CLINIC,AgentProvider.GEMINI));
+    }
 }

@@ -69,7 +69,7 @@ public class JdbcAgentCredentialsRepository implements AgentCredentialsPort {
 
     private LocalDateTime timestampValue(UUID clinicId, AgentProvider provider, String column) {
         return jdbc.query("SELECT " + column + " FROM automation.clinic_agent_credentials WHERE clinic_id=? AND provider=?",
-                        (rs, n) -> localDateTime(rs.getTimestamp(1)), clinicId, provider.name()).stream().findFirst().orElse(null);
+                rs -> rs.next() ? localDateTime(rs.getTimestamp(1)) : null, clinicId, provider.name());
     }
 
     private AgentCredentials credentials(UUID id, AgentProvider provider, String key, String model) {
