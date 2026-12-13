@@ -137,6 +137,14 @@ import type {
 } from "@modules/collaboration/types";
 import type { NotificationListResponse } from "@modules/notifications/types";
 import type {
+  PeyAccountUpdate,
+  PeyBankAccount,
+  PeyConnectionTestResult,
+  PeyCredentialsUpdate,
+  PeySecretKind,
+  PeySettingsView
+} from "@modules/payments/types";
+import type {
   BankAccountMovementResponse,
   BankAccountResponse,
   CreditAccountAlertResponse,
@@ -1533,11 +1541,30 @@ export const systemConfigsApi = {
   }
 };
 
+const putJson = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+const postJson = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+const peySettingsBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/pey/settings`;
+
+export const peySettingsApi = {
+  get: (clinicId: string) => request<PeySettingsView>(peySettingsBase(clinicId)),
+  updateCredentials: (clinicId: string, body: PeyCredentialsUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/credentials`, putJson(body)),
+  updateAccount: (clinicId: string, body: PeyAccountUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/account`, putJson(body)),
+  removeSecret: (clinicId: string, kind: PeySecretKind) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/secrets/${kind}`, { method: "DELETE" }),
+  rotateWebhookKey: (clinicId: string) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/webhook-key`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<PeyConnectionTestResult>(`${peySettingsBase(clinicId)}/test-connection`, postJson()),
+  listBankAccounts: (clinicId: string) =>
+    request<PeyBankAccount[]>(`${peySettingsBase(clinicId)}/bank-accounts`)
+};
+
 // ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------
 
 const automationBase = (clinicId: string) => `/v1/clinics/${clinicId}/automation`;
-const putJson = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
-const postJson = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** Ajustes del asistente (nombre, preguntas frecuentes, compartir precios) y si esta encendido. */
 export interface AssistantProfileBody {

@@ -8900,6 +8900,27 @@ h2 {
 .wa-switch input:checked + .wa-switch-track::after { left: 21px; }
 .wa-switch input:focus-visible + .wa-switch-track { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .wa-switch input:disabled + .wa-switch-track { opacity: .5; }
+
+.pey-settings { display: grid; gap: var(--space-3); }
+.pey-settings h3, .pey-settings h4 { margin: 0; }
+.pey-settings-section {
+  display: grid;
+  gap: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+.pey-field-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.pey-field-row .field { flex: 1 1 160px; min-width: 0; }
+.pey-settings :is(button, input, select):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
 .wa-attention-note { padding: var(--space-3) var(--space-5); border-bottom: 1px solid var(--color-border); font-size: 13px; background: var(--color-surface); }
 .wa-attention-note.human { background: var(--color-warning-bg); color: var(--color-text); }
 .wa-chips { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
