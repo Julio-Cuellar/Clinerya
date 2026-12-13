@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { telegramSettingsApi } from "@shared/api/api";
+import { ApiClientError, telegramSettingsApi } from "@shared/api/api";
 import { TelegramChannelCard } from "./TelegramChannelCard";
 
 vi.mock("@shared/api/api", async (importOriginal) => ({
@@ -50,5 +50,16 @@ describe("TelegramChannelCard", () => {
       if (savedClipboard) Object.defineProperty(navigator, "clipboard", savedClipboard);
       else Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+
+  it("shows a safe API message when saving a token fails", async () => {
+    vi.mocked(telegramSettingsApi.get).mockResolvedValue(empty);
+    vi.mocked(telegramSettingsApi.updateCredentials).mockRejectedValue(new ApiClientError(
+      "Telegram rechazó el token del bot. Revisa que sea el que te dio @BotFather.", 400
+    ));
+    render(<TelegramChannelCard clinicId="clinic-test" canManage />);
+    fireEvent.change(await screen.findByLabelText("Token del bot"), { target: { value: "123456:TEST-fake" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar token" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Telegram rechazó el token del bot. Revisa que sea el que te dio @BotFather.");
   });
 });

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.Map;
 
@@ -24,14 +25,14 @@ public class TelegramBotApi implements TelegramBotPort {
     @Override public String getBotUsername(String token) {
         JsonNode result = call(token, "getMe", Map.of());
         String username = result.path("username").asText("");
-        if (username.isBlank()) throw new IllegalArgumentException("Telegram rechazó las credenciales del bot.");
+        if (username.isBlank()) throw safeFailure(true);
         return username;
     }
     @Override public void setWebhook(String token, String url, String secret) {
-        if (!call(token, "setWebhook", Map.of("url", url, "secret_token", secret)).asBoolean(false)) throw safeFailure();
+        if (!call(token, "setWebhook", Map.of("url", url, "secret_token", secret)).asBoolean(false)) throw safeFailure(true);
     }
     @Override public void deleteWebhook(String token) {
-        if (!call(token, "deleteWebhook", Map.of()).asBoolean(false)) throw safeFailure();
+        if (!call(token, "deleteWebhook", Map.of()).asBoolean(false)) throw safeFailure(true);
     }
     @Override public boolean webhookIsActive(String token, String expectedUrl) {
         return expectedUrl.equals(call(token, "getWebhookInfo", Map.of()).path("url").asText());
@@ -50,7 +51,9 @@ public class TelegramBotApi implements TelegramBotPort {
             String response = client.post().uri(methodUrl(token, "sendPhoto")).contentType(MediaType.MULTIPART_FORM_DATA)
                     .body(form).retrieve().body(String.class);
             return requireOk(response);
-        } catch (RuntimeException e) { throw safeFailure(); }
+        } catch (SafeTelegramException e) { throw e; }
+        catch (RestClientResponseException e) { throw safeFailure(isRejectedStatus(e)); }
+        catch (RuntimeException e) { throw safeFailure(false); }
     }
     private JsonNode call(String token, String method, Map<String, ?> body) {
         try {
@@ -58,19 +61,23 @@ public class TelegramBotApi implements TelegramBotPort {
                     .body(body).retrieve().body(String.class);
             return requireOk(response);
         } catch (SafeTelegramException e) { throw e; }
-        catch (RuntimeException e) { throw safeFailure(); }
+        catch (RestClientResponseException e) { throw safeFailure(isRejectedStatus(e)); }
+        catch (RuntimeException e) { throw safeFailure(false); }
     }
     private JsonNode requireOk(String response) {
         try {
             JsonNode root = json.readTree(response == null ? "{}" : response);
-            if (!root.path("ok").asBoolean(false)) throw safeFailure();
+            if (!root.path("ok").asBoolean(false)) throw safeFailure(true);
             return root.path("result");
         } catch (SafeTelegramException e) { throw e; }
-        catch (Exception e) { throw safeFailure(); }
+        catch (Exception e) { throw safeFailure(false); }
     }
     private String methodUrl(String token, String method) { return baseUrl + "/bot" + token + "/" + method; }
-    private static SafeTelegramException safeFailure() { return new SafeTelegramException("No se pudo completar la solicitud a Telegram."); }
-    public static final class SafeTelegramException extends RuntimeException {
-        public SafeTelegramException(String message) { super(message); }
+    private static boolean isRejectedStatus(RestClientResponseException e) {
+        return e.getStatusCode().value() == 401 || e.getStatusCode().value() == 404;
+    }
+    private static SafeTelegramException safeFailure(boolean rejected) { return new SafeTelegramException(rejected); }
+    public static final class SafeTelegramException extends TelegramBotPort.TelegramBotException {
+        public SafeTelegramException(boolean rejected) { super(rejected); }
     }
 }

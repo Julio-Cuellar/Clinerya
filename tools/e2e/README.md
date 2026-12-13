@@ -60,6 +60,30 @@ Corre el E2E cuando el backend esté sano y las colas tengan consumidores. El pr
 pertenezcan al Compose seleccionado y que PostgreSQL sirva la base dedicada. Antifraude, RabbitMQ y PostgreSQL son los
 servicios reales del stack de pruebas. El backend usa el Pey simulado por loopback en el puerto 18090.
 
+## Probar con claves reales (DeepSeek, Gemini, Telegram)
+
+Este modo conecta el backend con las API reales. Para que Telegram acepte el webhook, inicia un túnel HTTPS público hacia el puerto local del backend:
+
+```bash
+ngrok http 18082
+```
+
+En otra terminal, conserva `CLINERYA_PC_SOURCE` apuntando a la raíz del worktree, entra a `tools/e2e/stack-pc` y recrea únicamente el backend con la URL HTTPS que ngrok asignó:
+
+```bash
+PUBLIC_BASE_URL=https://<subdominio>.ngrok-free.app docker compose --env-file /dev/null -f compose.yml -f compose.real.yml up -d --no-build --force-recreate backend
+```
+
+Con el override el backend deja de usar el servidor falso `fakeai`; ese servidor queda sin uso para DeepSeek, Gemini y Telegram. Las pruebas de conexión y las operaciones que envían mensajes llamarán a los servicios reales con las claves que se escriban en la pantalla. Introduce las claves solo en la pantalla; nunca las pegues en el chat ni las guardes en archivos.
+
+Para volver al modo de prueba, desde el mismo directorio ejecuta el comando de recreación con solo el Compose normal:
+
+```bash
+docker compose --env-file /dev/null -f compose.yml up -d --no-build --force-recreate backend
+```
+
+En el modo de prueba, el backend vuelve a dirigir Gemini, DeepSeek y Telegram a `fakeai`.
+
 ## Uso
 
 ```bash

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { whatsAppSettingsApi } from "@shared/api/api";
+import { ApiClientError, whatsAppSettingsApi } from "@shared/api/api";
 import type { AgentSettings, ChannelSettingsView } from "../types";
 import { AgentSelector } from "./AgentSelector";
 
@@ -56,5 +56,13 @@ describe("AgentSelector", () => {
     fireEvent.click(screen.getByRole("button", { name: "Quitar clave" }));
     await waitFor(() => expect(whatsAppSettingsApi.removeSecret).toHaveBeenCalledWith("clinic-test", "GEMINI_API_KEY"));
     expect((await screen.findByRole("status")).textContent).toContain("Clave eliminada.");
+  });
+
+  it("shows a safe API message when saving an agent fails", async () => {
+    vi.mocked(whatsAppSettingsApi.updateAgent).mockRejectedValue(new ApiClientError("La conexión con DeepSeek no respondió.", 400));
+    render(<AgentSelector clinicId="clinic-test" view={view} canManage onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText("Seleccionar agente"), { target: { value: "GEMINI" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar agente" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("La conexión con DeepSeek no respondió.");
   });
 });

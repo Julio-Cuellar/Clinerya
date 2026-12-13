@@ -41,6 +41,7 @@ describe("WhatsAppAssistantCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Probar conexión" }));
     await waitFor(() => expect(whatsAppSettingsApi.testConnection).toHaveBeenCalledWith("clinic-test"));
     expect(await screen.findByText("DeepSeek conectado")).toBeTruthy();
+    expect(screen.getByText("Prueba local")).toBeTruthy();
     expect(screen.queryByText(/WhatsApp conectado/)).toBeNull();
     expect(screen.getByText("Conectar WhatsApp o Telegram").closest("li")).toBeTruthy();
   });

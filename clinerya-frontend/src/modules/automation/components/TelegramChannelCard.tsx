@@ -1,12 +1,14 @@
 import { useEffect, useId, useState } from "react";
 import { IconCopy } from "@tabler/icons-react";
-import { telegramSettingsApi } from "@shared/api/api";
+import { ApiClientError, telegramSettingsApi } from "@shared/api/api";
 import type { TelegramConnectionTestResult, TelegramSettingsView } from "../types";
 
 const empty: TelegramSettingsView = {
   configured: false, botTokenHint: null, botUsername: null, webhookPath: null,
   webhookRegistered: false, verifiedAt: null, webhookVerifiedAt: null
 };
+const apiMessage = (caught: unknown, fallback: string) =>
+  caught instanceof ApiClientError && caught.message.trim() ? caught.message : fallback;
 
 export function TelegramChannelCard({ clinicId, canManage }: { clinicId: string; canManage: boolean }) {
   const tokenHelpId = useId();
@@ -33,7 +35,7 @@ export function TelegramChannelCard({ clinicId, canManage }: { clinicId: string;
       if (result && typeof result === "object" && "configured" in result) setView(result as TelegramSettingsView);
       else await refresh();
       setNotice(success);
-    } catch { setError("No se pudo completar la operación de Telegram. Revisa la configuración e intenta de nuevo."); }
+    } catch (caught) { setError(apiMessage(caught, "No se pudo completar la operación de Telegram. Revisa la configuración e intenta de nuevo.")); }
     finally { setBusy(false); }
   };
 
@@ -56,7 +58,7 @@ export function TelegramChannelCard({ clinicId, canManage }: { clinicId: string;
   const testConnection = async () => {
     setBusy(true); setError(""); setNotice("");
     try { setTest(await telegramSettingsApi.testConnection(clinicId)); }
-    catch { setError("No se pudo probar Telegram. Intenta de nuevo."); }
+    catch (caught) { setError(apiMessage(caught, "No se pudo probar Telegram. Intenta de nuevo.")); }
     finally { setBusy(false); }
   };
   const copyWebhook = async () => {

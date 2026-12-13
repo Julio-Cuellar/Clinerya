@@ -18,6 +18,7 @@ class TelegramBotApiTest {
     private final AtomicReference<String> path = new AtomicReference<>();
     private final AtomicReference<String> body = new AtomicReference<>();
     private final AtomicReference<String> response = new AtomicReference<>("{\"ok\":true,\"result\":{\"username\":\"test_bot\"}}");
+    private final java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger(200);
 
     @BeforeEach void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -25,7 +26,7 @@ class TelegramBotApiTest {
             path.set(exchange.getRequestURI().getPath());
             body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] bytes = response.get().getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            exchange.sendResponseHeaders(status.get(), bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
         });
         server.start();
         api = new TelegramBotApi(RestClient.builder().build(), new ObjectMapper(), "http://localhost:" + server.getAddress().getPort());
@@ -47,6 +48,31 @@ class TelegramBotApiTest {
         RuntimeException error = assertThrows(RuntimeException.class, () -> api.getBotUsername("123456:TEST-never-log"));
         assertFalse(error.getMessage().contains("123456:TEST-never-log"));
         assertFalse(error.getMessage().contains("bad token"));
+        assertTrue(((com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException) error).rejected());
+    }
+
+    @Test void rejectedTokenIsDistinguishableFromServerAndNetworkFailuresWithoutLeakingToken() {
+        status.set(401);
+        response.set("{\"ok\":false,\"description\":\"invalid token\"}");
+        RuntimeException unauthorized = assertThrows(RuntimeException.class, () -> api.getBotUsername("123456:TEST-never-log"));
+        assertInstanceOf(com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException.class, unauthorized);
+        assertTrue(((com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException) unauthorized).rejected());
+        assertFalse(unauthorized.toString().contains("123456:TEST-never-log"));
+
+        status.set(500);
+        RuntimeException serverError = assertThrows(RuntimeException.class, () -> api.getBotUsername("123456:TEST-never-log"));
+        assertFalse(((com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException) serverError).rejected());
+        assertFalse(serverError.toString().contains("123456:TEST-never-log"));
+        assertFalse(serverError.toString().contains("invalid token"));
+
+        status.set(404);
+        RuntimeException notFound = assertThrows(RuntimeException.class, () -> api.getBotUsername("123456:TEST-never-log"));
+        assertTrue(((com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException) notFound).rejected());
+
+        server.stop(0);
+        RuntimeException networkError = assertThrows(RuntimeException.class, () -> api.getBotUsername("123456:TEST-never-log"));
+        assertFalse(((com.jclinical.automation.domain.telegram.TelegramBotPort.TelegramBotException) networkError).rejected());
+        assertFalse(networkError.toString().contains("123456:TEST-never-log"));
     }
 
     @Test void sendMessageUsesJsonAndSendPhotoUsesMultipart() {

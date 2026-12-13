@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { whatsAppSettingsApi } from "@shared/api/api";
+import { ApiClientError, whatsAppSettingsApi } from "@shared/api/api";
 import type { AgentProvider, AgentSettings, ChannelSettingsView } from "../types";
 
 /** Solo para lectores de pantalla: la app no define `.sr-only`, así que el estilo va en línea. */
@@ -8,6 +8,8 @@ const SR_ONLY = { position: "absolute", width: 1, height: 1, margin: -1, padding
 const SECRET_KIND: Record<AgentProvider, "GEMINI_API_KEY" | "DEEPSEEK_API_KEY"> = {
   GEMINI: "GEMINI_API_KEY", DEEPSEEK: "DEEPSEEK_API_KEY"
 };
+const apiMessage = (caught: unknown, fallback: string) =>
+  caught instanceof ApiClientError && caught.message.trim() ? caught.message : fallback;
 
 export function AgentSelector({ clinicId, view, canManage, onSaved }: {
   clinicId: string; view: ChannelSettingsView; canManage: boolean; onSaved: (view: ChannelSettingsView) => void;
@@ -44,7 +46,7 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
       setKeys((current) => ({ ...current, [agent.provider]: "" }));
       setStatus("Agente guardado. Vuelve a probar la conexión antes de activarlo.");
       onSaved(next);
-    } catch { setError("No se pudo guardar el agente. Revisa la selección e intenta de nuevo."); }
+    } catch (caught) { setError(apiMessage(caught, "No se pudo guardar el agente. Revisa la selección e intenta de nuevo.")); }
     finally { setBusy(false); }
   };
 
@@ -55,7 +57,7 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
       onSaved(await whatsAppSettingsApi.removeSecret(clinicId, SECRET_KIND[agent.provider]));
       setKeys((current) => ({ ...current, [agent.provider]: "" }));
       setStatus("Clave eliminada.");
-    } catch { setError("No se pudo quitar la clave del agente."); }
+    } catch (caught) { setError(apiMessage(caught, "No se pudo quitar la clave del agente.")); }
     finally { setBusy(false); }
   };
 

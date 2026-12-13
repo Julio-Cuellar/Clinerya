@@ -1,0 +1,7 @@
+services:
+  backend:
+    environment:
+      DEEPSEEK_BASE_URL: https://api.deepseek.com
+      GEMINI_BASE_URL: https://generativelanguage.googleapis.com
+      TELEGRAM_BASE_URL: https://api.telegram.org
+      APP_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Indica la URL https pública (ngrok) del backend}

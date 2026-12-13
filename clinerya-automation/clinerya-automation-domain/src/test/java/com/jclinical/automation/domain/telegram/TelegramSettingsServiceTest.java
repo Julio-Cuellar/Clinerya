@@ -78,6 +78,51 @@ class TelegramSettingsServiceTest {
     }
 
     @Test
+    void connectAndRotateRequirePublicHttpsOriginBeforeCallingTelegram() {
+        service.saveCredentials(user, clinic, "123456:TEST-abcdef");
+        for (String origin : new String[]{"http://clinerya.example", "https://localhost", "https://127.0.0.1",
+                "https://10.0.0.4", "https://192.168.1.4", "https://172.20.0.4", "https://clinerya"}) {
+            TelegramSettingsService invalid = new TelegramSettingsService(repository, bot, permissions,
+                    () -> "rotated", Clock.systemUTC(), origin);
+            int callsBefore = calls.length();
+            IllegalArgumentException connectError = assertThrows(IllegalArgumentException.class,
+                    () -> invalid.connect(user, clinic), origin);
+            assertEquals("Telegram necesita una URL pública con HTTPS. Configura APP_PUBLIC_BASE_URL con la dirección pública de Clinerya (por ejemplo la de ngrok).", connectError.getMessage());
+            assertEquals(callsBefore, calls.length(), "connect no debe llamar a Telegram para " + origin);
+            IllegalArgumentException rotateError = assertThrows(IllegalArgumentException.class,
+                    () -> invalid.rotateWebhookKey(user, clinic), origin);
+            assertEquals(connectError.getMessage(), rotateError.getMessage());
+            assertEquals(callsBefore, calls.length(), "rotate no debe llamar a Telegram para " + origin);
+        }
+    }
+
+    @Test
+    void saveCredentialsDistinguishesRejectedTokenFromTelegramNetworkFailure() {
+        TelegramBotPort failingBot = new TelegramBotPort() {
+            public String getBotUsername(String token) { throw new TelegramBotPort.TelegramBotException(true); }
+            public void setWebhook(String token, String url, String secret) { }
+            public void deleteWebhook(String token) { }
+            public boolean webhookIsActive(String token, String url) { return false; }
+        };
+        TelegramSettingsService rejected = new TelegramSettingsService(repository, failingBot, permissions,
+                () -> "test", Clock.systemUTC(), "https://clinerya.example");
+        assertEquals("Telegram rechazó el token del bot. Revisa que sea el que te dio @BotFather.",
+                assertThrows(IllegalArgumentException.class, () -> rejected.saveCredentials(user, clinic, "123456:TEST-abcdef")).getMessage());
+
+        TelegramBotPort offlineBot = new TelegramBotPort() {
+            public String getBotUsername(String token) { throw new TelegramBotPort.TelegramBotException(false); }
+            public void setWebhook(String token, String url, String secret) { }
+            public void deleteWebhook(String token) { }
+            public boolean webhookIsActive(String token, String url) { return false; }
+        };
+        TelegramSettingsService offline = new TelegramSettingsService(repository, offlineBot, permissions,
+                () -> "test", Clock.systemUTC(), "https://clinerya.example");
+        assertEquals("No se pudo conectar con Telegram. Intenta de nuevo en unos minutos.",
+                assertThrows(IllegalArgumentException.class, () -> offline.saveCredentials(user, clinic, "123456:TEST-fedcba")).getMessage());
+        assertTrue(store.isEmpty());
+    }
+
+    @Test
     void testConnectionFailsWhenTelegramDoesNotReportTheWebhook() {
         service.saveCredentials(user, clinic, "123456:TEST-abcdef");
         service.connect(user, clinic);
