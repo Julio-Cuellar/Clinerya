@@ -8,6 +8,7 @@ import com.jclinical.automation.domain.agent.AgentPersonas;
 import com.jclinical.automation.domain.agent.AgentRequestOutcomeService;
 import com.jclinical.automation.domain.agent.AgentTool;
 import com.jclinical.automation.domain.agent.ConversationAgent;
+import com.jclinical.automation.domain.agent.ConversationModelPort;
 import com.jclinical.automation.domain.agent.tools.AcceptConsentTool;
 import com.jclinical.automation.domain.agent.tools.ChooseProposalTool;
 import com.jclinical.automation.domain.agent.tools.ClinicInfoTool;
@@ -35,7 +36,6 @@ import com.jclinical.automation.infra.adapters.out.crossmodule.ReminderPatientAd
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentReminderRepository;
 import com.jclinical.automation.infra.adapters.out.crossmodule.PatientAppointmentsAdapter;
 import com.jclinical.automation.infra.adapters.out.crossmodule.TreatmentCatalogAdapter;
-import com.jclinical.automation.infra.adapters.out.gemini.GeminiConversationModel;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAssistantProfileRepository;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcPendingActionRepository;
 import com.jclinical.treatments.domain.ports.in.PublicTreatmentCatalogUseCase;
@@ -116,6 +116,7 @@ import com.jclinical.automation.infra.adapters.out.persistence.ConversationOptio
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcConversationRepository;
 import com.jclinical.patients.domain.ports.in.GetPatientUseCase;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -310,8 +311,7 @@ public class AutomationConfig {
      */
     @Bean
     public ConversationAgent conversationAgent(
-            ObjectMapper objectMapper, ChannelSettingsRepositoryPort channelSettings,
-            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String baseUrl,
+            ObjectMapper objectMapper, @Qualifier("routingConversationModel") ConversationModelPort conversationModel,
             ConversationRepositoryPort conversations, DoctorDirectoryPort doctors, SlotAvailabilityPort slots,
             ClinicInfoPort automationClinicInfo, AssistantProfilePort assistantProfiles,
             PublicTreatmentCatalogUseCase treatmentCatalog, OnlineBookingUseCase onlineBooking,
@@ -335,10 +335,7 @@ public class AutomationConfig {
                 new ConsentTool(automationPatientRegistration, automationClinicInfo, agentPendingActions),
                 new AcceptConsentTool(agentPendingActions),
                 new RegisterPatientTool(automationPatientRegistration, agentPendingActions, doctors));
-        ConversationAgent agent = new ConversationAgent(
-                new GeminiConversationModel(agentRestClient(), objectMapper, baseUrl,
-                        new com.jclinical.automation.infra.adapters.out.gemini.LegacyGeminiCredentials(channelSettings::findByClinicId)),
-                tools);
+        ConversationAgent agent = new ConversationAgent(conversationModel, tools);
         agent.setDiagnostics(line -> org.slf4j.LoggerFactory.getLogger(ConversationAgent.class).warn(">>>> [AGENTE] {}", line));
         return agent;
     }
@@ -489,8 +486,9 @@ public class AutomationConfig {
             ObjectMapper objectMapper,
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion,
-            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String geminiBaseUrl) {
-        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl);
+            @Value("${app.automation.gemini.base-url:${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}}") String geminiBaseUrl,
+            @Value("${app.automation.deepseek.base-url:${DEEPSEEK_BASE_URL:https://api.deepseek.com}}") String deepseekBaseUrl) {
+        return new ChannelConnectionChecker(externalRestClient(), objectMapper, graphBaseUrl, graphVersion, geminiBaseUrl, deepseekBaseUrl);
     }
 
     @Bean
@@ -509,11 +507,6 @@ public class AutomationConfig {
     /** Cliente para Meta y Gemini: tiempos cortos para no dejar hilos colgados si el proveedor no responde. */
     private static RestClient externalRestClient() {
         return restClient(Duration.ofSeconds(8));
-    }
-
-    /** El agente espera un poco mas: con herramientas, Gemini tarda mas en proponer el siguiente paso. */
-    private static RestClient agentRestClient() {
-        return restClient(Duration.ofSeconds(20));
     }
 
     private static RestClient restClient(Duration readTimeout) {

@@ -194,10 +194,13 @@ class GeminiConversationModelTest {
 
     @Test
     void aRejectedRequestIsNotRetried() {
-        server.expect(ExpectedCount.once(), requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+        server.expect(ExpectedCount.once(), requestTo(URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON).body("provider echoed clave-de-prueba"));
 
-        assertThrows(RuntimeException.class,
+        RuntimeException rejected = assertThrows(RuntimeException.class,
                 () -> model.next(clinicId, "instrucciones", List.of(new AgentMessage.User("hola")), List.of()));
+        assertFalse(rejected.getMessage().contains("clave-de-prueba"));
+        assertFalse(rejected.getMessage().contains("provider echoed"));
         server.verify();
     }
 

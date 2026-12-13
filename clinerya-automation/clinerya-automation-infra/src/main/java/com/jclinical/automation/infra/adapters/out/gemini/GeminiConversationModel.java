@@ -13,7 +13,6 @@ import com.jclinical.automation.domain.agent.AgentProvider;
 import com.jclinical.automation.domain.agent.ConversationModelPort;
 import com.jclinical.automation.domain.agent.ModelStep;
 import com.jclinical.automation.domain.agent.ToolSpec;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -37,7 +36,6 @@ import java.util.UUID;
  *   <li>Cualquier falla se propaga: el agente la reintenta y, si sigue, pasa el chat a una persona.</li>
  * </ul>
  */
-@Slf4j
 public class GeminiConversationModel implements ConversationModelPort {
 
     public static final String BUBBLE_SEPARATOR = "---";
@@ -46,7 +44,6 @@ public class GeminiConversationModel implements ConversationModelPort {
     static final String THOUGHT_SIGNATURE = "__thoughtSignature";
 
     private static final double TEMPERATURE = 0.7;
-    private static final int MAX_LOGGED_ERROR = 1000;
     private static final Duration DEFAULT_RETRY_DELAY = Duration.ofSeconds(1);
     private static final int TOO_MANY_REQUESTS = 429;
     private static final String BUBBLE_RULE = "\n\nSi quieres mandar varios mensajes de WhatsApp seguidos, "
@@ -81,28 +78,27 @@ public class GeminiConversationModel implements ConversationModelPort {
                 .filter(found -> found.apiKey() != null && !found.apiKey().isBlank())
                 .orElseThrow(() -> new IllegalStateException("La clínica no tiene configurada su clave de Gemini"));
         String body = json(request(systemInstruction, transcript, tools));
-        try {
-            return step(call(clinic, clinicId, body));
-        } catch (RuntimeException failure) {
-            log.warn(">>>> [AGENTE] Fallo la llamada a Gemini (modelo {}, clinica {}): {}", clinic.model(), clinicId,
-                    failure.toString());
-            throw failure;
-        }
+        return step(call(clinic, body));
     }
 
     /** Una sola llamada, con un reintento si Gemini esta saturado o falla de su lado; un rechazo (4xx) no se repite. */
-    private JsonNode call(AgentCredentials clinic, UUID clinicId, String body) {
+    private JsonNode call(AgentCredentials clinic, String body) {
         try {
             return post(clinic, body);
         } catch (RestClientResponseException rejected) {
-            // El cuerpo de error de Gemini explica la causa y nunca trae la clave (va en cabecera).
-            log.warn(">>>> [AGENTE] Gemini respondio {} (modelo {}, clinica {}): {}", rejected.getStatusCode(),
-                    clinic.model(), clinicId, abbreviate(rejected.getResponseBodyAsString()));
             if (!retryable(rejected)) {
-                throw rejected;
+                throw safeRejection(rejected);
             }
             pause();
-            return post(clinic, body);
+            try {
+                return post(clinic, body);
+            } catch (RestClientResponseException repeated) {
+                throw safeRejection(repeated);
+            } catch (org.springframework.web.client.RestClientException unreachable) {
+                throw new IllegalStateException("No se pudo conectar con Gemini. Intenta de nuevo en unos minutos.");
+            }
+        } catch (org.springframework.web.client.RestClientException unreachable) {
+            throw new IllegalStateException("No se pudo conectar con Gemini. Intenta de nuevo en unos minutos.");
         }
     }
 
@@ -132,8 +128,8 @@ public class GeminiConversationModel implements ConversationModelPort {
         }
     }
 
-    private static String abbreviate(String body) {
-        return body == null || body.length() <= MAX_LOGGED_ERROR ? body : body.substring(0, MAX_LOGGED_ERROR) + "...";
+    private static IllegalStateException safeRejection(RestClientResponseException rejected) {
+        return new IllegalStateException("Gemini rechazó la solicitud (HTTP " + rejected.getStatusCode().value() + ").");
     }
 
     private ObjectNode request(String systemInstruction, List<AgentMessage> transcript, List<ToolSpec> tools) {
