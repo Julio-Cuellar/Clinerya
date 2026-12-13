@@ -18,7 +18,8 @@ public class JdbcAgentCredentialsRepository implements AgentCredentialsPort {
     private final JdbcTemplate jdbc;
     private final FieldCipher cipher;
 
-    public JdbcAgentCredentialsRepository(JdbcTemplate jdbc, FieldCipher cipher) {
+    public JdbcAgentCredentialsRepository(JdbcTemplate jdbc,
+            @org.springframework.beans.factory.annotation.Qualifier("automationFieldCipher") FieldCipher cipher) {
         this.jdbc = jdbc;
         this.cipher = cipher;
     }

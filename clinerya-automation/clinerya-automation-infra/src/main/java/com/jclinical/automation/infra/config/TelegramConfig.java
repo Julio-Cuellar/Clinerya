@@ -25,13 +25,17 @@ import java.util.Base64;
 /** Wiring del canal de Telegram, separado de la configuración general de automatización. */
 @Configuration
 public class TelegramConfig {
-    @Bean TelegramSettingsRepositoryPort telegramSettingsRepository(JdbcTemplate jdbc, FieldCipher cipher) {
+    @Bean TelegramSettingsRepositoryPort telegramSettingsRepository(JdbcTemplate jdbc,
+            @org.springframework.beans.factory.annotation.Qualifier("automationFieldCipher") FieldCipher cipher) {
         return new JdbcTelegramSettingsRepository(jdbc, cipher);
     }
     @Bean TelegramLinksPort telegramLinks(JdbcTemplate jdbc) { return new JdbcTelegramLinks(jdbc); }
     @Bean TelegramBotApi telegramBotApi(ObjectMapper json,
             @Value("${app.automation.telegram.base-url:${TELEGRAM_BASE_URL:https://api.telegram.org}}") String baseUrl) {
-        return new TelegramBotApi(RestClient.builder().build(), json, baseUrl);
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(java.time.Duration.ofSeconds(3));
+        factory.setReadTimeout(java.time.Duration.ofSeconds(10));
+        return new TelegramBotApi(RestClient.builder().requestFactory(factory).build(), json, baseUrl);
     }
     @Bean com.jclinical.automation.domain.telegram.TelegramOutboundPort telegramOutboundSender(
             TelegramSettingsRepositoryPort settings, TelegramLinksPort links, TelegramBotPort bot, ObjectMapper json) {
