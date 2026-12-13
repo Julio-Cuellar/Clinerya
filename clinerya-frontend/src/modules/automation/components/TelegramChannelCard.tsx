@@ -82,12 +82,12 @@ export function TelegramChannelCard({ clinicId, canManage }: { clinicId: string;
         <p className="wa-help" id={tokenHelpId}>{view.configured ? `Configurado${view.botTokenHint ? ` · ${view.botTokenHint}` : ""}${view.botUsername ? ` · ${view.botUsername}` : ""}. El token no se vuelve a mostrar.` : "Sin configurar. El token no se volverá a mostrar."}</p>
         <div className="wa-row end"><button className="btn primary" type="button" disabled={busy || !token} onClick={saveToken}>Guardar token</button></div>
       </div>
-      {webhookUrl && <div className="wa-row" style={{ alignItems: "flex-end" }}>
+      {webhookUrl && <div className="wa-row" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
         <label className="field"><span>URL del webhook de Telegram</span><input className="wa-mono" readOnly value={webhookUrl} /></label>
         <button className="btn" type="button" disabled={busy} onClick={() => void copyWebhook()}><IconCopy size={15} aria-hidden="true" /> Copiar URL</button>
       </div>}
     </div>}
-    {canManage && view.configured && <div className="wa-row end">
+    {canManage && view.configured && <div className="wa-row end" style={{ flexWrap: "wrap" }}>
       <button className="btn" type="button" disabled={busy} onClick={connect}>Conectar</button>
       <button className="btn primary" type="button" disabled={busy || !view.webhookRegistered} onClick={() => void testConnection()}>Probar conexión</button>
       <button className="btn ghost" type="button" disabled={busy} onClick={rotate}>Rotar URL</button>

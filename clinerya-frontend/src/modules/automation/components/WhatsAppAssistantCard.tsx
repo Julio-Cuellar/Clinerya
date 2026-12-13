@@ -8,6 +8,9 @@ import { AssistantProfileSection } from "./AssistantProfileSection";
 import { AgentSelector } from "./AgentSelector";
 import { TelegramChannelCard } from "./TelegramChannelCard";
 
+/** Solo para lectores de pantalla: la app no define `.sr-only`, así que el estilo va en línea. */
+const SR_ONLY = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 } as const;
+
 const MAX_PROMPT = 4000;
 const MIN_RETENTION = 1;
 const MAX_RETENTION = 60;
@@ -44,7 +47,7 @@ function SecretField({ label, hint, value, onChange, onRemove, disabled }: {
         />
       </label>
       {hint && !disabled && <button className="btn ghost" type="button" onClick={onRemove}>Quitar</button>}
-      <span id={helpId} className="sr-only">{hint ? `Configurada · ${hint}. La clave no se vuelve a mostrar.` : "Sin configurar. La clave no se volverá a mostrar."}</span>
+      <span id={helpId} style={SR_ONLY}>{hint ? `Configurada · ${hint}. La clave no se vuelve a mostrar.` : "Sin configurar. La clave no se volverá a mostrar."}</span>
     </div>
   );
 }

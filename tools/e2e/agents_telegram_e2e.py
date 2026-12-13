@@ -269,6 +269,9 @@ def main() -> int:
     tg_update(key, secret, {"update_id": 15, "message": {"chat": chat, "from": {"id": USER_ID}, "text": "dame informacion de la clinica"}})
     tool_reply = wait_for(lambda: next((t for t in sent_texts()[before:] if "Ya consulte los datos" in t), None), 40)
     check("el ciclo de herramientas (info_clinica) funciona con DeepSeek", tool_reply is not None)
+    time.sleep(12)  # dos ciclos del despachador: un reenvío por error se vería aquí
+    eq("cada respuesta llega una sola vez (sin reenvíos)", len([t for t in sent_texts() if "Ya consulte los datos" in t]), 1)
+    eq("ningún mensaje de salida quedó fallido o pendiente", psql(f"SELECT count(*) FROM automation.outbound_messages WHERE clinic_id='{clinic}' AND status <> 'SENT' AND created_at > now() - interval '5 minutes'"), "0")
     s, view, _ = jhttp("GET", root.replace("/settings", "") + "/chats?channel=ALL", token=token)
     check("el chat aparece con canal TELEGRAM", s != 200 or "TELEGRAM" in json.dumps(view), f"HTTP {s}")
 

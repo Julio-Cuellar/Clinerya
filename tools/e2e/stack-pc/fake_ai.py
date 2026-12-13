@@ -87,6 +87,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_reset":
             EVENTS.clear()
             WEBHOOKS.clear()
+            open(LOG_PATH, "w").close()
             return self.reply(200, {"ok": True})
         if path == "/chat/completions":
             return self.deepseek(raw)

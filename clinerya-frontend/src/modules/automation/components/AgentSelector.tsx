@@ -2,6 +2,9 @@ import { useId, useState } from "react";
 import { whatsAppSettingsApi } from "@shared/api/api";
 import type { AgentProvider, AgentSettings, ChannelSettingsView } from "../types";
 
+/** Solo para lectores de pantalla: la app no define `.sr-only`, así que el estilo va en línea. */
+const SR_ONLY = { position: "absolute", width: 1, height: 1, margin: -1, padding: 0, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap", border: 0 } as const;
+
 const SECRET_KIND: Record<AgentProvider, "GEMINI_API_KEY" | "DEEPSEEK_API_KEY"> = {
   GEMINI: "GEMINI_API_KEY", DEEPSEEK: "DEEPSEEK_API_KEY"
 };
@@ -70,7 +73,7 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
             <option value="DEEPSEEK">DeepSeek</option>
           </select>
         </label>
-        <span id={providerHelpId} className="sr-only">Elige Gemini o DeepSeek; sus modelos y claves se mantienen separados.</span>
+        <span id={providerHelpId} style={SR_ONLY}>Elige Gemini o DeepSeek; sus modelos y claves se mantienen separados.</span>
         {agent && <AgentFields agent={agent} model={models[agent.provider]} onModelChange={(model) => setModels((old) => ({ ...old, [agent.provider]: model }))}
           apiKey={keys[agent.provider]} onKeyChange={(apiKey) => setKeys((old) => ({ ...old, [agent.provider]: apiKey }))}
           disabled={!canManage || busy} secretHelpId={secretHelpId} noticeId={noticeId}
@@ -97,7 +100,7 @@ function AgentFields({ agent, model, onModelChange, apiKey, onKeyChange, disable
       </select>
       {!agent.modelListed && <span className="wa-help">El modelo guardado ya no está en el catálogo. Al guardar debes elegir uno de la lista.</span>}
     </label>
-    <span id={modelHelpId} className="sr-only">Modelos disponibles para {agent.displayName}.</span>
+    <span id={modelHelpId} style={SR_ONLY}>Modelos disponibles para {agent.displayName}.</span>
     <div>
       <div className="wa-row" style={{ alignItems: "flex-end" }}>
         <label className="field"><span>Clave de API</span>
