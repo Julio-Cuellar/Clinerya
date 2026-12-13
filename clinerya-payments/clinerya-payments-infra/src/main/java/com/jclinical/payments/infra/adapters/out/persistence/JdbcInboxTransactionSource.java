@@ -19,7 +19,8 @@ import java.util.UUID;
 /**
  * Transacciones de {@code payments.pey_webhook_inbox} (M3) que aún no están en el ledger. Solo
  * filas que no son {@code DUPLICATE} (F-09) y de los tipos de evento de pago liquidado configurados.
- * El intent se encuentra por {@code charge_id}. {@code paidAt} y la moneda no son columnas de la
+ * El intent se encuentra por {@code charge_id}. Si la fila trae clínica, el intent debe pertenecerle.
+ * {@code paidAt} y la moneda no son columnas de la
  * bandeja: se leen del cuerpo crudo en rutas <b>provisionales</b> (como
  * {@code JacksonPeyWebhookPayloadReader}; Pey aún no tiene documentación) y, si no están o no son
  * válidas, quedan en {@code null}: nunca se inventan.
@@ -54,6 +55,7 @@ public class JdbcInboxTransactionSource implements InboxTransactionSource {
                 FROM payments.pey_webhook_inbox b
                 LEFT JOIN payments.payment_intents i ON i.pey_charge_id = b.charge_id
                 WHERE b.transaction_id IS NOT NULL
+                  AND (b.clinic_id IS NULL OR i.id IS NULL OR b.clinic_id = i.clinic_id)
                   AND b.status <> 'DUPLICATE'
                   AND b.status <> 'UNPARSEABLE'
                   AND b.event_type IN (""" + placeholders + """

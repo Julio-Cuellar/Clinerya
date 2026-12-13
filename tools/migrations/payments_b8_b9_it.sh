@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ejecuta PaymentWebhookPipelineIT (B8 + B9) contra una base PostgreSQL temporal: la crea, aplica las
-# migraciones de payments (M2, M3, M-unknown, M-casos, B8) y el outbox (V56), corre la prueba y la borra.
+# migraciones de payments (M2, M3, M-unknown, M-casos, B8 y F3) y el outbox (V56), corre la prueba y la borra.
 # Requiere createdb/dropdb/psql en el PATH, Maven y Java 21. Variables: PGHOST_IT (localhost), PGPORT_IT (5432),
 # PGUSER_IT (postgres), PGPASSWORD_IT (vacio). NUNCA apuntar a una base con datos reales: el IT borra tablas.
 set -euo pipefail
@@ -16,7 +16,8 @@ trap cleanup EXIT
 createdb -- "$db"
 for file in V20261209_2100__payments_intents_and_fraud_reviews.sql V20261209_2200__payments_pey_webhook_inbox.sql \
             V20261212_1100__payments_m_unknown.sql V20261212_1400__payments_m_casos.sql \
-            V20261213_0900__payments_webhook_dispatch.sql V56__domain_event_outbox.sql; do
+            V20261213_0900__payments_webhook_dispatch.sql V20261214_1000__payments_webhook_inbox_clinic.sql \
+            V56__domain_event_outbox.sql; do
     psql -X -v ON_ERROR_STOP=1 --dbname="$db" --file="$dir/$file" >/dev/null
 done
 

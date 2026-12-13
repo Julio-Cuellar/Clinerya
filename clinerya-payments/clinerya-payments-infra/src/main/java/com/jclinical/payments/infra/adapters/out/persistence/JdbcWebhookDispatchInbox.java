@@ -28,7 +28,7 @@ public class JdbcWebhookDispatchInbox implements WebhookDispatchPort {
 
     private static final String CLAIM_PREFIX = """
             SELECT webhook_id, event_type, transaction_id, charge_id, intent_ref, paid_amount_cents, paid_at,
-                   received_at
+                   received_at, clinic_id
             FROM payments.pey_webhook_inbox
             WHERE status = 'RECEIVED' AND transaction_id IS NOT NULL AND event_type IN (""";
 
@@ -71,7 +71,8 @@ public class JdbcWebhookDispatchInbox implements WebhookDispatchPort {
             return new PendingWebhook(rs.getString("webhook_id"), rs.getString("event_type"),
                     rs.getString("transaction_id"), rs.getString("charge_id"),
                     rs.getObject("intent_ref", UUID.class), rs.getObject("paid_amount_cents", Long.class),
-                    paidAt == null ? null : paidAt.toInstant(), rs.getTimestamp("received_at").toInstant());
+                    paidAt == null ? null : paidAt.toInstant(), rs.getTimestamp("received_at").toInstant(),
+                    rs.getObject("clinic_id", UUID.class));
         }, args.toArray()).stream().findFirst();
     }
 

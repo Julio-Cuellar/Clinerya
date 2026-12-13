@@ -76,6 +76,35 @@ class WebhookProcessingServiceTest {
 
     // ------------------------------------------------------------------ camino feliz
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void aWebhookFromAnotherClinicCannotSettleOrBindTheIntentAndTheBatchContinues(boolean byReference) {
+        UUID otherClinic = UUID.fromString("20000000-0000-0000-0000-000000000002");
+        IntentSnapshot foreign = new IntentSnapshot(OTHER_INTENT, otherClinic, UUID.randomUUID(), 1, Fixtures.HOLD,
+                byReference ? UNKNOWN : ISSUED, byReference ? null : "chg_foreign", Fixtures.AMOUNT,
+                "MXN", Fixtures.EXPIRES_AT, null, null, null, null);
+        world.put(foreign);
+        world.put(Fixtures.intent(ISSUED));
+        world.add(new PendingWebhook("msg_foreign", "codi.qr.payment_received", "tx_foreign", "chg_foreign",
+                byReference ? OTHER_INTENT : null, Fixtures.AMOUNT, PAID_AT, NOW.minusSeconds(10), Fixtures.CLINIC));
+        world.add(new PendingWebhook("msg_1", "codi.qr.payment_received", "tx_1", Fixtures.CHARGE, null,
+                Fixtures.AMOUNT, PAID_AT, NOW.minusSeconds(5), Fixtures.CLINIC));
+
+        DispatchReport report = service.processPending(10);
+
+        assertEquals(1, report.failed());
+        assertEquals(1, report.advanced());
+        assertEquals("FAILED", row("msg_foreign").status);
+        assertEquals("CLINIC_MISMATCH", row("msg_foreign").lastError);
+        assertEquals(1, row("msg_foreign").attempts);
+        assertNull(row("msg_foreign").intentId);
+        assertEquals(foreign, world.intents.get(OTHER_INTENT));
+        assertFalse(world.ledger.containsKey("tx_foreign"));
+        assertEquals(1, world.requested.size());
+        assertEquals(Fixtures.INTENT, world.requested.getFirst().paymentIntentId());
+        assertEquals("PROCESSED", row("msg_1").status);
+    }
+
     @Test
     void aSettledWebhookLinksTheIntentRecordsThePaymentMovesToRiskPendingAndRequestsTheAssessment() {
         world.put(Fixtures.intent(ISSUED));
