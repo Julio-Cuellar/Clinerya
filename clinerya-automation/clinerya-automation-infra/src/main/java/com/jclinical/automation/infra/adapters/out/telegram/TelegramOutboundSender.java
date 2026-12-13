@@ -30,17 +30,20 @@ public class TelegramOutboundSender implements TelegramOutboundPort {
             Long chat = links.chatForPhone(clinic, phone).orElse(null);
             if (bot == null || chat == null) return SendResult.failed(false, "El contacto no tiene Telegram configurado.");
             if (reply.hasImage()) {
-                try { api.sendPhoto(bot.botToken(), chat, reply.imagePng(), reply.imageCaption());
-                    return SendResult.ok("telegram-photo");
+                try { return SendResult.ok(providerId(chat, api.sendPhoto(bot.botToken(), chat, reply.imagePng(), reply.imageCaption())));
                 } catch (RuntimeException photoFailure) { /* texto de respaldo en el mismo intento */ }
             }
             ObjectNode body = json.createObjectNode().put("chat_id", chat).put("text", reply.text());
             if (!reply.options().isEmpty()) body.set("reply_markup", inlineKeyboard(clinic, chat, reply));
-            api.sendMessage(bot.botToken(), json.convertValue(body, java.util.Map.class));
-            return SendResult.ok("telegram-message");
+            return SendResult.ok(providerId(chat, api.sendMessage(bot.botToken(), json.convertValue(body, java.util.Map.class))));
         } catch (RuntimeException safeFailure) {
             return SendResult.failed(true, "No se pudo enviar el mensaje por Telegram.");
         }
+    }
+    /** La cola exige un id de proveedor único por mensaje: se usa el message_id de Telegram (o un UUID si no llega). */
+    private static String providerId(long chat, com.fasterxml.jackson.databind.JsonNode result) {
+        long messageId = result == null ? 0 : result.path("message_id").asLong(0);
+        return messageId > 0 ? "telegram:" + chat + ":" + messageId : "telegram:" + chat + ":" + UUID.randomUUID();
     }
     private ObjectNode inlineKeyboard(UUID clinic, long chat, OutboundReply reply) {
         ObjectNode markup = json.createObjectNode(); ArrayNode rows = markup.putArray("inline_keyboard");
