@@ -3,7 +3,7 @@ package com.jclinical.payments.infra.adapters.in.web;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import com.jclinical.payments.domain.digital.*;
 import com.jclinical.payments.domain.intent.PaymentIntentStatus;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /** API de solo lectura de pagos digitales; los importes se expresan en centavos y las fechas en UTC. */
 @RestController
-@ConditionalOnBean(DigitalPaymentsQueryService.class)
+@ConditionalOnProperty(prefix = "app.payments.digital", name = "enabled", havingValue = "true", matchIfMissing = true)
 @RequestMapping("/api/v1/clinics/{clinicId}/payments/digital")
 public class DigitalPaymentsController {
     private final DigitalPaymentsQueryService queries;
