@@ -11,6 +11,7 @@ import com.jclinical.payments.domain.secret.PeyApiKey;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.net.InetSocketAddress;
@@ -28,7 +29,8 @@ class PeyClientConfigurationTest {
     @Test
     void defaultsUseTheApprovedConnectionReadAndTotalTimeouts() throws Exception {
         var parameters = PeyClientConfiguration.class.getDeclaredMethod("peyClientProvider", String.class,
-                long.class, long.class, long.class, ClinicPeyCredentialsPort.class, ObjectMapper.class).getParameters();
+                long.class, long.class, long.class, ClinicPeyCredentialsPort.class, ObjectMapper.class,
+                ObjectProvider.class).getParameters();
 
         assertThat(parameters[1].getAnnotation(Value.class).value()).isEqualTo("${app.payments.pey.connect-timeout-ms:3000}");
         assertThat(parameters[2].getAnnotation(Value.class).value()).isEqualTo("${app.payments.pey.read-timeout-ms:55000}");

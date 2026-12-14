@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 
 /**
  * Adaptador HTTP del contrato real de Pey (ver {@link PeyApi}). Cada emisión es UNA sola petición:
@@ -35,15 +36,17 @@ import java.util.concurrent.TimeUnit;
 public final class HttpPeyClient implements PeyClient {
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HttpPeyClient.class);
-    /** Tope del cuerpo de error de Pey que se registra: es texto de diagnostico, nunca el QR ni la clave. */
-    private static final int MAX_LOGGED_BODY = 300;
     private final URI baseUri;
+    private final UUID clinicId;
+    private final PeyCallEvidencePort evidence;
     private final PeyApiKey apiKey;
     private final ObjectMapper mapper;
     private final Clock clock;
     private final HttpClient http;
     private final Duration readTimeout;
     private final Duration totalTimeout;
+    private final ThreadLocal<Integer> lastHttpStatus = new ThreadLocal<>();
+    private final ThreadLocal<List<CallResponse>> lookupResponses = new ThreadLocal<>();
 
     /**
      * Construye el adaptador con timeouts independientes de conexión, lectura y operación total.
@@ -53,6 +56,15 @@ public final class HttpPeyClient implements PeyClient {
      */
     public HttpPeyClient(URI baseUri, PeyApiKey apiKey, ObjectMapper mapper, Clock clock,
                          Duration connectTimeout, Duration readTimeout, Duration totalTimeout) {
+        this(null, baseUri, apiKey, mapper, clock, connectTimeout, readTimeout, totalTimeout, PeyCallEvidencePort.NOOP);
+    }
+
+    /** Constructor con clínica y puerto de evidencia durable. */
+    public HttpPeyClient(UUID clinicId, URI baseUri, PeyApiKey apiKey, ObjectMapper mapper, Clock clock,
+                         Duration connectTimeout, Duration readTimeout, Duration totalTimeout,
+                         PeyCallEvidencePort evidence) {
+        this.clinicId = clinicId;
+        this.evidence = Objects.requireNonNull(evidence);
         this.baseUri = validateBaseUri(baseUri);
         this.apiKey = Objects.requireNonNull(apiKey);
         // Copia con decimales exactos: los montos de Pey llegan como número JSON y no deben pasar por double.
@@ -65,6 +77,10 @@ public final class HttpPeyClient implements PeyClient {
 
     @Override
     public PeyChargeResult createCharge(PeyChargeRequest request) {
+        Instant started = clock.instant();
+        long startNanos = System.nanoTime();
+        PeyCallEvidence.Operation operation = request.mode() == PeyChargeMode.QR
+                ? PeyCallEvidence.Operation.CREATE_QR : PeyCallEvidence.Operation.CREATE_PUSH;
         try {
             boolean qr = request.mode() == PeyChargeMode.QR;
             ObjectNode body = mapper.createObjectNode();
@@ -83,26 +99,37 @@ public final class HttpPeyClient implements PeyClient {
             if (code >= 200 && code < 300) {
                 PeyCharge charge = parseEmission(response.body(), request, qr);
                 if (charge == null) {
-                    // Pey respondio 2xx: el cobro pudo existir aunque no podamos leerlo. Solo nombres de campo, jamas valores.
-                    LOG.warn("Pey respondio HTTP {} al emitir pero sin id/qrString legibles; campos recibidos={}",
-                            code, fieldNames(response.body()));
+                    String fields = redactedFieldNames(response.body());
+                    LOG.warn("Pey respondio HTTP {} al emitir pero sin id/qrString legibles; campos recibidos={}", code, fields);
+                    recordEvidence(request.intentId(), operation, started, startNanos, code, PeyCallEvidence.Outcome.UNKNOWN,
+                            "PEY_UNREADABLE_2XX", null, fields, null, null);
                     return new PeyChargeResult.Unknown();
                 }
+                recordEvidence(request.intentId(), operation, started, startNanos, code, PeyCallEvidence.Outcome.ACCEPTED,
+                        null, null, null, null, last4(charge.chargeId()));
                 return new PeyChargeResult.Accepted(charge);
             }
-            LOG.warn("Pey respondio HTTP {} al emitir; cuerpo={}", code, safeBody(response.body()));
+            String excerpt = PeyErrorRedactor.redact(response.body(), apiKey.reveal());
+            LOG.warn("Pey respondio HTTP {} al emitir; cuerpo={}", code, excerpt);
             // Solo autenticación prueba que Pey no creó nada; 400/429 carecen de garantía documentada.
-            return switch (code) {
-                case 401, 403 -> new PeyChargeResult.Rejected("PEY_UNAUTHORIZED");
-                default -> new PeyChargeResult.Unknown();
-            };
+            boolean rejected = code == 401 || code == 403;
+            String cause = causeForStatus(code);
+            recordEvidence(request.intentId(), operation, started, startNanos, code,
+                    rejected ? PeyCallEvidence.Outcome.REJECTED : PeyCallEvidence.Outcome.UNKNOWN,
+                    cause, excerpt, null, null, null);
+            return rejected ? new PeyChargeResult.Rejected("PEY_UNAUTHORIZED") : new PeyChargeResult.Unknown();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            LOG.warn("La emision en Pey fue interrumpida antes de recibir respuesta");
+            LOG.warn("La emision en Pey fue interrumpida antes de recibir respuesta: {}", safeExceptionType(e));
+            recordEvidence(request.intentId(), operation, started, startNanos, null, PeyCallEvidence.Outcome.UNKNOWN,
+                    "PEY_INTERRUPTED", null, null, safeExceptionType(e), null);
             return new PeyChargeResult.Unknown();
         } catch (Exception e) {
             // Timeout, IO o cuerpo ilegible: el cobro pudo haberse creado; no se reintenta. Solo el tipo de la falla.
-            LOG.warn("La emision en Pey fallo sin respuesta utilizable: {}", e.getClass().getSimpleName());
+            String cause = exceptionCause(e);
+            LOG.warn("La emision en Pey fallo sin respuesta utilizable: {}", safeExceptionType(e));
+            recordEvidence(request.intentId(), operation, started, startNanos, null, PeyCallEvidence.Outcome.UNKNOWN,
+                    cause, null, null, safeExceptionType(e), null);
             return new PeyChargeResult.Unknown();
         }
     }
@@ -111,14 +138,28 @@ public final class HttpPeyClient implements PeyClient {
     public PeyChargeLookupResult getCharge(String chargeId, PeyChargeMode mode) {
         Objects.requireNonNull(mode, "mode");
         if (chargeId == null || chargeId.isBlank()) return new PeyChargeLookupResult.Inconclusive();
+        PeyCallEvidence.Operation operation = mode == PeyChargeMode.QR
+                ? PeyCallEvidence.Operation.LOOKUP_QR : PeyCallEvidence.Operation.LOOKUP_TX;
+        lastHttpStatus.remove();
+        List<CallResponse> responses = new ArrayList<>();
+        lookupResponses.set(responses);
         try {
             String encoded = encode(chargeId);
-            return mode == PeyChargeMode.QR ? lookupQr(chargeId, encoded) : lookupTransaction(chargeId, encoded);
+            PeyChargeLookupResult result = mode == PeyChargeMode.QR ? lookupQr(chargeId, encoded) : lookupTransaction(chargeId, encoded);
+            PeyCallEvidence.Outcome outcome = result instanceof PeyChargeLookupResult.Found ? PeyCallEvidence.Outcome.FOUND
+                    : result instanceof PeyChargeLookupResult.ConclusiveNotFound ? PeyCallEvidence.Outcome.NOT_FOUND
+                    : PeyCallEvidence.Outcome.INCONCLUSIVE;
+            recordLookupResponses(operation, responses, outcome, null, chargeId);
+            return result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            recordLookupResponses(operation, responses, PeyCallEvidence.Outcome.INCONCLUSIVE, e, chargeId);
             return new PeyChargeLookupResult.Inconclusive();
         } catch (Exception e) {
+            recordLookupResponses(operation, responses, PeyCallEvidence.Outcome.INCONCLUSIVE, e, chargeId);
             return new PeyChargeLookupResult.Inconclusive();
+        } finally {
+            lookupResponses.remove();
         }
     }
 
@@ -194,24 +235,56 @@ public final class HttpPeyClient implements PeyClient {
 
     /** QR: id + qrString obligatorios. Push: transactionId (el {@code codiId} no se conserva: el contrato no lo usa). */
 
-    /** Cuerpo de error recortado y en una linea; Pey no devuelve secretos en sus errores. */
-    private static String safeBody(String body) {
-        if (body == null || body.isBlank()) return "<vacio>";
-        String oneLine = body.replaceAll("\\s+", " ").strip();
-        return oneLine.length() <= MAX_LOGGED_BODY ? oneLine : oneLine.substring(0, MAX_LOGGED_BODY) + "...";
-    }
-
     /** Nombres de los campos de primer nivel de una respuesta 2xx (nunca sus valores). */
-    private String fieldNames(String body) {
+    private String redactedFieldNames(String body) {
         try {
             JsonNode json = mapper.readTree(body);
             if (json == null || !json.isObject()) return "<no es un objeto JSON>";
             List<String> names = new ArrayList<>();
             json.fieldNames().forEachRemaining(names::add);
-            return names.toString();
+            return PeyErrorRedactor.redact(names.toString(), apiKey.reveal());
         } catch (Exception e) {
             return "<cuerpo ilegible>";
         }
+    }
+
+    private void recordEvidence(UUID intentId, PeyCallEvidence.Operation operation, Instant started, long startNanos,
+                                Integer status, PeyCallEvidence.Outcome outcome, String cause, String excerpt,
+                                String fields, String exceptionType, String chargeRefLast4) {
+        String safeExcerpt = PeyErrorRedactor.redact(excerpt, apiKey.reveal());
+        String safeFields = fields == null ? null : PeyErrorRedactor.redact(fields, apiKey.reveal());
+        String safeType = exceptionType == null ? null : PeyErrorRedactor.redact(exceptionType, apiKey.reveal());
+        try {
+            evidence.record(new PeyCallEvidence(UUID.randomUUID(), clinicId, intentId, operation, started,
+                    Math.max(0, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)), status, outcome,
+                    cause, safeExcerpt, safeFields, safeType, chargeRefLast4));
+        } catch (RuntimeException e) {
+            LOG.warn("No se pudo guardar evidencia de Pey: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    private static String last4(String value) {
+        return value == null ? null : value.substring(Math.max(0, value.length() - 4));
+    }
+
+    private static String causeForStatus(int code) {
+        if (code == 400) return "PEY_BAD_REQUEST";
+        if (code == 429) return "PEY_RATE_LIMITED";
+        if (code == 401 || code == 403) return "PEY_UNAUTHORIZED";
+        if (code >= 500) return "PEY_SERVER_ERROR";
+        return "PEY_OTHER_STATUS";
+    }
+
+    private static String exceptionCause(Exception e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.http.HttpTimeoutException || cause instanceof java.util.concurrent.TimeoutException)
+                return "PEY_TIMEOUT";
+        }
+        return "PEY_IO_ERROR";
+    }
+
+    private String safeExceptionType(Exception e) {
+        return PeyErrorRedactor.redact(e.getClass().getSimpleName(), apiKey.reveal());
     }
 
     private PeyCharge parseEmission(String body, PeyChargeRequest request, boolean qr) {
@@ -277,15 +350,49 @@ public final class HttpPeyClient implements PeyClient {
     }
 
     private HttpResponse<String> send(HttpRequest request) throws Exception {
+        Instant requestStarted = clock.instant();
+        long requestStartNanos = System.nanoTime();
         CompletableFuture<HttpResponse<String>> future =
                 http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         try {
-            return future.get(totalTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            HttpResponse<String> response = future.get(totalTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            lastHttpStatus.set(response.statusCode());
+            List<CallResponse> calls = lookupResponses.get();
+            if (calls != null) calls.add(new CallResponse(requestStarted, requestStartNanos, response.statusCode(), response.body(), null));
+            return response;
         } catch (Exception e) {
             future.cancel(true);
+            List<CallResponse> calls = lookupResponses.get();
+            if (calls != null) calls.add(new CallResponse(requestStarted, requestStartNanos, null, null, e.getClass().getSimpleName()));
             throw e;
         }
     }
+
+    private void recordLookupResponses(PeyCallEvidence.Operation operation, List<CallResponse> calls,
+                                      PeyCallEvidence.Outcome outcome, Exception failure, String chargeId) {
+        if (calls.isEmpty()) {
+            Instant now = clock.instant();
+            recordEvidence(null, operation, now, System.nanoTime(), null, outcome,
+                    failure == null ? "PEY_OTHER_STATUS" : exceptionCause(failure), null, null,
+                    failure == null ? null : failure.getClass().getSimpleName(), last4(chargeId));
+            return;
+        }
+        for (CallResponse call : calls) {
+            String cause = call.status() == null
+                    ? failure == null ? "PEY_IO_ERROR" : exceptionCause(failure)
+                    : call.status() == 404 && outcome == PeyCallEvidence.Outcome.NOT_FOUND ? null :
+                    call.status() >= 400 ? causeForStatus(call.status()) :
+                    outcome == PeyCallEvidence.Outcome.INCONCLUSIVE ? "PEY_UNREADABLE_2XX" : null;
+            String excerpt = call.status() != null && call.status() >= 400
+                    ? PeyErrorRedactor.redact(call.body(), apiKey.reveal()) : null;
+            String fields = call.status() != null && call.status() < 400 && outcome == PeyCallEvidence.Outcome.INCONCLUSIVE
+                    ? redactedFieldNames(call.body()) : null;
+            recordEvidence(null, operation, call.startedAt(), call.startNanos(), call.status(), outcome, cause,
+                    excerpt, fields, call.exceptionType(), last4(chargeId));
+        }
+    }
+
+    private record CallResponse(Instant startedAt, long startNanos, Integer status, String body, String exceptionType) { }
 
     private URI uri(String path) { return baseUri.resolve(path); }
 

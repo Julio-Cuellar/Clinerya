@@ -44,6 +44,7 @@ class HttpPeyClientTest {
     private ExecutorService executor;
     private String base;
     private final List<Seen> seen = new CopyOnWriteArrayList<>();
+    private final List<PeyCallEvidence> evidence = new CopyOnWriteArrayList<>();
     private volatile int status = 200;
     private volatile String responseBody = "{}";
     private volatile long delayMs = 0;
@@ -286,6 +287,54 @@ class HttpPeyClientTest {
         assertFalse(text.contains(SECRET), text);
     }
 
+    @Test void evidenceCapturesRedacted429And5xxWithoutChangingResults() {
+        UUID clinicId = UUID.randomUUID();
+        status = 429;
+        responseBody = "{\"message\":\"phone 5512345678 correo a@b.com\",\"apiKey\":\"" + SECRET + "\",\"qrString\":\"qr-vivo\"}";
+        assertInstanceOf(PeyChargeResult.Unknown.class, evidencedClient(Duration.ofSeconds(2), clinicId, evidence::add)
+                .createCharge(qr(100)));
+        status = 503;
+        responseBody = "{\"error\":\"server busy\"}";
+        assertInstanceOf(PeyChargeResult.Unknown.class, evidencedClient(Duration.ofSeconds(2), clinicId, evidence::add)
+                .createCharge(qr(100)));
+        assertEquals(List.of("PEY_RATE_LIMITED", "PEY_SERVER_ERROR"), evidence.stream().map(PeyCallEvidence::causeCode).toList());
+        assertEquals(List.of(429, 503), evidence.stream().map(PeyCallEvidence::httpStatus).toList());
+        String all = evidence.toString() + warnings();
+        assertFalse(all.contains("5512345678"));
+        assertFalse(all.contains("a@b.com"));
+        assertFalse(all.contains(SECRET));
+        assertFalse(all.contains("qr-vivo"));
+        assertTrue(evidence.stream().allMatch(e -> e.clinicId().equals(clinicId)));
+    }
+
+    @Test void unreadable2xxEvidenceContainsOnlyFieldNamesAndTimeoutGetsTimeoutCause() {
+        status = 201;
+        responseBody = "{\"codiQr\":\"CHARGE-SENSITIVE-123\",\"qrString\":\"QR-PAYLOAD-SENSITIVE\"}";
+        assertInstanceOf(PeyChargeResult.Unknown.class, evidencedClient(Duration.ofSeconds(2), UUID.randomUUID(), evidence::add)
+                .createCharge(qr(100)));
+        PeyCallEvidence unreadable = evidence.getLast();
+        assertEquals("PEY_UNREADABLE_2XX", unreadable.causeCode());
+        assertTrue(unreadable.responseFields().contains("codiQr"));
+        assertFalse(unreadable.responseFields().contains("CHARGE-SENSITIVE-123"));
+        assertFalse(unreadable.responseFields().contains("QR-PAYLOAD-SENSITIVE"));
+        evidence.clear();
+        status = 201;
+        delayMs = 600;
+        assertInstanceOf(PeyChargeResult.Unknown.class, evidencedClient(Duration.ofMillis(120), UUID.randomUUID(), evidence::add)
+                .createCharge(qr(100)));
+        assertEquals("PEY_TIMEOUT", evidence.getFirst().causeCode());
+        assertNull(evidence.getFirst().httpStatus());
+    }
+
+    @Test void evidencePortFailureNeverChangesThePeyResult() {
+        status = 201;
+        responseBody = "{\"id\":\"AB12CD34\",\"qrString\":\"payload\"}";
+        PeyChargeResult result = evidencedClient(Duration.ofSeconds(2), UUID.randomUUID(), ignored -> {
+            throw new IllegalStateException("store unavailable");
+        }).createCharge(qr(100));
+        assertInstanceOf(PeyChargeResult.Accepted.class, result);
+    }
+
     private String warnings() {
         return logs.list.stream().filter(e -> e.getLevel().isGreaterOrEqual(Level.WARN))
                 .map(ILoggingEvent::getFormattedMessage).collect(java.util.stream.Collectors.joining(" | "));
@@ -328,9 +377,12 @@ class HttpPeyClientTest {
         pages.put("", "{\"items\":[{\"id\":\"A\",\"status\":\"PAID\",\"amount\":1,\"datePaid\":1704067200}],\"nextToken\":\"tok/+=1\"}");
         pages.put("tok/+=1", "{\"items\":[{\"id\":\"B\",\"status\":\"PAID\",\"amount\":2,\"datePaid\":1704067201}],\"nextToken\":null}");
         PeyChargeLookupResult.Found found = assertInstanceOf(PeyChargeLookupResult.Found.class,
-                client(Duration.ofSeconds(2)).getCharge("Q", PeyChargeMode.QR));
+                evidencedClient(Duration.ofSeconds(2), UUID.randomUUID(), evidence::add).getCharge("Q", PeyChargeMode.QR));
         assertEquals(List.of("A", "B"), found.payments().stream().map(PeyPayment::transactionId).toList());
         assertEquals(2, seen.size());
+        assertEquals(2, evidence.size(), "una fila por cada GET de la paginación");
+        assertTrue(evidence.stream().allMatch(e -> e.operation() == PeyCallEvidence.Operation.LOOKUP_QR
+                && e.outcome() == PeyCallEvidence.Outcome.FOUND && e.httpStatus() == 200));
         assertTrue(seen.get(1).query().contains("nextToken=tok%2F%2B%3D1"), seen.get(1).query());
     }
 
@@ -467,6 +519,11 @@ class HttpPeyClientTest {
     private HttpPeyClient client(Duration total) {
         return new HttpPeyClient(URI.create(base), PeyApiKey.of(SECRET), JSON, Clock.fixed(NOW, ZoneOffset.UTC),
                 Duration.ofMillis(500), Duration.ofSeconds(2), total);
+    }
+
+    private HttpPeyClient evidencedClient(Duration total, UUID clinic, PeyCallEvidencePort port) {
+        return new HttpPeyClient(clinic, URI.create(base), PeyApiKey.of(SECRET), JSON, Clock.fixed(NOW, ZoneOffset.UTC),
+                Duration.ofMillis(500), Duration.ofSeconds(2), total, port);
     }
 
     private void handle(HttpExchange exchange) throws IOException {
