@@ -17,7 +17,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Consultas de Pagos digitales contra PostgreSQL real y una base temporal aislada. */
-@EnabledIfEnvironmentVariable(named = "AUTOMATION_IT_JDBC_URL", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "PAYMENTS_IT_JDBC_URL", matches = ".+")
 class JdbcDigitalPaymentsReaderIT {
     private static final UUID CLINIC_A = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final UUID CLINIC_B = UUID.fromString("20000000-0000-0000-0000-000000000002");
@@ -27,9 +27,9 @@ class JdbcDigitalPaymentsReaderIT {
     private JdbcDigitalPaymentsReader reader;
 
     @BeforeEach void setUp() {
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("AUTOMATION_IT_JDBC_URL"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_USER", "postgres"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_PASSWORD", "")));
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PAYMENTS_IT_JDBC_URL"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", "")));
         jdbc.update("DELETE FROM payments.payment_review_case_log");
         jdbc.update("DELETE FROM payments.payment_review_cases");
         jdbc.update("DELETE FROM payments.payment_transactions");

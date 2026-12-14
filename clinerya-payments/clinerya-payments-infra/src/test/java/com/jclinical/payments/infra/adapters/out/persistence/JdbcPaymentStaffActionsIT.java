@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Persistencia de acciones y bloqueo de hechos de reenvio contra PostgreSQL temporal. */
-@EnabledIfEnvironmentVariable(named = "AUTOMATION_IT_JDBC_URL", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "PAYMENTS_IT_JDBC_URL", matches = ".+")
 class JdbcPaymentStaffActionsIT {
     private static final UUID CLINIC = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private static final UUID OTHER = UUID.fromString("20000000-0000-0000-0000-000000000002");
@@ -31,9 +31,9 @@ class JdbcPaymentStaffActionsIT {
     private JdbcResendFacts facts;
 
     @BeforeEach void setUp() {
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("AUTOMATION_IT_JDBC_URL"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_USER", "postgres"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_PASSWORD", "")));
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PAYMENTS_IT_JDBC_URL"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", "")));
         jdbc.update("DELETE FROM payments.payment_staff_actions");
         jdbc.update("DELETE FROM payments.payment_transactions");
         jdbc.update("DELETE FROM payments.pey_webhook_inbox");

@@ -14,16 +14,16 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Persistencia append-only de evidencia de Pey en PostgreSQL. */
-@EnabledIfEnvironmentVariable(named = "AUTOMATION_IT_JDBC_URL", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "PAYMENTS_IT_JDBC_URL", matches = ".+")
 class JdbcPeyCallEvidenceIT {
     private static final UUID CLINIC = UUID.fromString("20000000-0000-0000-0000-000000000001");
     private DataSource source;
     private JdbcTemplate jdbc;
 
     @BeforeEach void setUp() {
-        source = new DriverManagerDataSource(System.getenv("AUTOMATION_IT_JDBC_URL"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_USER", "postgres"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_PASSWORD", ""));
+        source = new DriverManagerDataSource(System.getenv("PAYMENTS_IT_JDBC_URL"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", ""));
         jdbc = new JdbcTemplate(source);
         jdbc.update("DELETE FROM payments.pey_call_evidence");
     }

@@ -11,14 +11,14 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Comprueba contra PostgreSQL que el trigger registra una transición una sola vez. */
-@EnabledIfEnvironmentVariable(named = "AUTOMATION_IT_JDBC_URL", matches = ".+")
+@EnabledIfEnvironmentVariable(named = "PAYMENTS_IT_JDBC_URL", matches = ".+")
 class JdbcDigitalPaymentsSchemaIT {
     private JdbcTemplate jdbc;
 
     @BeforeEach void setUp() {
-        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("AUTOMATION_IT_JDBC_URL"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_USER", "postgres"),
-                System.getenv().getOrDefault("AUTOMATION_IT_JDBC_PASSWORD", "")));
+        jdbc = new JdbcTemplate(new DriverManagerDataSource(System.getenv("PAYMENTS_IT_JDBC_URL"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
+                System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", "")));
         jdbc.update("DELETE FROM payments.payment_intents");
     }
 
