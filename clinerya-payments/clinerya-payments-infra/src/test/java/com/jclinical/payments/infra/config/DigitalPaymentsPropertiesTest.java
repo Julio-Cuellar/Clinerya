@@ -11,5 +11,11 @@ class DigitalPaymentsPropertiesTest {
         assertTrue(properties.isEnabled());
         properties.setEnabled(false);
         assertFalse(properties.isEnabled());
+        assertEquals(3, properties.getResendMaxPerHour());
+        assertEquals(2, properties.getResendMinimumIntervalMinutes());
+        properties.setResendMaxPerHour(4);
+        properties.setResendMinimumIntervalMinutes(5);
+        assertEquals(4, properties.getResendMaxPerHour());
+        assertEquals(5, properties.getResendMinimumIntervalMinutes());
     }
 }

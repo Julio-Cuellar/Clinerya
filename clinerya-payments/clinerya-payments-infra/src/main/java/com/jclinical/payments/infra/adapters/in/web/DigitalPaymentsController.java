@@ -5,6 +5,11 @@ import com.jclinical.payments.domain.digital.*;
 import com.jclinical.payments.domain.intent.PaymentIntentStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,10 +32,18 @@ import java.util.UUID;
 @RequestMapping("/api/v1/clinics/{clinicId}/payments/digital")
 public class DigitalPaymentsController {
     private final DigitalPaymentsQueryService queries;
+    private final DigitalPaymentActionsService actions;
     private final PeySettingsController.ActingUserResolver users;
 
     public DigitalPaymentsController(DigitalPaymentsQueryService queries, PeySettingsController.ActingUserResolver users) {
+        this(queries, null, users);
+    }
+
+    @Autowired
+    public DigitalPaymentsController(DigitalPaymentsQueryService queries, DigitalPaymentActionsService actions,
+                                     PeySettingsController.ActingUserResolver users) {
         this.queries = queries;
+        this.actions = actions;
         this.users = users;
     }
 
@@ -57,6 +70,23 @@ public class DigitalPaymentsController {
         return queries.detail(users.resolve(principal), clinicId, intentId);
     }
 
+    @org.springframework.web.bind.annotation.PostMapping("/{intentId}/actions/resend-qr")
+    public ResponseEntity<ActionReceiptResponse> resendQr(@PathVariable UUID clinicId, @PathVariable UUID intentId,
+            Principal principal, @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody ResendQrRequest request) {
+        if (actions == null) throw new IllegalStateException("El servicio de acciones no está disponible.");
+        var result = actions.requestResend(users.resolve(principal), clinicId, intentId, idempotencyKey,
+                request == null ? null : request.confirmedAmountCents(), request == null ? null : request.note());
+        return ResponseEntity.accepted().body(new ActionReceiptResponse(result.actionId(), result.status()));
+    }
+
+    @GetMapping("/{intentId}/actions/{actionId}")
+    public DigitalPaymentActionsService.ActionStatus actionStatus(@PathVariable UUID clinicId, @PathVariable UUID intentId,
+            @PathVariable UUID actionId, Principal principal) {
+        if (actions == null) throw new IllegalStateException("El servicio de acciones no está disponible.");
+        return actions.actionStatus(users.resolve(principal), clinicId, intentId, actionId);
+    }
+
     @ExceptionHandler(ClinicAccessDeniedException.class)
     @ResponseStatus(HttpStatus.FORBIDDEN)
     public Map<String, String> forbidden(ClinicAccessDeniedException exception) {
@@ -74,6 +104,24 @@ public class DigitalPaymentsController {
     public Map<String, String> badRequest(IllegalArgumentException exception) {
         return Map.of("error", exception.getMessage() == null ? "El filtro no es válido." : exception.getMessage());
     }
+
+    @ExceptionHandler(DigitalPaymentActionException.class)
+    public ResponseEntity<Map<String, String>> actionError(DigitalPaymentActionException exception) {
+        HttpStatus status = switch (exception.category()) {
+            case BAD_REQUEST -> HttpStatus.BAD_REQUEST;
+            case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case CONFLICT -> HttpStatus.CONFLICT;
+            case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+        };
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(status);
+        if (exception.category() == DigitalPaymentActionException.Category.RATE_LIMITED)
+            response.header(HttpHeaders.RETRY_AFTER, Long.toString(exception.retryAfterSeconds()));
+        return response.body(Map.of("reason", exception.reason()));
+    }
+
+    public record ResendQrRequest(Long confirmedAmountCents, String note) {}
+    public record ActionReceiptResponse(UUID actionId, String status) {}
 
     private static Set<PaymentIntentStatus> parseStatuses(String value) {
         if (value == null || value.isBlank()) return Set.of();
