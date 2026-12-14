@@ -17,19 +17,18 @@ import java.util.UUID;
 public class JdbcClinicPeyAccountRepository implements ClinicPeyAccountPort {
 
     private static final String SELECT = """
-            SELECT clinic_id, pey_account_ref, cash_bank_account_id, api_key_ref, active
+            SELECT clinic_id, pey_account_ref, cash_bank_account_id, active
             FROM payments.clinic_pey_accounts
             WHERE clinic_id = ?
             """;
 
     private static final String UPSERT = """
             INSERT INTO payments.clinic_pey_accounts
-                (clinic_id, pey_account_ref, cash_bank_account_id, api_key_ref, active)
-            VALUES (?, ?, ?, ?, ?)
+                (clinic_id, pey_account_ref, cash_bank_account_id, active)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT (clinic_id) DO UPDATE SET
                 pey_account_ref = EXCLUDED.pey_account_ref,
                 cash_bank_account_id = EXCLUDED.cash_bank_account_id,
-                api_key_ref = EXCLUDED.api_key_ref,
                 active = EXCLUDED.active,
                 updated_at = now(),
                 version = payments.clinic_pey_accounts.version + 1
@@ -49,7 +48,7 @@ public class JdbcClinicPeyAccountRepository implements ClinicPeyAccountPort {
     @Override
     public void save(ClinicPeyAccount account) {
         jdbc.update(UPSERT, account.clinicId(), account.peyAccountRef(), account.cashBankAccountId(),
-                account.apiKeyRef(), account.active());
+                account.active());
     }
 
     static ClinicPeyAccount map(ResultSet rs) throws SQLException {
@@ -57,7 +56,6 @@ public class JdbcClinicPeyAccountRepository implements ClinicPeyAccountPort {
                 rs.getObject("clinic_id", UUID.class),
                 rs.getString("pey_account_ref"),
                 rs.getObject("cash_bank_account_id", UUID.class),
-                rs.getString("api_key_ref"),
                 rs.getBoolean("active"));
     }
 }

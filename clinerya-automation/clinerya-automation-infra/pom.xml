@@ -33,6 +33,11 @@
             <groupId>com.jclinical</groupId>
             <artifactId>clinerya-treatments-domain</artifactId>
         </dependency>
+        <!-- Colas de consumidor de eventos de pago: EventQueues y TopologyVerifier (B15). -->
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-messaging</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

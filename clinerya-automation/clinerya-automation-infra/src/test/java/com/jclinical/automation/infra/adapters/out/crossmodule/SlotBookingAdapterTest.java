@@ -106,4 +106,38 @@ class SlotBookingAdapterTest {
         verify(agenda).releaseHold(clinicId, holdId);
         assertEquals(Optional.of(doctorId), adapter.doctorStaffIdOfUser(clinicId, userId));
     }
+
+    @Test
+    void aPaidBookingTheAgendaRefusesIsATypedRejectionNotAnException() {
+        UUID holdId = UUID.randomUUID();
+        UUID patient = UUID.randomUUID();
+        when(agenda.bookHeldSlot(new BookHeldSlotCommand(clinicId, holdId, patient, "motivo", null)))
+                .thenThrow(new SlotUnavailableException("El cupo apartado ya venció o fue liberado."));
+
+        var result = adapter.bookPaidHold(clinicId, holdId, patient, "motivo", null);
+
+        assertEquals(false, result.isBooked());
+        assertEquals(com.jclinical.automation.domain.ports.out.SlotBookingPort.PaidBookingRejection.HOLD_UNAVAILABLE,
+                result.rejection());
+    }
+
+    @Test
+    void aPaidBookingTheAgendaAcceptsReturnsTheAppointment() {
+        UUID holdId = UUID.randomUUID();
+        UUID patient = UUID.randomUUID();
+        UUID appointment = UUID.randomUUID();
+        when(agenda.bookHeldSlot(new BookHeldSlotCommand(clinicId, holdId, patient, "motivo", null))).thenReturn(appointment);
+
+        var result = adapter.bookPaidHold(clinicId, holdId, patient, "motivo", null);
+
+        assertEquals(appointment, result.appointmentId());
+    }
+
+    @Test
+    void aTechnicalAgendaErrorOnAPaidBookingPropagatesSoTheTransactionRollsBack() {
+        when(agenda.bookHeldSlot(any())).thenThrow(new IllegalStateException("conexion perdida"));
+
+        assertThrows(IllegalStateException.class,
+                () -> adapter.bookPaidHold(clinicId, UUID.randomUUID(), UUID.randomUUID(), "m", null));
+    }
 }

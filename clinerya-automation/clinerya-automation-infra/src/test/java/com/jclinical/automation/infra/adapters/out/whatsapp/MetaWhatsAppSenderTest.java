@@ -176,4 +176,83 @@ class MetaWhatsAppSenderTest {
                 .andExpect(request -> body.set(request.getBody().toString()))
                 .andRespond(withSuccess(OK, MediaType.APPLICATION_JSON));
     }
+
+    // ---- imagen del QR de cobro ----
+
+    private static final String MEDIA_URL = "https://graph.facebook.com/v23.0/106540352242922/media";
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4};
+
+    @Test
+    void anImageReplyUploadsTheMediaFirstAndThenSendsAnImageMessageWithItsCaption() throws Exception {
+        AtomicReference<String> upload = new AtomicReference<>();
+        server.expect(requestTo(MEDIA_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(request -> upload.set(((org.springframework.mock.http.client.MockClientHttpRequest) request)
+                        .getBodyAsString(java.nio.charset.StandardCharsets.ISO_8859_1)))
+                .andRespond(withSuccess("{\"id\":\"MEDIA-77\"}", MediaType.APPLICATION_JSON));
+        expectSend();
+
+        SendResult result = sender.sendMessage(credentials, "5215512345678",
+                OutboundReply.image("texto de respaldo", PNG, "Escanea para pagar"));
+
+        assertTrue(result.sent());
+        assertEquals("wamid.OUT1", result.waMessageId());
+        assertTrue(upload.get().contains("name=\"messaging_product\""));
+        assertTrue(upload.get().contains("whatsapp"));
+        assertTrue(upload.get().contains("image/png"));
+        assertTrue(upload.get().contains("name=\"file\""));
+        JsonNode sent = objectMapper.readTree(body.get());
+        assertEquals("image", sent.path("type").asText());
+        assertEquals("MEDIA-77", sent.at("/image/id").asText());
+        assertEquals("Escanea para pagar", sent.at("/image/caption").asText());
+        assertEquals("5215512345678", sent.path("to").asText());
+        server.verify();
+    }
+
+    @Test
+    void theCaptionIsTrimmedToMetasLimit() throws Exception {
+        server.expect(requestTo(MEDIA_URL)).andRespond(withSuccess("{\"id\":\"M1\"}", MediaType.APPLICATION_JSON));
+        expectSend();
+
+        sender.sendMessage(credentials, "5215512345678", OutboundReply.image("t", PNG, "x".repeat(2000)));
+
+        assertEquals(MetaWhatsAppSender.IMAGE_CAPTION_MAX,
+                objectMapper.readTree(body.get()).at("/image/caption").asText().length());
+    }
+
+    @Test
+    void ifTheUploadFailsNothingIsSentAndTheFailureKeepsItsRetryClassification() {
+        server.expect(requestTo(MEDIA_URL)).andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        SendResult result = sender.sendMessage(credentials, "5215512345678", OutboundReply.image("t", PNG, "c"));
+
+        assertFalse(result.sent());
+        assertTrue(result.retryable());
+        server.verify();
+    }
+
+    @Test
+    void aRejectedUploadIsDefinitiveAndNeverLeaksTheToken() {
+        server.expect(requestTo(MEDIA_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                .contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"code\":131053,\"message\":\"" + TOKEN + "\"}}"));
+
+        SendResult result = sender.sendMessage(credentials, "5215512345678", OutboundReply.image("t", PNG, "c"));
+
+        assertFalse(result.sent());
+        assertFalse(result.retryable());
+        assertFalse(result.error().contains(TOKEN));
+        assertTrue(result.error().contains("131053"));
+    }
+
+    @Test
+    void anUploadAnswerWithoutAnIdIsARetryableFailureAndSendsNoMessage() {
+        server.expect(requestTo(MEDIA_URL)).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        SendResult result = sender.sendMessage(credentials, "5215512345678", OutboundReply.image("t", PNG, "c"));
+
+        assertFalse(result.sent());
+        assertTrue(result.retryable());
+        server.verify();
+    }
 }

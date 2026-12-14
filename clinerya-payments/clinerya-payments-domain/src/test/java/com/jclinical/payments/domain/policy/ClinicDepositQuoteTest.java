@@ -57,7 +57,7 @@ class ClinicDepositQuoteTest {
         };
         quotes = new ClinicDepositQuote(new DepositPolicyService(policyPort, accountPort,
                 new DepositLimits(5_000_000L, Duration.ofHours(1))));
-        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true));
+        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
     }
 
     @Test
@@ -93,7 +93,7 @@ class ClinicDepositQuoteTest {
     @Test
     void anActivePolicyWithoutAnActivePeyAccountIsNotConfigured() {
         policies.put(CLINIC, DepositPolicy.fixed(CLINIC, true, 15_000L, TTL));
-        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, false));
+        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, false));
 
         assertEquals(DepositQuoteResult.notConfigured(), quotes.quote(CLINIC, 80_000L));
     }

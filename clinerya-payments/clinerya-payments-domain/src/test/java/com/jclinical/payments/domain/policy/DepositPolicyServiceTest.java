@@ -58,7 +58,7 @@ class DepositPolicyServiceTest {
             }
         };
         service = new DepositPolicyService(policyPort, accountPort, new DepositLimits(MAX_CHARGE, MAX_TTL));
-        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true));
+        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
     }
 
     // ---- política fija ----
@@ -184,7 +184,7 @@ class DepositPolicyServiceTest {
     @Test
     void anInactiveAccountIsTreatedAsNotConfigured() {
         policies.put(CLINIC, DepositPolicy.fixed(CLINIC, true, 15_000L, TTL));
-        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, false));
+        accounts.put(CLINIC, new ClinicPeyAccount(CLINIC, "acct_1", BANK, false));
 
         assertThrows(PeyAccountNotConfiguredException.class, () -> service.quoteDeposit(CLINIC, 80_000L));
     }

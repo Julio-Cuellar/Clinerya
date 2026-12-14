@@ -24,11 +24,12 @@ fail() {
     exit 1
 }
 
+# Crea una base temporal y deja su nombre en la variable NEW_DB. No se invoca dentro de $(...): un
+# subshell perderia el registro en dbs y cleanup no borraria las bases.
 new_db() {
-    local name="m_unknown_test_${1}_${suffix}"
-    dbs+=("$name")
-    createdb -- "$name"
-    printf '%s' "$name"
+    NEW_DB="m_unknown_test_${1}_${suffix}"
+    dbs+=("$NEW_DB")
+    createdb -- "$NEW_DB"
 }
 
 assert_scalar() {
@@ -49,17 +50,22 @@ assert_rejected() {
 }
 
 insert_intent() { # db id request_id attempt status [source_event_id]
-    local source=${6:-NULL}
-    [[ "$source" != NULL ]] && source="'$source'"
+    # source_event_id lo crea M-unknown: solo se nombra la columna cuando se pasa un valor, para poder
+    # sembrar datos en bases que solo tienen M2 (escenarios B y C).
+    local columns="" values=""
+    if [[ -n "${6:-}" ]]; then
+        columns=", source_event_id"
+        values=", '$6'"
+    fi
     psql -X -v ON_ERROR_STOP=1 --dbname="$1" --command="
         INSERT INTO payments.payment_intents (id, clinic_id, doctor_staff_id, appointment_request_id,
-            patient_id, patient_hmac, channel, status, amount_cents, attempt_number, source_event_id)
+            patient_id, patient_hmac, channel, status, amount_cents, attempt_number$columns)
         VALUES ('$2', '20000000-0000-0000-0000-000000000001', '50000000-0000-0000-0000-000000000001',
-            '$3', '40000000-0000-0000-0000-000000000001', repeat('a', 64), 'QR', '$5', 15000, $4, $source);"
+            '$3', '40000000-0000-0000-0000-000000000001', repeat('a', 64), 'QR', '$5', 15000, $4$values);" >/dev/null
 }
 
 # ---------- Escenario A: base vacia ----------
-db_a=$(new_db a)
+new_db a; db_a=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$m2" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_a" --file="$migration" >/dev/null
 
@@ -138,7 +144,7 @@ assert_scalar "$db_a" 'payment_intents sigue sin llaves foraneas' \
     "SELECT count(*) FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = 'payments' AND t.relname = 'payment_intents' AND c.contype = 'f';" '0'
 
 # ---------- Escenario B: base con datos de M2 ----------
-db_b=$(new_db b)
+new_db b; db_b=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_b" --file="$m2" >/dev/null
 insert_intent "$db_b" 10000000-0000-0000-0000-0000000000d1 30000000-0000-0000-0000-0000000000d1 1 ISSUE_FAILED
 insert_intent "$db_b" 10000000-0000-0000-0000-0000000000d2 30000000-0000-0000-0000-0000000000d1 2 ISSUED
@@ -150,7 +156,7 @@ assert_scalar "$db_b" 'con datos previos: el estado de cada fila se conserva' \
     "SELECT string_agg(status, ',' ORDER BY id) FROM payments.payment_intents;" 'ISSUE_FAILED,ISSUED,EXPIRED'
 
 # ---------- Escenario C: precondicion ----------
-db_c=$(new_db c)
+new_db c; db_c=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_c" --file="$m2" >/dev/null
 insert_intent "$db_c" 10000000-0000-0000-0000-0000000000e1 30000000-0000-0000-0000-0000000000e1 1 ISSUED
 insert_intent "$db_c" 10000000-0000-0000-0000-0000000000e2 30000000-0000-0000-0000-0000000000e1 2 ASSESSING
@@ -161,7 +167,7 @@ fi
 printf 'PASS: dos intents vivos de una solicitud detienen la migracion con un mensaje claro\n'
 
 # ---------- Escenario D: reversion y reaplicacion ----------
-db_d=$(new_db d)
+new_db d; db_d=$NEW_DB
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_d" --file="$m2" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_d" --file="$migration" >/dev/null
 psql -X -v ON_ERROR_STOP=1 --dbname="$db_d" >/dev/null <<'SQL'

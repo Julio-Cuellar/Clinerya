@@ -152,6 +152,61 @@ public record AppointmentRequest(
                 validUntil, false, null, 0, depositCents);
     }
 
+    /**
+     * Un evento de pago se aplico al intento activo (adopcion, vinculo o coincidencia): fija el intent y el numero de
+     * intento y marca {@code paymentEventAdopted = TRUE}, de modo que el barrido ya no la toma (I12/C-4).
+     */
+    public AppointmentRequest paymentEventApplied(UUID intentId, int attempt) {
+        return payment(status, holdId, validUntil, true, intentId, attempt, appointmentId, respondedAt);
+    }
+
+    /**
+     * El cobro fallo con seguridad (A4): {@code AWAITING_PAYMENT -> PAYMENT_FAILED}. Retira {@code activeIntentId}
+     * pero conserva {@code activeAttempt} (monotonico), de modo que un {@code failed} tardio de un intento anterior es
+     * un no-op. El evento se cuenta como aplicado.
+     */
+    public AppointmentRequest paymentFailed(int attempt) {
+        return payment(Status.PAYMENT_FAILED, holdId, validUntil, true, null, attempt, appointmentId, respondedAt);
+    }
+
+    /**
+     * Reintento de pago (A4/A6): {@code PAYMENT_FAILED -> AWAITING_PAYMENT} con el hold nuevo, la cota de pago nueva, el
+     * intent propuesto por Automation y {@code activeAttempt = attempt}; {@code payment_event_adopted} vuelve a FALSE.
+     * El horario ({@code start}/{@code end}) y el anticipo se conservan.
+     *
+     * @param proposedIntentId id que Payments usara para el intent nuevo; puede ser null solo en pruebas de vinculo
+     */
+    public AppointmentRequest paymentRetry(UUID newHoldId, Instant newValidUntil, UUID proposedIntentId, int attempt) {
+        return payment(Status.AWAITING_PAYMENT, newHoldId, newValidUntil, false, proposedIntentId, attempt, appointmentId,
+                respondedAt);
+    }
+
+    /**
+     * El pago confirmado se convirtio en cita (A5): {@code -> BOOKED}. Conserva {@code activeIntentId} (el intent pagado)
+     * para que un {@code confirmed} repetido con otro eventId sea un no-op idempotente, y apunta {@code holdId} al
+     * apartado realmente reservado.
+     */
+    public AppointmentRequest bookedByPayment(UUID reservedHoldId, UUID newAppointmentId, UUID intentId, int attempt,
+                                              LocalDateTime now) {
+        return payment(Status.BOOKED, reservedHoldId, validUntil, true, intentId, attempt, newAppointmentId,
+                respondedAt == null ? now : respondedAt);
+    }
+
+    /**
+     * El pago se confirmo pero la agenda rechazo la cita (A5): {@code -> PAYMENT_BOOKING_FAILED}, terminal; lo cierra B11
+     * con un caso. Conserva el intent pagado.
+     */
+    public AppointmentRequest paymentBookingFailed(UUID intentId, int attempt) {
+        return payment(Status.PAYMENT_BOOKING_FAILED, holdId, validUntil, true, intentId, attempt, appointmentId, respondedAt);
+    }
+
+    private AppointmentRequest payment(Status newStatus, UUID newHoldId, Instant newValidUntil, boolean adopted,
+                                       UUID intentId, int attempt, UUID newAppointmentId, LocalDateTime newRespondedAt) {
+        return new AppointmentRequest(id, clinicId, conversationId, patientId, patientName, patientPhone, doctorStaffId,
+                doctorName, start, end, newHoldId, newStatus, proposedOptions, newAppointmentId, rejectionReason, createdAt,
+                newRespondedAt, replacesAppointmentId, serviceId, newValidUntil, adopted, intentId, attempt, depositCents);
+    }
+
     private AppointmentRequest copy(Status newStatus, List<ProposedOption> options, UUID newAppointmentId,
                                     String reason, LocalDateTime newRespondedAt) {
         return new AppointmentRequest(id, clinicId, conversationId, patientId, patientName, patientPhone,

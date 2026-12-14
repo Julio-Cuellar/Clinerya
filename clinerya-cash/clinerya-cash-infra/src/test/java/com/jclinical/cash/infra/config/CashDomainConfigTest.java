@@ -62,6 +62,23 @@ class CashDomainConfigTest {
         assertNotNull(config.cashExpenseService(expenseRepo, sessionRepo, ticketRepo, staff, events, permissions));
     }
 
+    /**
+     * Hay dos beans de {@code RegisterPeyTicketUseCase} (el servicio y su envoltorio transaccional): el manejador de
+     * pagos confirmados debe pedir explícitamente el transaccional, o Spring no arranca por ambigüedad (H4).
+     */
+    @Test
+    void theConfirmedPaymentHandlerAsksExplicitlyForTheTransactionalRegistration() throws Exception {
+        var method = CashDomainConfig.class.getMethod("handleConfirmedPeyPaymentUseCase",
+                com.jclinical.cash.domain.ports.in.RegisterPeyTicketUseCase.class,
+                com.jclinical.cash.domain.ports.out.PeyCashAccountPort.class);
+        var qualifier = method.getParameters()[0].getAnnotation(org.springframework.beans.factory.annotation.Qualifier.class);
+
+        assertNotNull(qualifier);
+        assertEquals("registerPeyTicketUseCase", qualifier.value());
+        assertNotNull(CashDomainConfig.class.getMethod("registerPeyTicketUseCase",
+                com.jclinical.cash.domain.service.PeyTicketRegistrationService.class));
+    }
+
     @Test
     void mapsSessionFieldsAndNullInputs() {
         var mapper = config.cashSessionMapper();

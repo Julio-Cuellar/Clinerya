@@ -24,6 +24,17 @@
         </dependency>
 
         <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-messaging</artifactId>
+        </dependency>
+
+        <!-- B6: el adaptador crossmodule de renewHold usa el puerto de entrada de Agenda (D-2, regla 1.6: solo su API publica). -->
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-agenda-domain</artifactId>
+        </dependency>
+
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
@@ -36,6 +47,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <!-- B12: metricas de los jobs (intents por estado, antiguedades, contadores). El MeterRegistry lo aporta la app. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
         </dependency>
 
         <dependency>

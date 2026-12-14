@@ -16,40 +16,35 @@ class ClinicPeyAccountTest {
 
     @Test
     void anAccountKeepsItsFieldsAndTheCashBankAccountForAccounting() {
-        ClinicPeyAccount account = new ClinicPeyAccount(CLINIC, "acct_123", BANK, "vault:pey/clinic-1", true);
+        ClinicPeyAccount account = new ClinicPeyAccount(CLINIC, "acct_123", BANK, true);
 
         assertEquals(CLINIC, account.clinicId());
         assertEquals("acct_123", account.peyAccountRef());
         assertEquals(BANK, account.cashBankAccountId());
-        assertEquals("vault:pey/clinic-1", account.apiKeyRef());
         assertTrue(account.active());
     }
 
     @Test
-    void theApiKeyReferenceIsOptionalButNeverBlank() {
-        assertEquals(null, new ClinicPeyAccount(CLINIC, "acct_123", BANK, null, true).apiKeyRef());
-        assertThrows(IllegalArgumentException.class, () -> new ClinicPeyAccount(CLINIC, "acct_123", BANK, "  ", true));
+    void thePeyAccountReferenceIsOptionalBecauseThePeyApiKeyHasADefaultCodiAccount() {
+        assertEquals(null, new ClinicPeyAccount(CLINIC, null, BANK, true).peyAccountRef());
     }
 
     @Test
     void requiredFieldsAreValidated() {
-        assertThrows(NullPointerException.class, () -> new ClinicPeyAccount(null, "acct", BANK, null, true));
-        assertThrows(NullPointerException.class, () -> new ClinicPeyAccount(CLINIC, null, BANK, null, true));
-        assertThrows(NullPointerException.class, () -> new ClinicPeyAccount(CLINIC, "acct", null, null, true));
-        assertThrows(IllegalArgumentException.class, () -> new ClinicPeyAccount(CLINIC, " ", BANK, null, true));
+        assertThrows(NullPointerException.class, () -> new ClinicPeyAccount(null, "acct", BANK, true));
+        assertThrows(NullPointerException.class, () -> new ClinicPeyAccount(CLINIC, "acct", null, true));
+        assertThrows(IllegalArgumentException.class, () -> new ClinicPeyAccount(CLINIC, " ", BANK, true));
         assertThrows(IllegalArgumentException.class,
-                () -> new ClinicPeyAccount(CLINIC, "x".repeat(101), BANK, null, true));
-        assertThrows(IllegalArgumentException.class,
-                () -> new ClinicPeyAccount(CLINIC, "acct", BANK, "k".repeat(201), true));
+                () -> new ClinicPeyAccount(CLINIC, "x".repeat(101), BANK, true));
     }
 
     @Test
     void anInactiveAccountIsRepresentable() {
-        assertFalse(new ClinicPeyAccount(CLINIC, "acct_123", BANK, null, false).active());
+        assertFalse(new ClinicPeyAccount(CLINIC, "acct_123", BANK, false).active());
     }
 
     @Test
     void thePeyAccountReferenceIsTrimmedOfSurroundingSpacesByRejectingThem() {
-        assertThrows(IllegalArgumentException.class, () -> new ClinicPeyAccount(CLINIC, " acct", BANK, null, true));
+        assertThrows(IllegalArgumentException.class, () -> new ClinicPeyAccount(CLINIC, " acct", BANK, true));
     }
 }

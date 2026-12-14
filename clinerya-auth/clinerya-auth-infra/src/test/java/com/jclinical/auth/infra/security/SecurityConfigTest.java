@@ -96,6 +96,11 @@ class SecurityConfigTest {
         String refresh() {
             return "renovado";
         }
+
+        @PostMapping("/api/v1/public/payments/pey/webhook/{webhookKey}")
+        String peyWebhook(@PathVariable String webhookKey) {
+            return "recibido";
+        }
     }
 
     @Autowired
@@ -157,5 +162,17 @@ class SecurityConfigTest {
                 })
                         .header("Authorization", "Bearer " + VALID))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void thePerClinicPeyWebhookIsReachableWithoutSessionBecauseTheSignatureProtectsIt() throws Exception {
+        mvc.perform(post("/api/v1/public/payments/pey/webhook/" + "k".repeat(43)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void aPeyWebhookPathWithMoreSegmentsStillRequiresASession() throws Exception {
+        mvc.perform(post("/api/v1/public/payments/pey/webhook/clave/extra"))
+                .andExpect(status().isUnauthorized());
     }
 }

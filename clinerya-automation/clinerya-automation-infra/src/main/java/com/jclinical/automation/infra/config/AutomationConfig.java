@@ -53,7 +53,12 @@ import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPor
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.DepositDecisionPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
+import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.service.AppointmentRequestService;
+import com.jclinical.automation.domain.service.PaymentEventService;
+import com.jclinical.automation.infra.adapters.out.alerts.LoggingPaymentEventAlerts;
+import com.jclinical.automation.infra.adapters.out.persistence.JdbcConsumedEvents;
 import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import com.jclinical.automation.infra.adapters.in.messaging.RequestOutcomeProcessor;
 import com.jclinical.automation.infra.adapters.out.crossmodule.SlotBookingAdapter;
@@ -61,6 +66,7 @@ import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentRe
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcOutboundMessageQueue;
 import com.jclinical.automation.infra.adapters.out.persistence.ProposedOptionsCodec;
 import com.jclinical.core.events.DomainEventPublisherPort;
+import com.jclinical.core.payments.PaymentQrPort;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.core.security.crypto.FieldCipher;
 import com.jclinical.automation.domain.ports.out.ChannelConnectionCheckPort;
@@ -218,6 +224,30 @@ public class AutomationConfig {
             @Value("${app.payments.sweep-margin:PT3M}") String sweepMargin,
             @Value("${app.payments.issue-budget:PT1M}") String issueBudget) {
         return new PaymentWindowPolicy(Duration.parse(window), Duration.parse(sweepMargin), Duration.parse(issueBudget));
+    }
+
+    /** Inbox de los consumidores de eventos de pago (M5, I6). */
+    @Bean
+    public ConsumedEventsPort automationConsumedEvents(JdbcTemplate jdbcTemplate) {
+        return new JdbcConsumedEvents(jdbcTemplate);
+    }
+
+    @Bean
+    public PaymentEventAlertsPort automationPaymentEventAlerts() {
+        return new LoggingPaymentEventAlerts();
+    }
+
+    /**
+     * Consumidores de eventos de pago (A4/A5) y accion de reintento. Sin envolver: el adaptador transaccional
+     * {@link TransactionalPaymentEvents} abre la TX unica de cada evento.
+     */
+    @Bean
+    public PaymentEventService automationPaymentEventService(
+            AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
+            DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentEventAlertsPort automationPaymentEventAlerts,
+            PaymentQrPort paymentQrPort, PaymentWindowPolicy automationPaymentWindowPolicy) {
+        return new PaymentEventService(requests, automationConsumedEvents, booking, events, outbound,
+                automationPaymentEventAlerts, paymentQrPort, automationPaymentWindowPolicy, Clock.systemDefaultZone());
     }
 
     /** El barrido de vencimientos corre cada solicitud en su propia transaccion (E10, §6.1 regla 1). */

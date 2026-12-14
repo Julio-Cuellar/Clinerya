@@ -139,4 +139,29 @@ describe("sessionStore and shared request handling", () => {
     expect(methodCount).toBeGreaterThan(100);
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(methodCount);
   });
+
+  it("uses the clinic-scoped Pey settings contract for each request", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => response(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const clinicId = "clinic-test";
+    const base = "/api/v1/clinics/clinic-test/payments/pey/settings";
+    const credentials = { webhookSecret: "whsec_dGVzdA==" };
+    const account = { cashBankAccountId: "00000000-0000-4000-8000-000000000001", active: false };
+    await api.peySettingsApi.get(clinicId);
+    await api.peySettingsApi.updateCredentials(clinicId, credentials);
+    await api.peySettingsApi.updateAccount(clinicId, account);
+    await api.peySettingsApi.removeSecret(clinicId, "WEBHOOK_SECRET");
+    await api.peySettingsApi.rotateWebhookKey(clinicId);
+    await api.peySettingsApi.testConnection(clinicId);
+    await api.peySettingsApi.listBankAccounts(clinicId);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method ?? "GET", init.body])).toEqual([
+      [base, "GET", undefined],
+      [`${base}/credentials`, "PUT", JSON.stringify(credentials)],
+      [`${base}/account`, "PUT", JSON.stringify(account)],
+      [`${base}/secrets/WEBHOOK_SECRET`, "DELETE", undefined],
+      [`${base}/webhook-key`, "POST", undefined],
+      [`${base}/test-connection`, "POST", undefined],
+      [`${base}/bank-accounts`, "GET", undefined]
+    ]);
+  });
 });

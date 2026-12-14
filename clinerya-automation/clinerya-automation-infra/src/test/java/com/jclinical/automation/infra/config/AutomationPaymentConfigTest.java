@@ -67,4 +67,19 @@ class AutomationPaymentConfigTest {
         assertEquals(2, begun.get());
         assertTrue(boundary != null);
     }
+
+    @Test
+    void thePaymentEventServiceIsWiredWithTheCoreQrPortAndTheAlerts() {
+        var service = config.automationPaymentEventService(
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.ConsumedEventsPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.SlotBookingPort.class),
+                org.mockito.Mockito.mock(com.jclinical.core.events.DomainEventPublisherPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort.class),
+                config.automationPaymentEventAlerts(),
+                org.mockito.Mockito.mock(com.jclinical.core.payments.PaymentQrPort.class),
+                config.automationPaymentWindowPolicy("PT30M", "PT3M", "PT1M"));
+
+        assertTrue(service != null);
+    }
 }

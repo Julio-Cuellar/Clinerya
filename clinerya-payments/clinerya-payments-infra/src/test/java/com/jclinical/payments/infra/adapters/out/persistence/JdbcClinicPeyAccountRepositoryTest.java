@@ -36,12 +36,20 @@ class JdbcClinicPeyAccountRepositoryTest {
         when(rs.getObject("clinic_id", UUID.class)).thenReturn(CLINIC);
         when(rs.getString("pey_account_ref")).thenReturn("acct_1");
         when(rs.getObject("cash_bank_account_id", UUID.class)).thenReturn(BANK);
-        when(rs.getString("api_key_ref")).thenReturn("vault:pey/1");
         when(rs.getBoolean("active")).thenReturn(true);
 
         ClinicPeyAccount account = JdbcClinicPeyAccountRepository.map(rs);
 
-        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", true), account);
+        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true), account);
+    }
+
+    @Test
+    void mapsAnAccountWithNoPeyReference() throws SQLException {
+        ResultSet rs = mock(ResultSet.class);
+        when(rs.getObject("clinic_id", UUID.class)).thenReturn(CLINIC);
+        when(rs.getObject("cash_bank_account_id", UUID.class)).thenReturn(BANK);
+
+        assertEquals(new ClinicPeyAccount(CLINIC, null, BANK, false), JdbcClinicPeyAccountRepository.map(rs));
     }
 
     @Test
@@ -55,7 +63,7 @@ class JdbcClinicPeyAccountRepositoryTest {
     @Test
     @SuppressWarnings("unchecked")
     void findReturnsTheStoredAccount() {
-        ClinicPeyAccount stored = new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true);
+        ClinicPeyAccount stored = new ClinicPeyAccount(CLINIC, "acct_1", BANK, true);
         when(jdbc.query(anyString(), any(RowMapper.class), eq(CLINIC))).thenReturn(List.of(stored));
 
         assertEquals(Optional.of(stored), repository.findByClinic(CLINIC));
@@ -63,12 +71,19 @@ class JdbcClinicPeyAccountRepositoryTest {
 
     @Test
     void saveIsAnUpsertByClinicThatBumpsTheVersion() {
-        repository.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", false));
+        repository.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, false));
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc).update(sql.capture(), eq(CLINIC), eq("acct_1"), eq(BANK), eq("vault:pey/1"), eq(false));
+        verify(jdbc).update(sql.capture(), eq(CLINIC), eq("acct_1"), eq(BANK), eq(false));
         assertTrue(sql.getValue().contains("ON CONFLICT (clinic_id) DO UPDATE"));
         assertTrue(sql.getValue().contains("version = payments.clinic_pey_accounts.version + 1"));
         assertTrue(sql.getValue().contains("payments.clinic_pey_accounts"));
+    }
+
+    @Test
+    void saveBindsANullPeyReference() {
+        repository.save(new ClinicPeyAccount(CLINIC, null, BANK, true));
+
+        verify(jdbc).update(anyString(), eq(CLINIC), eq(null), eq(BANK), eq(true));
     }
 }

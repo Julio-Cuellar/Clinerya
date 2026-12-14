@@ -20,6 +20,7 @@ import type { Theme } from "@modules/settings/themeTypes";
 import { WhatsAppAssistantCard } from "@modules/automation/components/WhatsAppAssistantCard";
 import { OnlineBookingRulesCard } from "@modules/automation/components/OnlineBookingRulesCard";
 import { MyWhatsAppNoticesCard } from "@modules/automation/components/MyWhatsAppNoticesCard";
+import { PeyPaymentsCard } from "@modules/payments/components/PeyPaymentsCard";
 
 type TabId = "profile" | "clinic" | "plan" | "security" | "appearance" | "system";
 
@@ -400,6 +401,7 @@ export function SettingsScreen({
                   <ClinicConfigurationPanel clinicId={clinicId} onClinicUpdated={onClinicUpdated} />
 
                   {clinicId && <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />}
+                  {clinicId && <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />}
                   {clinicId && <OnlineBookingRulesCard clinicId={clinicId} canManage={can("MANAGE_AGENDA")} />}
 
                   <div className="panel" style={{ padding: "16px", background: "var(--color-card)" }}>

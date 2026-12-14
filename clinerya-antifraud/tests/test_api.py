@@ -140,3 +140,19 @@ def test_json_log_formatter_emits_only_safe_fixed_fields():
     assert set(structured) == {"timestamp", "level", "event"}
     assert structured["event"] == "pre_qr_assessment_completed"
 
+
+def test_metrics_endpoint_is_token_protected_and_contains_pre_qr_decision(client):
+    response = request(client, "POST", "/internal/v1/assessments/pre-qr",
+        json=fixture("pre-qr-request.allow.json"), headers={"Authorization": "Bearer new-token"})
+    assert response.status_code == 200
+    assert request(client, "GET", "/internal/metrics").status_code == 401
+    metrics = request(client, "GET", "/internal/metrics", headers={"Authorization": "Bearer new-token"})
+    assert metrics.status_code == 200
+    assert metrics.headers["content-type"].startswith("text/plain")
+    assert 'antifraud_evaluations_total{stage="PRE_QR",decision="ALLOW"}' in metrics.text
+    assert "antifraud_pre_qr_latency_seconds_count " in metrics.text
+
+
+def test_metrics_endpoint_accepts_previous_rotation_token(client):
+    assert request(client, "GET", "/internal/metrics", headers={"Authorization": "Bearer old-token"}).status_code == 200
+

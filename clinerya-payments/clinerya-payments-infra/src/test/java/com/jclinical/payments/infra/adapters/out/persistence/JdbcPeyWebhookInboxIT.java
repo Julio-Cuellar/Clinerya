@@ -11,12 +11,15 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -45,6 +48,25 @@ class JdbcPeyWebhookInboxIT {
         Instant now = Instant.parse("2026-12-09T15:29:05Z");
         return new InboxEntry(webhookId, now, parsed ? "payment.completed" : null, parsed ? transactionId : null,
                 "chg_1", 15000L, "{\"raw\":\"" + webhookId + "\"}", parsed, now);
+    }
+
+    @Test
+    void savesAndClaimsTheClinicWhileHistoricalRowsStillReadAsNull() {
+        UUID clinicId = UUID.fromString("20000000-0000-0000-0000-000000000001");
+        jdbc.update("""
+                INSERT INTO payments.pey_webhook_inbox
+                    (webhook_id, webhook_timestamp, event_type, transaction_id, raw_body, status)
+                VALUES ('msg_old', '2026-12-09T15:00:00Z', 'payment.completed', 'tx_old', '{}', 'RECEIVED')
+                """);
+        Instant now = Instant.parse("2026-12-09T15:29:05Z");
+        assertEquals(InboxResult.NEW, inbox.store(new InboxEntry("msg_new", now, "payment.completed",
+                "tx_new", "chg_1", 15_000L, "{}", true, now, null, null, clinicId)));
+
+        JdbcWebhookDispatchInbox dispatch = new JdbcWebhookDispatchInbox(jdbc, Set.of("payment.completed"));
+        assertEquals(clinicId, jdbc.queryForObject(
+                "SELECT clinic_id FROM payments.pey_webhook_inbox WHERE webhook_id = 'msg_new'", UUID.class));
+        assertEquals(clinicId, dispatch.claimNext(Set.of("msg_old")).orElseThrow().clinicId());
+        assertNull(dispatch.claimNext(Set.of("msg_new")).orElseThrow().clinicId());
     }
 
     @Test

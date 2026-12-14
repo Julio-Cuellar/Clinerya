@@ -63,7 +63,7 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
         Credentials credentials = new Credentials(clinic.get().whatsappPhoneNumberId(), clinic.get().whatsappAccessToken());
 
         if (windowIsOpen(message, now)) {
-            record(message, sender.sendMessage(credentials, message.phone(), message.reply()), false, now);
+            record(message, sendInsideWindow(credentials, message), false, now);
             return true;
         }
         boolean ownTemplate = message.templateName() != null && !message.templateName().isBlank();
@@ -82,6 +82,19 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
                         message.templateParameters());
         record(message, result, true, now);
         return true;
+    }
+
+    /**
+     * Dentro de la ventana de 24 h. Un mensaje con imagen (el QR de cobro) intenta primero la imagen; si no se puede
+     * entregar, el paciente recibe en el mismo intento el texto completo, que siempre trae el cobro. Si el texto
+     * también falla, su resultado es el que decide el reintento.
+     */
+    private SendResult sendInsideWindow(Credentials credentials, QueuedMessage message) {
+        SendResult result = sender.sendMessage(credentials, message.phone(), message.reply());
+        if (result.sent() || !message.reply().hasImage()) {
+            return result;
+        }
+        return sender.sendMessage(credentials, message.phone(), message.reply().withoutImage());
     }
 
     private void record(QueuedMessage message, SendResult result, boolean viaTemplate, LocalDateTime now) {

@@ -7,10 +7,11 @@ from datetime import datetime, timezone
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from antifraud.models import PreQrRequest, PreQrResponse
+from antifraud.metrics import elapsed, record_error, record_evaluation, record_pre_qr_latency, render_prometheus, start_timer
 from antifraud.rules import assess_pre
 
 
@@ -47,6 +48,7 @@ def create_app(current_token: str | None = None, previous_token: str | None = No
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+        record_error("invalid_api_request")
         return JSONResponse(status_code=422, content={"detail": "Invalid request"})
 
     async def require_service_token(
@@ -65,13 +67,20 @@ def create_app(current_token: str | None = None, previous_token: str | None = No
         # PRE_QR runs synchronously and does not depend on RabbitMQ.
         return {"status": "UP"}
 
+    @app.get("/internal/metrics", dependencies=[Depends(require_service_token)])
+    async def metrics() -> PlainTextResponse:
+        return PlainTextResponse(render_prometheus(), media_type="text/plain; version=0.0.4; charset=utf-8")
+
     @app.post(
         "/internal/v1/assessments/pre-qr",
         response_model=PreQrResponse,
         dependencies=[Depends(require_service_token)],
     )
     async def pre_qr(payload: PreQrRequest) -> PreQrResponse:
+        started = start_timer()
         response = assess_pre(payload)
+        record_pre_qr_latency(elapsed(started))
+        record_evaluation("PRE_QR", response.decision)
         logger.info("assessment completed", extra={"safe_event": "pre_qr_assessment_completed"})
         return response
 

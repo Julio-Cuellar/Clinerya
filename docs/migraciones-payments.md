@@ -243,3 +243,76 @@ Se pierde la configuración por clínica; con clínicas ya configuradas se expor
 `tools/migrations/payments_m1_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía (restricciones, unicidad, defaults, sin FK ni columnas de secretos); B) base con datos de payments (M2 + M-unknown); C) reversión y reaplicación. Adaptadores: `JdbcClinicPeyAccountRepository` y `JdbcDepositPolicyRepository`; `DepositPolicyAndAccountIT` corre contra PostgreSQL real si se define `PAYMENTS_IT_JDBC_URL`.
 
 **Evidencia:** igual que M-unknown, el script de esquema y el `*IT` **no se ejecutaron** (el entorno no tiene PostgreSQL ni Docker). Las pruebas unitarias del dominio y de los adaptadores (sin base de datos) sí corrieron en verde.
+
+## M-casos · `V20261212_1400__payments_m_casos` (CLINYA-75 B14 y CLINYA-77 B11)
+
+**Objetivo:** guardar cada transacción liquidada en un ledger que nunca se actualiza, abrir un caso de revisión por transacción y tipo (con bitácora y disposición contable) y registrar los reembolsos manuales con un tope contra el cobro. Plan v4.19: §4, §5 (M-casos), E2, E3, F-06, F-09, D-3, D-6.
+
+### Objetos
+
+| Objeto | Para qué |
+|---|---|
+| `payments.payment_transactions` (`transaction_id` PK) | Ledger **append-only**: `intent_id`, `clinic_id`, `charge_id`, `amount_cents` (`BIGINT`, ≥ 0), `currency`, `paid_at` (`TIMESTAMPTZ`), `transaction_class` (`PRIMARY`/`DUPLICATE`/`LATE`), `source` (`WEBHOOK`/`BACKFILL_INTENT`/`REPROCESS_INBOX`). `ux_payment_transactions_primary_intent`: a lo sumo una `PRIMARY` por intent (E2). |
+| `payments.payment_review_cases` | Caso (tipo, `intent_id`, `transaction_id` nullable, nota, `accounting_disposition`, estado `OPEN`/`RESOLVED`). Único por `(transaction_id, case_type)` y, sin transacción, por `(intent_id, case_type)`. `CHECK`: un caso `RESOLVED` exige fecha, nota y, si tiene transacción, disposición contable. |
+| `payments.payment_review_case_log` | Bitácora append-only de cada caso (acción, actor, rol, estados, nota). |
+| `payments.payment_refunds` | Reembolso fuera del ledger: `refund_id`, llave idempotente única, `transaction_id`, centavos, moneda, fecha, referencia externa (obligatoria al completar), actor y resultado (`REQUESTED`/`COMPLETED`/`FAILED`). |
+| `payments.payment_refund_history` | Historial de estados de cada reembolso. |
+
+Las FK son internas al módulo (como `fraud_reviews → payment_intents`); no hay FK hacia otros módulos (regla 1.6). Sin PII (I9): las notas las escribe un administrador y no deben llevar datos personales del paciente.
+
+### Decisiones
+
+* **Ledger sin trigger.** El repositorio no usa triggers ni reglas en ninguna migración, así que «nunca se actualiza» se garantiza por diseño: `PaymentLedgerPort` no tiene operación de actualización ni borrado y `JdbcPaymentLedgerTest` verifica que el adaptador solo emite `INSERT`/`SELECT`. Si se quiere defensa en la base, basta un trigger `BEFORE UPDATE OR DELETE` en una migración posterior (decisión del Líder).
+* **Unicidad de casos por `(transaction_id, case_type)`**, no solo por transacción: así la primaria puede tener, en distintos momentos, un caso `FRAUD_*` y luego `SLOT_LOST` (override D5 seguido de un fallo de booking) sin chocar. Un replay del mismo evento nunca reabre ni duplica un caso.
+* **Backfill.** Al aplicar la migración se copian a `payment_transactions` las transacciones primarias de `payment_intents` con cobro completo (`pey_transaction_id`, `pey_charge_id`, `paid_amount_cents`, `paid_at`). Es idempotente (`ON CONFLICT DO NOTHING`); las filas con cobro incompleto no se copian y las lista `tools/migrations/payments_m_casos_check.sql`.
+* **Reproceso de la bandeja M3 (las transacciones recibidas antes de B14, incluidas las secundarias de Gate 1).** No es SQL: lo hace `LedgerReprocessService`, que pasa cada transacción por `HardConflictService` (misma clasificación y casos que en línea) y es idempotente. Se enciende con `app.payments.ledger.reprocess-on-startup=true` (apagado por defecto; `app.payments.ledger.reprocess-max-rows`, 10 000 por defecto) o se invoca el bean. Ignora las filas `DUPLICATE` de la bandeja (re-notificación de la misma transacción, F-09); `paidAt` y moneda se leen del cuerpo en rutas **provisionales** (`/data/paidAt`, `/data/currency`) y, si faltan, la fila se reporta y no se inventa. Tipos de evento de pago liquidado: `app.payments.pey.settled-event-types` (por defecto `payment.completed`, provisional).
+* **Verificación de Gate-P.** `psql --dbname=<base> --file=tools/migrations/payments_m_casos_check.sql` devuelve una fila por comprobación (transacciones de intent o de bandeja sin ledger, duplicadas/tardías sin caso, `REVIEW_REQUIRED` sin caso, reembolsos que exceden el cobro); `pending` debe ser 0.
+
+### Compatibilidad y orden
+
+Aditiva: tablas nuevas; solo lee `payment_intents`. Requiere M2 y M-unknown. Los intents ya en `REVIEW_REQUIRED` reciben su caso formal por `ReviewCaseService.openMissingFormalCases` (B11, F-06).
+
+### Reversión
+
+```sql
+BEGIN;
+DROP TABLE payments.payment_refund_history;
+DROP TABLE payments.payment_refunds;
+DROP TABLE payments.payment_review_case_log;
+DROP TABLE payments.payment_review_cases;
+DROP TABLE payments.payment_transactions;
+DELETE FROM flyway_schema_history WHERE version = '20261212.1400';
+COMMIT;
+```
+Se pierden el ledger, los casos y los reembolsos: con cobros reales se exporta antes y requiere autorización aparte.
+
+### Pruebas
+
+`tools/migrations/payments_m_casos_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía (unicidad del ledger y de la primaria, casos, bitácora, reembolsos, sin FK entre módulos); B) base con datos de M2: backfill y su idempotencia, y el script de verificación; C) reversión y reaplicación. `PaymentCasesIT` corre contra PostgreSQL real si se define `PAYMENTS_IT_JDBC_URL`.
+
+**Evidencia:** el entorno de esta ejecución no tiene PostgreSQL, Docker ni Flyway: el script de esquema y el `*IT` **no se ejecutaron** (solo `bash -n` y `tools/migrations/check_migrations.py`). El SQL de la migración no se ha ejecutado nunca: correrlos antes de integrar. Las pruebas unitarias de dominio y adaptadores (sin base) corrieron en verde.
+
+## B8 · `V20261213_0900__payments_webhook_dispatch` (CLINYA-67)
+
+**Objetivo:** que B8 vincule cada webhook de la bandeja con su intent y lo procese en una sola transacción (D-5). Plan v4.19: §3, §4 (UNKNOWN → RISK_PENDING por referencia), E-5.
+
+| Columna / objeto (`payments.pey_webhook_inbox`) | Para qué |
+|---|---|
+| `intent_ref UUID` | `metadata.externalMetadata.intentId` del cuerpo (lo que Payments mandó al emitir). Resuelve un intent `UNKNOWN`, que no guardó el cobro. Nulo si falta o no es UUID. |
+| `paid_at TIMESTAMPTZ` | `datePaid` de Pey (segundos) normalizado. La elegibilidad temporal se decide con él. |
+| `payment_intent_id UUID` | Intent al que B8 vinculó la fila; `ck_pey_webhook_inbox_processed_link` (`NOT VALID`) lo exige cuando `status = 'PROCESSED'`. Sin FK (id de correlación interno). |
+| `idx_pey_webhook_inbox_charge` | Señal `previousWebhooksForIntent` del antifraude. |
+
+Aditiva; las filas anteriores quedan con las columnas nuevas en `NULL` (B8 las lee: sin `paid_at` van a revisión, nunca se inventa). **Reversión:** ver la cabecera del archivo. **Pruebas:** `tools/migrations/payments_webhook_dispatch_schema_test.sh` (A base vacía, B filas anteriores, C reversión y reaplicación; ejecutado contra PostgreSQL real) y `tools/migrations/payments_b8_b9_it.sh` (`PaymentWebhookPipelineIT`).
+
+## B12 · `V20261213_1130__payments_jobs_status_index` (CLINYA-78)
+
+**Objetivo:** que cada ejecución de los jobs de expiración y conciliación (cada minuto, con lotes) lea solo lo atascado. Solo índices; no cambia columnas, datos ni restricciones. Plan v4.19: §4 (filas que nombran a B12), E3, D-7, I12.
+
+| Índice | Para qué |
+|---|---|
+| `idx_payment_intents_stuck_status` (`status, updated_at`, parcial: `ASSESSING`, `ISSUING`, `UNKNOWN`, `RISK_PENDING`, `EXPIRED`, `CANCELLED`) | candidatos huérfanos / sin `completed` / sin webhook / por cerrar. `ISSUED` ya tiene `idx_payment_intents_issued_expiry` (M2). |
+| `idx_pey_webhook_inbox_intent_ref` (`intent_ref`, parcial `RECEIVED`/`FAILED`) | la prueba «no hay fila `RECEIVED`/`FAILED` para ese cobro» mira también el metadato del intent (un `UNKNOWN` no guardó el cobro). |
+| `idx_pey_webhook_inbox_unparseable` (`received_at`, parcial `UNPARSEABLE`) | buscar si alguna fila ilegible menciona un cobro. |
+
+**Reversión** (solo borra índices): ver la cabecera del archivo. **Pruebas:** `tools/migrations/payments_jobs_status_index_schema_test.sh` (A base vacía, B datos previos, C reversión y reaplicación) y `tools/migrations/payments_b12_jobs_it.sh` (`JdbcPaymentJobsStoreIT` y `PaymentJobsFlowIT` contra PostgreSQL real; Pey siempre es un doble).

@@ -5,6 +5,6 @@ public sealed interface PeyChargeResult permits PeyChargeResult.Accepted, PeyCha
     record Accepted(PeyCharge charge) implements PeyChargeResult { }
     /** Rechazo definitivo: el adaptador asegura que no se creó un cargo. */
     record Rejected(String reasonCode) implements PeyChargeResult { }
-    /** Respuesta ambigua o timeout; se debe reconciliar antes de cualquier acción nueva. */
+    /** Respuesta ambigua o timeout: Pey pudo crear el cobro. Nunca se reemite; se resuelve por webhook (metadata.intentId) o revisión manual. */
     record Unknown() implements PeyChargeResult { }
 }

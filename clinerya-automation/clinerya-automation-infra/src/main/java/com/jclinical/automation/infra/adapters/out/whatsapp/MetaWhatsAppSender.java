@@ -8,7 +8,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jclinical.automation.domain.model.ConversationOption;
 import com.jclinical.automation.domain.model.OutboundReply;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -29,6 +34,7 @@ public class MetaWhatsAppSender implements WhatsAppSenderPort {
     static final int ROW_DESCRIPTION_MAX = 72;
     static final int INTERACTIVE_BODY_MAX = 1024;
     static final int TEXT_BODY_MAX = 4096;
+    static final int IMAGE_CAPTION_MAX = 1024;
     static final String LIST_BUTTON_LABEL = "Ver opciones";
 
     private final RestClient restClient;
@@ -45,6 +51,9 @@ public class MetaWhatsAppSender implements WhatsAppSenderPort {
 
     @Override
     public SendResult sendMessage(Credentials credentials, String to, OutboundReply reply) {
+        if (reply.hasImage()) {
+            return sendImage(credentials, to, reply);
+        }
         ObjectNode payload = envelope(to);
         List<ConversationOption> options = reply.options();
         if (options.isEmpty()) {
@@ -57,6 +66,50 @@ public class MetaWhatsAppSender implements WhatsAppSenderPort {
         } else {
             list(payload, reply);
         }
+        return post(credentials, payload);
+    }
+
+    /**
+     * Imagen con pie de foto: la API de WhatsApp Cloud exige subir el medio ({@code /media}) y luego enviarlo por su
+     * id. Si la subida falla no se envía nada y el error conserva su clasificación (reintentable o definitivo).
+     */
+    private SendResult sendImage(Credentials credentials, String to, OutboundReply reply) {
+        String mediaId;
+        try {
+            MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+            form.add("messaging_product", "whatsapp");
+            form.add("type", "image/png");
+            HttpHeaders fileHeaders = new HttpHeaders();
+            fileHeaders.setContentType(MediaType.IMAGE_PNG);
+            form.add("file", new HttpEntity<>(new ByteArrayResource(reply.imagePng()) {
+                @Override
+                public String getFilename() {
+                    return "qr.png";
+                }
+            }, fileHeaders));
+            String response = restClient.post()
+                    .uri(graphBaseUrl + "/" + graphVersion + "/" + credentials.phoneNumberId() + "/media")
+                    .header("Authorization", "Bearer " + credentials.accessToken())
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .body(form)
+                    .retrieve()
+                    .body(String.class);
+            mediaId = objectMapper.readTree(response == null ? "{}" : response).path("id").asText("");
+        } catch (RestClientResponseException rejected) {
+            int status = rejected.getStatusCode().value();
+            boolean retryable = status == 429 || status >= 500;
+            return SendResult.failed(retryable, "HTTP " + status + metaCode(rejected.getResponseBodyAsString()));
+        } catch (RestClientException | JsonProcessingException unreachable) {
+            return SendResult.failed(true, "No se pudo conectar con Meta.");
+        }
+        if (mediaId.isBlank()) {
+            return SendResult.failed(true, "Meta no devolvió el id de la imagen.");
+        }
+        ObjectNode payload = envelope(to);
+        payload.put("type", "image");
+        ObjectNode image = payload.putObject("image");
+        image.put("id", mediaId);
+        image.put("caption", truncate(reply.imageCaption(), IMAGE_CAPTION_MAX));
         return post(credentials, payload);
     }
 

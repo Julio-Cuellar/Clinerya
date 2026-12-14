@@ -13,6 +13,11 @@ public final class FraudContractIds {
 
     /** UUIDv5 for PRE_QR assessment responses, named by the request UUID string. */
     public static UUID preQrAssessmentId(UUID requestId) { return uuid5(requestId.toString()); }
+    /**
+     * UUIDv5 of the PRE_QR {@code requestId} of an intent (plan §4): re-evaluating the same intent after a crash is
+     * idempotent because the request id never changes.
+     */
+    public static UUID preQrRequestId(UUID intentId) { return uuid5(intentId.toString()); }
     /** UUIDv5 for POST_WEBHOOK completed events, named by the correlation event UUID string. */
     public static UUID postWebhookCompletedEventId(UUID correlationEventId) { return uuid5(correlationEventId.toString()); }
     private static UUID uuid5(String name) {

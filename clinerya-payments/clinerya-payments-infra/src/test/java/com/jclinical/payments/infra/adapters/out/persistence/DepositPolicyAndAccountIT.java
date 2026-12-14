@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Prueba contra PostgreSQL real con M1 aplicada (V20261212_1110). Opcional: solo corre si se define
+ * Prueba contra PostgreSQL real con M1 y F1 aplicadas. Opcional: solo corre si se define
  * {@code PAYMENTS_IT_JDBC_URL} (y, si hace falta, {@code PAYMENTS_IT_JDBC_USER} y
  * {@code PAYMENTS_IT_JDBC_PASSWORD}). Usar una base desechable: borra las dos tablas de M1.
  */
@@ -49,14 +49,13 @@ class DepositPolicyAndAccountIT {
     void accountRoundTripAndUpsert() {
         assertEquals(Optional.empty(), accounts.findByClinic(CLINIC));
 
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", true));
-        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, "vault:pey/1", true),
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
+        assertEquals(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true),
                 accounts.findByClinic(CLINIC).orElseThrow());
 
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, false));
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, false));
         ClinicPeyAccount updated = accounts.findByClinic(CLINIC).orElseThrow();
         assertEquals(false, updated.active());
-        assertEquals(null, updated.apiKeyRef());
         assertEquals(1L, jdbc.queryForObject(
                 "SELECT version FROM payments.clinic_pey_accounts WHERE clinic_id = ?", Long.class, CLINIC));
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM payments.clinic_pey_accounts", Integer.class));
@@ -64,10 +63,23 @@ class DepositPolicyAndAccountIT {
 
     @Test
     void aPeyAccountCannotBelongToTwoClinics() {
-        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, null, true));
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
 
         assertThrows(org.springframework.dao.DuplicateKeyException.class,
-                () -> accounts.save(new ClinicPeyAccount(CLINIC_2, "acct_1", BANK, null, true)));
+                () -> accounts.save(new ClinicPeyAccount(CLINIC_2, "acct_1", BANK, true)));
+    }
+
+    @Test
+    void twoClinicsCanSaveAccountsWithoutAPeyReference() {
+        ClinicPeyAccount first = new ClinicPeyAccount(CLINIC, null, BANK, true);
+        ClinicPeyAccount second = new ClinicPeyAccount(CLINIC_2, null, BANK, false);
+        accounts.save(new ClinicPeyAccount(CLINIC, "acct_1", BANK, true));
+
+        accounts.save(first);
+        accounts.save(second);
+
+        assertEquals(Optional.of(first), accounts.findByClinic(CLINIC));
+        assertEquals(Optional.of(second), accounts.findByClinic(CLINIC_2));
     }
 
     @Test
