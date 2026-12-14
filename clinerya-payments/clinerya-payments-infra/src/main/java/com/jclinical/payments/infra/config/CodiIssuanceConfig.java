@@ -52,6 +52,7 @@ import java.util.Locale;
  */
 @Configuration
 @ConditionalOnProperty(prefix = "app.payments.codi", name = "issuance-enabled", havingValue = "true")
+@ConditionalOnProperty(prefix = "app.payments.codi.async-issuance", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class CodiIssuanceConfig {
 
     @Bean

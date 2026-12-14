@@ -36,6 +36,11 @@ public final class PaymentEventIds {
         return uuid5(purpose + ":" + base);
     }
 
+    /** Id determinista del progreso {@code payment.codi.queued} de un intent. */
+    public static UUID queuedEventId(UUID intentId) {
+        return eventId(intentId, "queued");
+    }
+
     private static UUID uuid5(String name) {
         try {
             MessageDigest sha1 = MessageDigest.getInstance("SHA-1");
