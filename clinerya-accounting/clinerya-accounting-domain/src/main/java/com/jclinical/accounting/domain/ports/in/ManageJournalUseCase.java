@@ -7,6 +7,7 @@ import com.jclinical.core.events.CashExpenseVoidedEvent;
 import com.jclinical.core.events.ConsumoConciliadoEvent;
 import com.jclinical.core.events.MermaCaducidadEvent;
 import com.jclinical.core.events.PaymentRegisteredEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.events.PayrollPaymentRegisteredEvent;
 
 import java.util.List;
@@ -31,6 +32,9 @@ public interface ManageJournalUseCase {
      * Idempotente por sourceEventId.
      */
     Optional<JournalEntry> recordPaymentRegistered(PaymentRegisteredEvent event);
+
+    /** Revierte el asiento de caja o bancos y el ingreso o anticipo acreditado al anular un ticket. */
+    Optional<JournalEntry> recordTicketVoided(TicketVoidedEvent event);
 
     /**
      * Momento 3 del ARE: ajuste de inventario por merma o caducidad.

@@ -1,0 +1,113 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://clinerya.internal/contracts/antifraud/v1.0/pre-qr-request.schema.json",
+    "title": "AntifraudPreQrRequest",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+        "schemaVersion",
+        "requestId",
+        "stage",
+        "clinicId",
+        "paymentIntentId",
+        "channel",
+        "amountCents",
+        "expectedAmountCents",
+        "currency",
+        "attemptNumber",
+        "maxReissues",
+        "patientHmac",
+        "signals",
+        "requestedAt"
+    ],
+    "properties": {
+        "schemaVersion": {
+            "const": "1.0"
+        },
+        "requestId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "stage": {
+            "const": "PRE_QR"
+        },
+        "clinicId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "paymentIntentId": {
+            "type": "string",
+            "format": "uuid"
+        },
+        "channel": {
+            "type": "string",
+            "enum": [
+                "PUSH",
+                "QR"
+            ]
+        },
+        "amountCents": {
+            "type": "integer"
+        },
+        "expectedAmountCents": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "currency": {
+            "const": "MXN"
+        },
+        "attemptNumber": {
+            "type": "integer",
+            "minimum": 1
+        },
+        "maxReissues": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "patientHmac": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+        },
+        "signals": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "patientUnpaidIntents24h",
+                "patientExpiredHolds7d",
+                "patientPaidIntents30d",
+                "clinicActiveIntents10m",
+                "clinicAvgDepositCents",
+                "isNewPatient"
+            ],
+            "properties": {
+                "patientUnpaidIntents24h": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "patientExpiredHolds7d": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "patientPaidIntents30d": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "clinicActiveIntents10m": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "clinicAvgDepositCents": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "isNewPatient": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+        }
+    }
+}

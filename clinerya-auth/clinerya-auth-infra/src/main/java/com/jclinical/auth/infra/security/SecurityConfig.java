@@ -49,6 +49,8 @@ public class SecurityConfig {
                     "/api/v1/integrations/google-calendar/callback",
                     // Webhook de WhatsApp: Meta no manda JWT; lo protege la firma HMAC de cada clinica.
                     "/api/v1/public/whatsapp/**",
+                    // Webhook de Pey (cobros CoDi): sin sesion, lo protege la firma Standard Webhooks.
+                    "/api/v1/public/payments/pey/webhook",
                     // Handshake del WebSocket: el JWT se valida en el CONNECT de STOMP (StompAuthInterceptor).
                     "/ws",
                     "/ws/**",

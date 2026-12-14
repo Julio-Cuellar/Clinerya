@@ -32,6 +32,10 @@ public class AttachmentService {
 
     @Transactional
     public AttachmentEntity store(UUID clinicId, UUID patientId, String elementId, MultipartFile file) {
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename != null && originalFilename.length() > 255) {
+            throw new IllegalArgumentException("El nombre del archivo no puede exceder 255 caracteres.");
+        }
         if (file.isEmpty()) {
             throw new IllegalArgumentException("El archivo está vacío.");
         }

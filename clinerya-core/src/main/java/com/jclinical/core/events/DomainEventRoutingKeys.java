@@ -12,6 +12,7 @@ public final class DomainEventRoutingKeys {
     public static final String MATERIAL_RESERVATION_REQUESTED = "material.reservation.requested";
     public static final String MATERIAL_RESERVATION_RELEASED = "material.reservation.released";
     public static final String PAYMENT_REGISTERED = "payment.registered";
+    public static final String TICKET_VOIDED = "cash.ticket.voided";
     public static final String SUPPLY_WASTED = "supply.wasted";
     public static final String CASH_EXPENSE_REGISTERED = "cash.expense.registered";
     public static final String CASH_EXPENSE_VOIDED = "cash.expense.voided";

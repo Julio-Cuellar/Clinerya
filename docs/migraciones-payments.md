@@ -2,7 +2,7 @@
 
 Documentación y evidencia que piden las reglas 1.7 y 1.7.1 de «Reglas del proyecto y arquitectura modular de Clinerya» (Confluence). Las migraciones nuevas usan versión por marca de tiempo `V<AAAAMMDD>_<HHMM>__nombre.sql` (`tools/migrations/check_migrations.py`).
 
-**Propietario:** módulo `payments` (esquema `payments`). Ninguna tabla tiene llaves foráneas hacia otros módulos (regla 1.6). `clinic_id`, `appointment_request_id`, `hold_id` y `patient_id` son identificadores de correlación. La única llave foránea es interna del módulo: `fraud_reviews.payment_intent_id` apunta a `payment_intents.id`.
+**Propietario:** módulo `payments` (esquema `payments`). Ninguna tabla tiene llaves foráneas hacia otros módulos (regla 1.6). `clinic_id`, `doctor_staff_id`, `appointment_request_id`, `hold_id` y `patient_id` son identificadores de correlación. `doctor_staff_id` atribuye la venta al doctor; su módulo propietario conserva la autoridad del dato y Payments no consulta Automation. La única llave foránea es interna del módulo: `fraud_reviews.payment_intent_id` apunta a `payment_intents.id`.
 
 ## M2 · `V20261209_2100__payments_intents_and_fraud_reviews` (CLINYA-58, B4)
 
@@ -30,6 +30,19 @@ Documentación y evidencia que piden las reglas 1.7 y 1.7.1 de «Reglas del proy
 | `ux_fraud_reviews_post_webhook_correlation` (único parcial, `stage = 'POST_WEBHOOK'`) | Un resultado `completed` por evento `requested` (`correlation_event_id`). |
 | `idx_fraud_reviews_intent` | Historial de evaluaciones de un intent. |
 
+### Columnas relevantes
+
+| Tabla | Columna | Tipo y nulabilidad | Uso |
+|---|---|---|---|
+| `payment_intents` | `clinic_id` | `UUID NOT NULL` | Clínica atribuida a la venta; id de correlación sin FK. |
+| `payment_intents` | `doctor_staff_id` | `UUID NOT NULL` | Doctor atribuido a la venta; id de correlación sin FK al módulo propietario. |
+| `payment_intents` | `appointment_request_id` | `UUID NOT NULL` | Solicitud de cita correlacionada; sin FK a Automation. |
+| `payment_intents` | `hold_id`, `patient_id` | `UUID`, respectivamente nullable y `NOT NULL` | Hold y paciente correlacionados; sin FK entre módulos. |
+| `payment_intents` | `amount_cents` | `BIGINT NOT NULL` | Monto positivo en centavos; se admite 1 centavo. |
+| `payment_intents` | `patient_hmac` | `CHAR(64) NOT NULL` | HMAC hexadecimal minúsculo de 64 caracteres. |
+| `payment_intents` | `failure_reason` | `VARCHAR(100)`, nullable | Texto libre; no tiene `CHECK`. |
+| `fraud_reviews` | `payment_intent_id` | `UUID NOT NULL` | Única FK M2, interna a `payment_intents.id`. |
+
 ### Restricciones `CHECK`
 
 - **`payment_intents`:**
@@ -40,11 +53,14 @@ Documentación y evidencia que piden las reglas 1.7 y 1.7.1 de «Reglas del proy
   - `attempt_number >= 1` y `max_reissues >= 0`;
   - formato del HMAC;
   - un intent `PAID` debe tener `paid_amount_cents` y `paid_at`.
+- `failure_reason` no tiene `CHECK` ni agrega estados. Si un PRE_QR impide emitir, el intent queda en `ISSUE_FAILED` y el texto usado es uno de: `RISK_BLOCKED`, `RISK_REVIEW`, `ANTIFRAUD_TIMEOUT`, `ANTIFRAUD_UNAUTHORIZED` o `ANTIFRAUD_INVALID`.
 - **`fraud_reviews`:**
   - `stage`, `decision` y `score` entre 0 y 100;
   - `PRE_QR` lleva `request_id` y no lleva `correlation_event_id`; `POST_WEBHOOK` es al revés.
 
 Para agregar un estado nuevo al intent hace falta una migración nueva que reemplace `ck_payment_intents_status`.
+
+**Casos de revisión:** M2 no crea la tabla de casos de revisión. Se agregará con su propia migración con marca de tiempo en B14 (CLINYA-75).
 
 ### Orden y dependencias
 
@@ -79,6 +95,151 @@ Se ejecutó con **Flyway 11.7.2** (plugin Maven, con `outOfOrder=true` y `baseli
 | D. Reversión y reaplicación | El script de reversión deja 76 migraciones y ningún esquema `payments`; al volver a migrar quedan 77. |
 | `tools/migrations/check_migrations.py --base-ref origin/integraciones-y-pruebas` y sus 14 pruebas | «Migraciones OK» y 14 pruebas en verde. |
 
+> Los escenarios A a D de arriba se ejecutaron el 9 dic sobre M2 **antes** de agregar `doctor_staff_id`. El ajuste del 10 dic se comprobó con lo siguiente.
+
+### Evidencia del ajuste `doctor_staff_id` (10 dic 2026)
+
+Se ejecutó sobre **PostgreSQL 18.7** en un clúster temporal, creado solo para la prueba. No se tocó ninguna base de desarrollo.
+
+| Comprobación | Resultado |
+|---|---|
+| `tools/migrations/payments_m2_schema_test.sh` contra M2 **sin** `doctor_staff_id` (RED) | Falla en la primera comprobación: `doctor_staff_id existe como UUID NOT NULL (esperado: 1; obtenido: )`. |
+| El mismo script contra M2 **con** `doctor_staff_id` (GREEN) | 8 comprobaciones en verde: columna `UUID NOT NULL` sin FK; insert sin doctor rechazado y con doctor aceptado; 1 centavo aceptado y 0 rechazado; HMAC inválido rechazado; duplicados PRE_QR y POST_WEBHOOK rechazados por sus índices únicos parciales; una sola FK en `fraud_reviews`, interna a `payment_intents`. |
+| Base vacía, todas las migraciones en orden de versión (`sort -V`) | 77 de 77 aplicadas sin error; existen `payments.payment_intents` y `payments.fraud_reviews`; `doctor_staff_id` es `uuid`, `NOT NULL`. |
+| `tools/migrations/check_migrations.py --base-ref origin/integraciones-y-pruebas` | «Migraciones OK (77 archivos, 1 nuevos).» |
+
+**Escenario B con Flyway (10 dic 2026).** Con **Flyway 11.7.2** (API Java, `outOfOrder=true` y `baselineOnMigrate=true` como en `application.yml`) sobre PostgreSQL 18.7: se migró hasta V81 (76 migraciones, `validate` válido), se insertaron 20 filas en `billing.event_outbox` y luego se aplicaron las migraciones de la rama. `validate` válido, las 20 filas intactas y `payments.payment_intents` con `doctor_staff_id` `NOT NULL`. Las comprobaciones de la cadena completa en base vacía se hicieron con `psql`.
+
 ### Revisión del DDL
 
 Según el ticket, **Osmar** (dueño del servicio antifraude) revisa el DDL de `fraud_reviews` en el PR. En particular, que los campos y valores coincidan con `pre-qr-response` y `fraud-assessment-completed` v1.0.
+
+## M3 · `V20261209_2200__payments_pey_webhook_inbox` (CLINYA-60, B7)
+
+**Objetivo:** guardar cada notificación del webhook público de Pey tal como llegó (cuerpo crudo) y los campos mínimos que se leen de ella: tipo, `transactionId`, id del cobro y monto pagado en centavos. Responder 200 depende solo de este INSERT; el procesamiento lo hace B8 después.
+
+**Objetos:**
+
+| Objeto | Para qué |
+|---|---|
+| `payments.pey_webhook_inbox` | Bandeja de entrada. Su clave primaria es `webhook_id`: un reintento de Pey con el mismo id no se guarda dos veces. |
+| `ux_pey_webhook_inbox_transaction` | Índice único parcial sobre `(transaction_id, event_type)` para las filas que no son `DUPLICATE`. Una segunda notificación de la misma transacción con otro `webhook_id` se guarda como `DUPLICATE`, y `duplicate_of` apunta a la original, para que B14 abra el caso. |
+| `idx_pey_webhook_inbox_pending` | Índice parcial sobre `status = 'RECEIVED'`: la cola pendiente del despachador (B8). |
+
+**Restricciones `CHECK`:**
+- `status` es `RECEIVED`, `UNPARSEABLE`, `DUPLICATE`, `PROCESSED` o `FAILED`;
+- el monto pagado es mayor o igual a 0;
+- toda fila que no sea `UNPARSEABLE` tiene `transaction_id` y `event_type`.
+
+**Orden y dependencias:** se aplica después de M2 (usa el esquema `payments`). Sin llaves foráneas.
+
+**Alcance:** M3 contiene **solo la bandeja**. La tabla de casos de revisión (`DUPLICATE`, `LATE`, `AMOUNT_MISMATCH`, `SLOT_LOST`, `CANCELLED` y `FRAUD_*`) se crea con su propia migración con marca de tiempo en B14 (CLINYA-75). Las filas `UNPARSEABLE` conservan el cuerpo crudo, así que se pueden reprocesar cuando B3 (CLINYA-64) confirme las rutas JSON reales de Pey.
+
+**Compatibilidad:** es aditiva. Solo agrega una tabla.
+
+**Reversión:**
+```sql
+BEGIN;
+DROP TABLE payments.pey_webhook_inbox;
+DELETE FROM flyway_schema_history WHERE version = '20261209.2200';
+COMMIT;
+```
+Se pierden las notificaciones guardadas. Con cobros reales se exportan antes.
+
+**Evidencia (9 dic 2026, mismo clúster temporal de PostgreSQL 16.15 y Flyway 11.7.2):**
+
+| Escenario | Resultado |
+|---|---|
+| Base vacía con M2 y luego M3 | 78 migraciones; `validate` válido. |
+| Base con datos (la del escenario B de M2) | M3 aplicada; las filas de billing y de payments quedan intactas; `validate` válido. |
+| `JdbcPeyWebhookInboxIT` contra esa base (`PAYMENTS_IT_JDBC_URL=...`) | 3/3: nuevo, reintento y duplicado de transacción con `duplicate_of`; cuerpo crudo intacto; los cuerpos no legibles se guardan una vez por `webhook_id`; con 8 entregas concurrentes de la misma transacción queda exactamente 1 `RECEIVED` y 7 `DUPLICATE`. |
+
+## M-unknown · `V20261212_1100__payments_m_unknown` (CLINYA-2, plan v4.19 §4 y §5)
+
+**Objetivo:** habilitar los estados `UNKNOWN` y `CLOSED` del intent, garantizar un solo intent vivo por solicitud, deduplicar comandos ya consumidos y registrar el evento origen del intent. Va antes de B6 (fase 0).
+
+### Objetos
+
+| Objeto | Para qué |
+|---|---|
+| `ck_payment_intents_status` (reemplazado) | Agrega `UNKNOWN` y `CLOSED` a los 9 estados de M2 (11 en total, los de §4). |
+| `ux_payment_intents_live_request` (único parcial sobre `appointment_request_id`) | Un solo intent vivo por solicitud: todo estado salvo `ISSUE_FAILED` y `CLOSED`. `EXPIRED`, `CANCELLED`, `REVIEW_REQUIRED`, `UNKNOWN` y `PAID` siguen bloqueando; solo `ISSUE_FAILED` y `CLOSED` permiten un intent nuevo. |
+| `payment_intents.source_event_id` `UUID` nullable + `ux_payment_intents_source_event` (único) | `eventId` de `request.resolved` que originó el intent. Nullable porque las filas anteriores no lo tienen; los `NULL` no chocan entre sí. |
+| `payment_intents.patient_hmac_kid` `VARCHAR(50)` nullable + `ck_payment_intents_patient_hmac_kid` | Versión de la llave HMAC con que se calculó `patient_hmac` (formato `[A-Za-z0-9._-]{1,50}`). Nullable: las filas anteriores no la registraron y no se inventa un valor. |
+| `payments.consumed_commands(command_id PK, outcome, request_id, reason, created_at)` | Un comando o evento rechazado no inserta intent, así que `source_event_id` no lo deduplica: el rechazo y la creación insertan aquí, en la misma TX que el outbox. Un replay lee el mismo `outcome` y nunca crea el intent rechazado. `outcome` es un código en mayúsculas (`^[A-Z][A-Z0-9_]*$`, p. ej. `REJECTED_EXPIRED`); `reason` es texto corto sin PII. Sin FK (regla 1.6). |
+| `idx_consumed_commands_request` | Consulta por solicitud. |
+
+### Orden y dependencias
+
+Depende de M2 (`V20261209_2100`). No toca tablas de otros módulos.
+
+### Compatibilidad y precondición
+
+Es aditiva salvo el `CHECK` (solo se amplía). El índice único de intent vivo se crea tras una comprobación: si alguna solicitud ya tuviera más de un intent vivo, la migración se detiene con el mensaje `M-unknown: N solicitud(es) tienen mas de un intent vivo`, sin cambios parciales (Flyway ejecuta el script en una transacción). Ningún código escribe aún en `payment_intents`, así que no se espera ese caso.
+
+### Reversión
+
+```sql
+BEGIN;
+DROP TABLE payments.consumed_commands;
+DROP INDEX payments.ux_payment_intents_live_request;
+DROP INDEX payments.ux_payment_intents_source_event;
+ALTER TABLE payments.payment_intents DROP COLUMN patient_hmac_kid;
+ALTER TABLE payments.payment_intents DROP COLUMN source_event_id;
+ALTER TABLE payments.payment_intents DROP CONSTRAINT ck_payment_intents_status;
+ALTER TABLE payments.payment_intents ADD CONSTRAINT ck_payment_intents_status CHECK (status IN (
+    'ASSESSING', 'ISSUING', 'ISSUED', 'ISSUE_FAILED', 'RISK_PENDING',
+    'PAID', 'REVIEW_REQUIRED', 'EXPIRED', 'CANCELLED'));
+DELETE FROM flyway_schema_history WHERE version = '20261212.1100';
+COMMIT;
+```
+Antes hay que migrar o borrar los intents en `UNKNOWN` o `CLOSED` (el `CHECK` anterior los rechaza) y se pierde el registro de comandos consumidos. Con cobros reales se exporta antes y la reversión requiere autorización aparte.
+
+### Pruebas
+
+`tools/migrations/payments_m_unknown_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía con M2 y M-unknown: estados aceptados y rechazados, un solo intent vivo y qué estados liberan la solicitud, `source_event_id` único, `patient_hmac_kid`, `consumed_commands` (replay, formato de `outcome`, sin FK); B) base con datos de M2: las filas se conservan; C) precondición con dos intents vivos; D) reversión y reaplicación. La tabla de transiciones legales del dominio está en `PaymentIntentTransitions` (`clinerya-payments-domain`, paquete `intent`) con pruebas por tabla.
+
+**Evidencia:** el entorno de esta ejecución no tiene PostgreSQL, Docker ni Flyway, así que el script de esquema **no se ejecutó**; solo se comprobó su sintaxis con `bash -n` y `tools/migrations/check_migrations.py`. Debe correrse en un entorno con PostgreSQL antes de integrar.
+
+## M1 · `V20261212_1110__payments_accounts_deposit_policy` (CLINYA-56, B2)
+
+**Objetivo:** guardar la cuenta de Pey de cada clínica y su política de anticipo, de donde sale el monto que cotiza `quoteDeposit` (el LLM nunca aporta el monto, I2).
+
+### Objetos
+
+| Objeto | Para qué |
+|---|---|
+| `payments.clinic_pey_accounts` (`clinic_id` PK) | Una cuenta de Pey por clínica: `pey_account_ref`, `cash_bank_account_id` (cuenta bancaria CoDi de Accounting, `NOT NULL`; B10 lo envía para no cargar a «Bancos» genérico), `api_key_ref` (referencia al almacén de secretos, nullable; **nunca la llave**), `active`, `version`. |
+| `ux_clinic_pey_accounts_pey_account` (único) | Una cuenta de Pey pertenece a una sola clínica. |
+| `payments.deposit_policies` (`clinic_id` PK) | Política por clínica: `enabled` (por defecto `FALSE` = sin anticipo), `mode` (`FIXED` o `PERCENT`), `fixed_amount_cents` (`BIGINT`, > 0) o `percent_basis_points` (1 a 10 000), y `qr_ttl_seconds` (> 0). Cada modo lleva solo su dato. |
+
+`clinic_id` y `cash_bank_account_id` son ids de correlación, sin FK (regla 1.6). Los límites que **no** son columnas, porque no están verificados (Q-L3, Q-L4) y deben poder cambiar sin migración: el límite CoDi vigente (`app.payments.codi.max-charge-cents`, centavos) y la vigencia máxima del QR en Pey (`app.payments.pey.max-qr-ttl-seconds`). Sin ambas propiedades `DepositPolicyService` no se crea (fail-closed); un valor no positivo detiene el arranque. `qr_ttl_seconds` se valida contra el máximo de Pey al guardar (`DepositPolicyService.configure`) y de nuevo al cotizar.
+
+### Reglas de `quoteDeposit(clinicId, serviceTotalCents)`
+
+Sin política o política desactivada: sin anticipo (no exige cuenta). `FIXED`: el monto, acotado al total del servicio. `PERCENT`: `total × pb / 10 000` redondeado a la mitad hacia arriba al centavo; si da 0 centavos, sin anticipo. Con anticipo y sin cuenta de Pey activa: error `PeyAccountNotConfiguredException`. Monto mayor que el límite CoDi: decisión `EXCEEDS_CODI_LIMIT` (no se emite; la alternativa la define quien llama, Q-L3).
+
+### Orden y dependencias
+
+Independiente de M2/M3/M-unknown (no referencia sus tablas); comparte el esquema `payments` (`CREATE SCHEMA IF NOT EXISTS`).
+
+### Compatibilidad
+
+Aditiva: solo crea dos tablas nuevas; ningún código existente las usa.
+
+### Reversión
+
+```sql
+BEGIN;
+DROP TABLE payments.deposit_policies;
+DROP TABLE payments.clinic_pey_accounts;
+DELETE FROM flyway_schema_history WHERE version = '20261212.1110';
+COMMIT;
+```
+Se pierde la configuración por clínica; con clínicas ya configuradas se exporta antes.
+
+### Pruebas
+
+`tools/migrations/payments_m1_schema_test.sh` (necesita PostgreSQL con `createdb`, `dropdb` y `psql`): A) base vacía (restricciones, unicidad, defaults, sin FK ni columnas de secretos); B) base con datos de payments (M2 + M-unknown); C) reversión y reaplicación. Adaptadores: `JdbcClinicPeyAccountRepository` y `JdbcDepositPolicyRepository`; `DepositPolicyAndAccountIT` corre contra PostgreSQL real si se define `PAYMENTS_IT_JDBC_URL`.
+
+**Evidencia:** igual que M-unknown, el script de esquema y el `*IT` **no se ejecutaron** (el entorno no tiene PostgreSQL ni Docker). Las pruebas unitarias del dominio y de los adaptadores (sin base de datos) sí corrieron en verde.

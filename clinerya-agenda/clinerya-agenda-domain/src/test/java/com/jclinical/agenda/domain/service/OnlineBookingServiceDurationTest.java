@@ -88,6 +88,7 @@ class OnlineBookingServiceDurationTest {
         SlotHold hold = new SlotHold(UUID.randomUUID(), clinicId, doctorId, DAY.atTime(9, 0), DAY.atTime(9, 45),
                 NOW.plusHours(1), UUID.randomUUID(), SlotHold.Status.ACTIVE, NOW);
         when(holds.findByIdAndClinicId(hold.id(), clinicId)).thenReturn(Optional.of(hold));
+        when(holds.transitionStatus(hold.id(), clinicId, SlotHold.Status.ACTIVE, SlotHold.Status.CONSUMED)).thenReturn(true);
         when(creator.createAppointment(eq(null), eq(clinicId), any()))
                 .thenReturn(Appointment.builder().id(UUID.randomUUID()).status(AppointmentStatus.SCHEDULED).build());
 

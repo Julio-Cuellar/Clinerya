@@ -15,6 +15,7 @@ class InMemoryOutboxStore implements OutboxStore {
     final List<UUID> published = new ArrayList<>();
     final Map<UUID, String> failed = new LinkedHashMap<>();
     final Map<UUID, String> dead = new LinkedHashMap<>();
+    final Map<UUID, Integer> attempts = new LinkedHashMap<>();
 
     @Override
     public void append(OutboxEvent event) {
@@ -26,6 +27,8 @@ class InMemoryOutboxStore implements OutboxStore {
         return pending.stream()
                 .filter(event -> !published.contains(event.id()) && !dead.containsKey(event.id()))
                 .limit(limit)
+                .map(event -> new OutboxEvent(event.id(), event.routingKey(), event.payloadType(), event.payload(),
+                        event.createdAt(), attempts.getOrDefault(event.id(), 0)))
                 .toList();
     }
 
@@ -37,6 +40,7 @@ class InMemoryOutboxStore implements OutboxStore {
     @Override
     public void markFailed(UUID eventId, String error) {
         failed.put(eventId, error);
+        attempts.merge(eventId, 1, Integer::sum);
     }
 
     @Override

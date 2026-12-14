@@ -13,6 +13,13 @@ public interface AppointmentRepositoryPort {
 
     Optional<Appointment> findByIdAndClinicId(UUID appointmentId, UUID clinicId);
 
+    /**
+     * Igual que {@link #findByIdAndClinicId} pero bloquea la fila hasta que termine la transaccion
+     * (SELECT ... FOR UPDATE). Es la lectura que debe usar todo flujo de lectura-modificacion-escritura
+     * sobre una cita, para que peticiones simultaneas se apliquen una tras otra.
+     */
+    Optional<Appointment> findByIdAndClinicIdForUpdate(UUID appointmentId, UUID clinicId);
+
     List<Appointment> findByClinicIdAndRange(UUID clinicId, LocalDateTime from, LocalDateTime to);
 
     List<Appointment> findActiveByDoctorAndRange(UUID doctorStaffId, UUID clinicId, LocalDateTime from, LocalDateTime to);

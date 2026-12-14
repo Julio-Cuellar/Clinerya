@@ -696,10 +696,19 @@ function AppointmentDetailModal({
   const [materialsCatalog, setMaterialsCatalog] = useState<MaterialResponse[]>([]);
   const [usageLines, setUsageLines] = useState<EditableMaterialUsage[]>([]);
 
+  // CLINYA-90: el backend ya no permite pasar de SCHEDULED a COMPLETED; una cita sin confirmar
+  // se confirma primero (igual que hace handleStartCare) para que "Marcar completada" siga funcionando.
+  const confirmBeforeCompleting = async (target: AppointmentStatus) => {
+    if (target === "COMPLETED" && appointment.status === "SCHEDULED") {
+      await agendaApi.transitionStatus(clinicId, appointment.id, "CONFIRMED");
+    }
+  };
+
   const transition = async (status: AppointmentStatus, cancellationReason?: string) => {
     setBusy(true);
     setError("");
     try {
+      await confirmBeforeCompleting(status);
       const updated = await agendaApi.transitionStatus(clinicId, appointment.id, status, cancellationReason);
       onChanged(updated);
     } catch (caught) {
@@ -860,7 +869,13 @@ function AppointmentDetailModal({
       }
 
 
+      await confirmBeforeCompleting("COMPLETED");
       const updated = await agendaApi.transitionStatus(clinicId, appointment.id, "COMPLETED");
+      // CLINYA-97: la cita ya está completada; se cierra el cuadro de materiales y se limpia su estado
+      // para que no quede un segundo "Confirmar y completar" que fallaría por estado terminal.
+      setCompleting(false);
+      setUsageLines([]);
+      setMaterialsCatalog([]);
       onChanged(updated);
     } catch (caught) {
       setError(getFriendlyError(caught));

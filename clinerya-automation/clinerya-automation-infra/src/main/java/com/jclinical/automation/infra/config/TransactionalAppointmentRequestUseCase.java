@@ -54,8 +54,11 @@ public class TransactionalAppointmentRequestUseCase implements RespondAppointmen
         return requests.proposeOptions(actingUserId, clinicId, requestId, options);
     }
 
+    /**
+     * Sin {@code @Transactional}: el barrido abre una transaccion por solicitud (E10, §6.1 regla 1) mediante la
+     * frontera transaccional del servicio; una envoltura externa las fundiria en una sola.
+     */
     @Override
-    @Transactional
     public int expireOverdue() {
         return requests.expireOverdue();
     }

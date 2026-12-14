@@ -5,6 +5,7 @@ import com.jclinical.cash.domain.ports.in.ManageCashSessionUseCase;
 import com.jclinical.cash.domain.service.CashSessionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,12 +18,35 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TransactionalCashSessionUseCase implements ManageCashSessionUseCase {
 
+    /** Indice unico parcial (clinic_id) WHERE status = 'OPEN'; ver migracion CLINYA-86. */
+    static final String OPEN_SESSION_UNIQUE_INDEX = "ux_cash_sessions_one_open_per_clinic";
+
     private final CashSessionService cashSessionService;
 
     @Override
     @Transactional
     public CashSession openSession(UUID actingUserId, UUID clinicId, OpenSessionCommand command) {
-        return cashSessionService.openSession(actingUserId, clinicId, command);
+        try {
+            return cashSessionService.openSession(actingUserId, clinicId, command);
+        } catch (DataIntegrityViolationException e) {
+            // CLINYA-86: carrera real; la segunda apertura choca con el indice unico parcial. La
+            // traduccion no puede hacerse en el repositorio: Spring envuelve ahi las IllegalStateException.
+            if (violatesOpenSessionIndex(e)) {
+                throw new IllegalStateException(
+                        "Ya existe un turno de caja abierto para esta clínica. Ciérralo antes de abrir uno nuevo.", e);
+            }
+            throw e;
+        }
+    }
+
+    private static boolean violatesOpenSessionIndex(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            String message = cause.getMessage();
+            if (message != null && message.contains(OPEN_SESSION_UNIQUE_INDEX)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +49,17 @@ public class TransactionalOnlineBookingUseCase implements OnlineBookingUseCase {
     @Transactional
     public void releaseHold(UUID clinicId, UUID holdId) {
         onlineBookingService.releaseHold(clinicId, holdId);
+    }
+
+    @Override
+    @Transactional
+    public SlotHold renewHold(UUID clinicId, UUID holdId, Instant requestedExpiresAt) {
+        return onlineBookingService.renewHold(clinicId, holdId, requestedExpiresAt);
+    }
+
+    @Override
+    public Instant expiryOf(SlotHold hold) {
+        return onlineBookingService.expiryOf(hold);
     }
 
     @Override

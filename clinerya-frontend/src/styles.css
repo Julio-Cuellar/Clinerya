@@ -1408,6 +1408,10 @@ h2 {
   grid-column: span 12;
 }
 
+.panel.patients-list-panel {
+  min-width: 0;
+}
+
 .panel-heading {
   display: flex;
   flex-wrap: wrap;
@@ -2970,7 +2974,7 @@ h2 {
 
 .opening-setup-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
   gap: var(--space-4);
 }
 

@@ -1,7 +1,6 @@
 package com.jclinical.auth.infra.adapters.out;
 
 import com.jclinical.auth.domain.ports.out.TokenRepositoryPort;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Repository;
@@ -14,6 +13,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HexFormat;
+import java.util.UUID;
 
 /**
  * Blacklist de tokens respaldada en base de datos.
@@ -26,11 +26,23 @@ import java.util.HexFormat;
  * credenciales utilizables a quien logre leerla.
  */
 @Repository
-@RequiredArgsConstructor
 @Slf4j
 public class SqlTokenRepository implements TokenRepositoryPort {
 
     private final SpringDataRevokedTokenRepository repository;
+    private final SpringDataRevokedRefreshFamilyRepository familyRepository;
+
+    /**
+     * Crea el repositorio SQL con los adaptadores de tokens y familias.
+     *
+     * @param repository acceso a tokens usados o revocados
+     * @param familyRepository acceso a familias revocadas
+     */
+    public SqlTokenRepository(SpringDataRevokedTokenRepository repository,
+                              SpringDataRevokedRefreshFamilyRepository familyRepository) {
+        this.repository = repository;
+        this.familyRepository = familyRepository;
+    }
 
     @Override
     @Transactional
@@ -55,6 +67,52 @@ public class SqlTokenRepository implements TokenRepositoryPort {
         return repository.existsByTokenHashAndExpiresAtAfter(hash(token), LocalDateTime.now());
     }
 
+    @Override
+    @Transactional
+    public boolean markUsed(String token, long expirationTimeMs) {
+        if (token == null || token.isBlank() || expirationTimeMs <= 0) {
+            return false;
+        }
+        Instant now = Instant.now();
+        ZoneId zone = ZoneId.systemDefault();
+        int inserted = repository.insertIfAbsent(
+                hash(token),
+                LocalDateTime.ofInstant(now.plusMillis(expirationTimeMs), zone),
+                LocalDateTime.ofInstant(now, zone));
+        return inserted == 1;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Instant usedAt(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        LocalDateTime revokedAt = repository.findRevokedAtByTokenHash(hash(token));
+        return revokedAt == null ? null : revokedAt.atZone(ZoneId.systemDefault()).toInstant();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isRefreshFamilyRevoked(UUID familyId) {
+        return familyId != null
+                && familyRepository.existsByFamilyIdAndExpiresAtAfter(familyId, LocalDateTime.now());
+    }
+
+    @Override
+    @Transactional
+    public void revokeRefreshFamily(UUID familyId, long expirationTimeMs) {
+        if (familyId == null || expirationTimeMs <= 0) {
+            return;
+        }
+        Instant now = Instant.now();
+        ZoneId zone = ZoneId.systemDefault();
+        familyRepository.insertIfAbsent(
+                familyId,
+                LocalDateTime.ofInstant(now.plusMillis(expirationTimeMs), zone),
+                LocalDateTime.ofInstant(now, zone));
+    }
+
     /**
      * Las entradas expiradas ya no aportan nada: el token es rechazado por su propia
      * expiración. Se barren para que la tabla no crezca sin límite.
@@ -62,9 +120,12 @@ public class SqlTokenRepository implements TokenRepositoryPort {
     @Scheduled(fixedRate = 60 * 60 * 1000L)
     @Transactional
     public void purgeExpired() {
-        int removed = repository.deleteExpired(LocalDateTime.now());
-        if (removed > 0) {
-            log.debug("Barrido de blacklist: {} tokens expirados eliminados", removed);
+        LocalDateTime now = LocalDateTime.now();
+        int removedTokens = repository.deleteExpired(now);
+        int removedFamilies = familyRepository.deleteExpired(now);
+        if (removedTokens > 0 || removedFamilies > 0) {
+            log.debug("Barrido de revocaciones: {} tokens y {} familias expirados eliminados",
+                    removedTokens, removedFamilies);
         }
     }
 

@@ -15,6 +15,7 @@ import com.jclinical.automation.domain.ports.in.HandleRequestOutcomeUseCase;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestPort;
 import com.jclinical.automation.domain.ports.out.ClinicInfoPort;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestPort.NewAppointmentRequest;
+import com.jclinical.automation.domain.ports.out.AppointmentRequestPort.ChoiceResult;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestPort.SlotNoLongerAvailableException;
 import com.jclinical.automation.domain.ports.out.ConversationRepositoryPort;
 import com.jclinical.automation.domain.ports.out.DoctorDirectoryPort;
@@ -105,6 +106,11 @@ public class ConversationService implements HandleInboundMessageUseCase, HandleR
             return List.of(OutboundReply.text("Tu solicitud con " + conversation.doctorName()
                     + " sigue pendiente. Te avisaremos por aquí en cuanto la revise."));
         }
+        if (conversation.state() == ConversationState.ESPERANDO_PAGO) {
+            save(conversation, conversation.state(), conversation.offeredOptions(), 0, now);
+            return List.of(OutboundReply.text("Tu horario con " + conversation.doctorName()
+                    + " está apartado mientras se confirma el anticipo. Te avisaremos por aquí en cuanto se registre el pago."));
+        }
         if (isRestart(message.text())) {
             if (conversation.state() == ConversationState.ELEGIR_OPCION_MEDICO) {
                 requests.declineOptions(conversation.clinicId(), conversation.requestId());
@@ -145,14 +151,34 @@ public class ConversationService implements HandleInboundMessageUseCase, HandleR
             case REJECTED -> offerSlots(conversation, conversation.doctorStaffId(), conversation.doctorName(), now,
                     rejectionText(conversation, event.reason()));
             case OPTIONS_PROPOSED -> offerProposal(conversation, event.options(), now);
-            case EXPIRED -> showMenuWith(reset(conversation), now, expirationText(conversation));
+            case EXPIRED -> showMenuWith(reset(conversation), now, expirationText(conversation, event));
+            case PAYMENT_REQUIRED -> awaitPayment(conversation, doctorLabel(event), event.start(), event.depositCents(), now);
         };
         return Optional.of(new PatientNotification(conversation.clinicId(), conversation.phone(), reply));
     }
 
     private static boolean awaitsOutcome(Conversation conversation, Outcome outcome) {
         return conversation.state() == ConversationState.ESPERANDO_MEDICO
+                || (conversation.state() == ConversationState.ESPERANDO_PAGO && outcome != Outcome.PAYMENT_REQUIRED
+                && outcome != Outcome.OPTIONS_PROPOSED && outcome != Outcome.REJECTED)
                 || (outcome == Outcome.EXPIRED && conversation.state() == ConversationState.ELEGIR_OPCION_MEDICO);
+    }
+
+    private static String doctorLabel(AppointmentRequestResolvedEvent event) {
+        return event.doctorName() == null || event.doctorName().isBlank() ? "El médico" : event.doctorName();
+    }
+
+    /**
+     * El anticipo esta pendiente (C-3): la cita no existe todavia y no se le confirma al paciente. La solicitud
+     * sigue viva en la conversacion para que la confirmacion posterior (A5) llegue aqui.
+     */
+    private OutboundReply awaitPayment(Conversation conversation, String doctor, LocalDateTime start, Long depositCents,
+                                       LocalDateTime now) {
+        save(conversation, ConversationState.ESPERANDO_PAGO, List.of(), 0, now);
+        String when = start == null ? "horario que pediste" : startLabel(start);
+        return OutboundReply.text(doctor + " aceptó tu solicitud del " + when + ". Para reservar el horario necesitas pagar un "
+                + "anticipo de " + MoneyLabel.mxn(depositCents == null ? 0 : depositCents) + ". Te enviamos aquí las instrucciones "
+                + "de pago; el horario se agenda en cuanto recibamos el pago.");
     }
 
     // ---- entrada ----------------------------------------------------------------------------
@@ -163,6 +189,7 @@ public class ConversationService implements HandleInboundMessageUseCase, HandleR
      */
     private Optional<Conversation> expireIfIdle(Conversation conversation, LocalDateTime now) {
         boolean requestOpen = conversation.state() == ConversationState.ESPERANDO_MEDICO
+                || conversation.state() == ConversationState.ESPERANDO_PAGO
                 || conversation.state() == ConversationState.ELEGIR_OPCION_MEDICO;
         boolean idle = !requestOpen && conversation.lastActivityAt().plus(IDLE_TIMEOUT).isBefore(now);
         if (!idle) {
@@ -365,17 +392,27 @@ public class ConversationService implements HandleInboundMessageUseCase, HandleR
                 + " no puede atenderte en ese horario, pero te propone estas opciones:", options);
     }
 
-    /** Una opcion propuesta por el medico ya esta aprobada: elegirla agenda la cita directo. */
+    /**
+     * Una opcion propuesta por el medico ya esta aprobada: elegirla agenda la cita directo, salvo que la politica
+     * exija anticipo (C-3): entonces no hay cita y la conversacion espera el pago.
+     */
     private OutboundReply chooseProposedOption(Conversation conversation, String optionId, LocalDateTime now) {
         if (DECLINE_OPTIONS.equals(optionId)) {
             requests.declineOptions(conversation.clinicId(), conversation.requestId());
             return showMenuWith(reset(conversation), now, "Entendido, descartamos las opciones propuestas.");
         }
         AvailableSlot slot = parseSlot(optionId);
+        ChoiceResult result;
         try {
-            requests.chooseOption(conversation.clinicId(), conversation.requestId(), slot.start(), slot.end());
+            result = requests.choose(conversation.clinicId(), conversation.requestId(), slot.start(), slot.end());
         } catch (SlotNoLongerAvailableException taken) {
             return dropTakenOption(conversation, optionId, now);
+        }
+        if (result.paymentRequired()) {
+            save(conversation, ConversationState.ESPERANDO_PAGO, List.of(), 0, now);
+            return OutboundReply.text("Apartamos tu horario del " + startLabel(slot.start()) + " con " + conversation.doctorName()
+                    + ". Para confirmarlo necesitas pagar un anticipo; te enviamos aquí las instrucciones de pago en un momento. "
+                    + "El horario se agenda en cuanto recibamos el pago.");
         }
         return confirm(conversation, slot.start(), now);
     }
@@ -397,7 +434,10 @@ public class ConversationService implements HandleInboundMessageUseCase, HandleR
                 + (reason == null ? "" : " (" + reason + ")") + ".";
     }
 
-    private static String expirationText(Conversation conversation) {
+    private static String expirationText(Conversation conversation, AppointmentRequestResolvedEvent event) {
+        if (conversation.state() == ConversationState.ESPERANDO_PAGO || event.depositCents() != null) {
+            return "No recibimos el anticipo a tiempo y tu solicitud con " + conversation.doctorName() + " venció.";
+        }
         return conversation.state() == ConversationState.ELEGIR_OPCION_MEDICO
                 ? "Las opciones que te propuso " + conversation.doctorName() + " vencieron."
                 : conversation.doctorName() + " no respondió a tiempo y tu solicitud venció.";

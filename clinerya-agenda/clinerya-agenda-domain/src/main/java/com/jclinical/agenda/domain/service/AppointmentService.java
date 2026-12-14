@@ -5,6 +5,7 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.model.ClinicSchedule;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.out.AppointmentRepositoryPort;
+import com.jclinical.agenda.domain.ports.out.AppointmentSlotLock;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort;
 import com.jclinical.agenda.domain.ports.out.ServiceCatalogPort.ServiceSnapshot;
 import com.jclinical.agenda.domain.model.ServicePricing;
@@ -46,6 +47,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     private final RoomValidatorPort roomValidator;
     private final StaffPermissionCheckerPort permissionChecker;
     private final SlotHoldRepositoryPort slotHoldRepository;
+    private final AppointmentSlotLock slotLock;
     private ServiceCatalogPort serviceCatalog;
 
     public AppointmentService(
@@ -88,6 +90,25 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             RoomValidatorPort roomValidator,
             StaffPermissionCheckerPort permissionChecker,
             SlotHoldRepositoryPort slotHoldRepository) {
+        this(appointmentRepository, clinicScheduleService, patientValidator, staffValidator, quotationValidator,
+                materialReservationSchedulingService, eventPublisher, roomBlockRepository, roomValidator, permissionChecker,
+                slotHoldRepository, null);
+    }
+
+    public AppointmentService(
+            AppointmentRepositoryPort appointmentRepository,
+            ClinicScheduleService clinicScheduleService,
+            PatientValidatorPort patientValidator,
+            StaffValidatorPort staffValidator,
+            QuotationValidatorPort quotationValidator,
+            MaterialReservationSchedulingService materialReservationSchedulingService,
+            DomainEventPublisherPort eventPublisher,
+            RoomBlockRepositoryPort roomBlockRepository,
+            RoomValidatorPort roomValidator,
+            StaffPermissionCheckerPort permissionChecker,
+            SlotHoldRepositoryPort slotHoldRepository,
+            AppointmentSlotLock slotLock) {
+        this.slotLock = slotLock;
         this.slotHoldRepository = slotHoldRepository;
         this.appointmentRepository = appointmentRepository;
         this.clinicScheduleService = clinicScheduleService;
@@ -179,6 +200,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
         }
 
         if (!command.externalImport()) {
+            lockSlot(clinicId, command.doctorStaffId(), command.roomId());
             validateNoDoctorOverlap(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd(), null);
             validateNoActiveHold(command.doctorStaffId(), clinicId, command.scheduledStart(), command.scheduledEnd());
             if (command.roomId() != null) {
@@ -283,11 +305,12 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     public Appointment rescheduleAppointment(UUID actingUserId, UUID appointmentId, UUID clinicId, LocalDateTime newStart, LocalDateTime newEnd, boolean externalImport) {
         requirePermission(clinicId, actingUserId, StaffPermission.EDIT_APPOINTMENTS,
                 "No tienes permiso para reprogramar citas en esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
         validateTimeRange(newStart, newEnd);
         validateFutureStart(newStart, externalImport);
         if (!externalImport) {
             validateWithinClinicSchedule(clinicId, newStart, newEnd);
+            lockSlot(clinicId, appointment.getDoctorStaffId(), appointment.getRoomId());
             validateNoDoctorOverlap(appointment.getDoctorStaffId(), clinicId, newStart, newEnd, appointmentId);
             validateNoActiveHold(appointment.getDoctorStaffId(), clinicId, newStart, newEnd);
             if (appointment.getRoomId() != null) {
@@ -317,7 +340,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
                 : StaffPermission.EDIT_APPOINTMENTS;
         requirePermission(clinicId, actingUserId, required,
                 "No tienes permiso para cambiar el estado de las citas de esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
         boolean hadMaterialsReserved = appointment.isMaterialsReserved();
 
         if (targetStatus == AppointmentStatus.CANCELLED) {
@@ -369,7 +392,11 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     public void deleteAppointment(UUID actingUserId, UUID appointmentId, UUID clinicId) {
         requirePermission(clinicId, actingUserId, StaffPermission.CANCEL_APPOINTMENTS,
                 "No tienes permiso para eliminar citas en esta clinica.");
-        Appointment appointment = getAppointment(appointmentId, clinicId);
+        Appointment appointment = getAppointmentForUpdate(appointmentId, clinicId);
+        if (appointment.getStatus() != null && appointment.getStatus().isAttended()) {
+            throw new IllegalStateException(
+                    "No se puede eliminar una cita atendida: forma parte del historial clínico y de cobro.");
+        }
         appointmentRepository.delete(appointment);
 
         eventPublisher.publish(DomainEventRoutingKeys.APPOINTMENT_DELETED, new AppointmentDeletedEvent(
@@ -380,6 +407,18 @@ public class AppointmentService implements ManageAppointmentsUseCase {
     @Override
     public Appointment getAppointment(UUID appointmentId, UUID clinicId) {
         return appointmentRepository.findByIdAndClinicId(appointmentId, clinicId)
+                .orElseThrow(() -> new IllegalArgumentException("La cita no existe en esta clínica."));
+    }
+
+    /**
+     * Leer, validar la transicion y guardar no es atomico: sin bloqueo, 8 cancelaciones simultaneas
+     * de la misma cita respondian 6 veces 200 y una cita COMPLETED podia terminar CANCELLED
+     * (CLINYA-94). El bloqueo de fila dura lo que la transaccion del caso de uso, asi que el segundo
+     * escritor espera, ve el estado ya cambiado y la tabla de transiciones lo rechaza. En reagendar se
+     * toma ANTES que el bloqueo del hueco; crear solo toma el del hueco, por lo que no hay ciclo.
+     */
+    private Appointment getAppointmentForUpdate(UUID appointmentId, UUID clinicId) {
+        return appointmentRepository.findByIdAndClinicIdForUpdate(appointmentId, clinicId)
                 .orElseThrow(() -> new IllegalArgumentException("La cita no existe en esta clínica."));
     }
 
@@ -459,7 +498,7 @@ public class AppointmentService implements ManageAppointmentsUseCase {
 
     private void validateFutureStart(LocalDateTime start, boolean externalImport) {
         if (!externalImport && !start.isAfter(LocalDateTime.now())) {
-            throw new IllegalArgumentException("No se puede agendar una cita en un horario que ya pasÃ³.");
+            throw new IllegalArgumentException("No se puede agendar una cita en un horario que ya pasó.");
         }
     }
 
@@ -493,6 +532,21 @@ public class AppointmentService implements ManageAppointmentsUseCase {
             normalized.add(legacyQuotationItemId);
         }
         return List.copyOf(normalized);
+    }
+
+    /**
+     * Verificar el solape y luego guardar no es atomico: sin exclusion, peticiones simultaneas ven la
+     * agenda libre y todas insertan (CLINYA-87). El bloqueo se toma ANTES de comprobar los solapes y
+     * dura lo que la transaccion del caso de uso. Orden fijo doctor -> consultorio para no interbloquear.
+     */
+    private void lockSlot(UUID clinicId, UUID doctorStaffId, UUID roomId) {
+        if (slotLock == null) {
+            return;
+        }
+        slotLock.lockDoctor(clinicId, doctorStaffId);
+        if (roomId != null) {
+            slotLock.lockRoom(clinicId, roomId);
+        }
     }
 
     private void validateNoDoctorOverlap(UUID doctorStaffId, UUID clinicId, LocalDateTime start, LocalDateTime end, UUID excludeAppointmentId) {

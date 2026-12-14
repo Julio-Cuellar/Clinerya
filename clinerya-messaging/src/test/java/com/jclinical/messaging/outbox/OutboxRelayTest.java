@@ -13,7 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.jclinical.messaging.alerts.MessagingAlerts;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -27,7 +30,8 @@ class OutboxRelayTest {
     private final OutboxDomainEventPublisher publisher =
             new OutboxDomainEventPublisher(store, objectMapper, Clock.systemUTC());
     private final RecordingSender sender = new RecordingSender();
-    private final OutboxRelay relay = new OutboxRelay(store, sender, objectMapper);
+    private final RecordingAlerts alerts = new RecordingAlerts();
+    private final OutboxRelay relay = new OutboxRelay(store, sender, objectMapper, alerts, 3);
 
     @Test
     void deliversTheEventWithItsOriginalTypeAndRoutingKey() {
@@ -95,13 +99,181 @@ class OutboxRelayTest {
         assertEquals(2, sender.routingKeys.size());
     }
 
+    // ---- B15 / E14: fallos por evento, indisponibilidad global y apartado como dead ----
+
+    private OutboxEvent publishScheduled() {
+        publisher.publish(DomainEventRoutingKeys.APPOINTMENT_SCHEDULED, OutboxDomainEventPublisherTest.scheduledEvent());
+        return store.pending.get(store.pending.size() - 1);
+    }
+
+    @Test
+    void aRepeatedlyFailingEventIsSetAsideAsDeadWithAnAlertAndTheNextOneIsDelivered() {
+        OutboxEvent poison = publishScheduled();
+        OutboxEvent healthy = publishScheduled();
+        sender.failFor(poison.id(), () -> new OutboxDeliveryException(OutboxDeliveryException.Kind.RETURNED, poison.id(),
+                poison.routingKey(), "NO_ROUTE"));
+
+        // ciclos 1 y 2: el relay se detiene en el evento que falla para no alterar el orden
+        assertEquals(0, relay.relayBatch(1).delivered());
+        assertEquals(0, relay.relayBatch(1).delivered());
+        assertTrue(store.dead.isEmpty());
+        assertTrue(alerts.dead.isEmpty());
+        assertTrue(store.published.isEmpty(), "nada se borra del outbox mientras no haya confirm");
+
+        // ciclo 3: tercer fallo correlacionado -> dead + alerta y el relay sigue con la fila siguiente
+        OutboxRelay.Result third = relay.relayBatch(1);
+        assertEquals(1, third.dead());
+        assertFalse(third.stopped());
+        assertEquals(List.of(poison.id()), List.copyOf(store.dead.keySet()));
+        assertEquals(List.of(poison.id()), alerts.dead);
+        assertEquals(3, store.attempts.get(poison.id()));
+
+        assertEquals(1, relay.relayBatch(1).delivered());
+        assertEquals(List.of(healthy.id()), store.published);
+        assertFalse(store.published.contains(poison.id()));
+    }
+
+    @Test
+    void aTimeoutNeverDeletesTheOutboxRow() {
+        OutboxEvent event = publishScheduled();
+        sender.failFor(event.id(), () -> new OutboxDeliveryException(OutboxDeliveryException.Kind.TIMEOUT, event.id(),
+                event.routingKey(), "sin confirm"));
+
+        OutboxRelay.Result result = relay.relayBatch(1);
+
+        assertEquals(0, result.delivered());
+        assertTrue(result.stopped());
+        assertTrue(store.published.isEmpty(), "markPublished solo tras confirm");
+        assertEquals(1, store.claimBatch(10).size(), "la fila sigue pendiente para el siguiente ciclo");
+        assertEquals(1, store.attempts.get(event.id()));
+    }
+
+    @Test
+    void globalBrokerUnavailabilityStopsWithoutCountingAnAttemptAgainstTheEvent() {
+        OutboxEvent first = publishScheduled();
+        publishScheduled();
+        sender.failFor(first.id(), () -> new OutboxBrokerUnavailableException("conexion rechazada", null));
+
+        for (int cycle = 0; cycle < 10; cycle++) {
+            OutboxRelay.Result result = relay.relayBatch(1);
+            assertTrue(result.stopped());
+            assertEquals(0, result.dead());
+        }
+
+        assertTrue(store.dead.isEmpty(), "una caida del broker no convierte eventos sanos en dead");
+        assertTrue(store.attempts.isEmpty());
+        assertTrue(alerts.dead.isEmpty());
+        assertEquals(2, store.claimBatch(10).size());
+    }
+
+    @Test
+    void aDeadEventKeepsItsRowForReplay() {
+        OutboxEvent event = publishScheduled();
+        sender.failAlways(event.id(), () -> new OutboxDeliveryException(OutboxDeliveryException.Kind.NACK, event.id(),
+                event.routingKey(), "overflow"));
+
+        relay.relayBatch(1);
+        relay.relayBatch(1);
+        relay.relayBatch(1);
+
+        assertTrue(store.dead.containsKey(event.id()));
+        assertTrue(store.published.isEmpty());
+        assertTrue(store.pending.contains(event), "dead no borra la fila: se revisa y se reintenta a mano");
+        assertEquals(0, relay.relayBatch(1).delivered(), "un dead ya no se reclama");
+    }
+
+    @Test
+    void deliveryResultsReportDeliveredCount() {
+        publishScheduled();
+        publishScheduled();
+
+        OutboxRelay.Result result = relay.relayBatch(5);
+
+        assertEquals(2, result.delivered());
+        assertEquals(2, result.processed());
+        assertFalse(result.stopped());
+    }
+
+    @Test
+    void errorsStoredAndLoggedNeverContainTheEventPayload() {
+        String secret = "diagnostico-diabetes-xyz";
+        // Jackson cita el valor invalido en su mensaje: "Cannot deserialize value of type UUID from String <secreto>"
+        String badJson = "{\"appointmentId\":\"" + secret + "\"}";
+        store.append(new OutboxEvent(UUID.randomUUID(), "appointment.scheduled",
+                AppointmentScheduledEvent.class.getName(), badJson, LocalDateTime.now()));
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(OutboxRelay.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        ch.qos.logback.classic.Level previous = logger.getLevel();
+        logger.setLevel(ch.qos.logback.classic.Level.TRACE);
+        try {
+            relay.relayBatch(1);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previous);
+        }
+
+        StringBuilder logged = new StringBuilder();
+        for (ch.qos.logback.classic.spi.ILoggingEvent event : appender.list) {
+            logged.append(event.getFormattedMessage());
+            for (var t = event.getThrowableProxy(); t != null; t = t.getCause()) {
+                logged.append(t.getMessage());
+            }
+        }
+        assertFalse(logged.toString().contains(secret), logged.toString());
+        assertEquals(1, store.dead.size());
+        assertFalse(store.dead.values().iterator().next().contains(secret), "last_error sin payload");
+    }
+
+    @Test
+    void failureReasonsPersistedNeverContainThePayloadEither() {
+        OutboxEvent event = publishScheduled();
+        sender.failFor(event.id(), () -> new IllegalStateException("fallo con " + event.payload()));
+
+        relay.relayBatch(1);
+
+        String stored = store.failed.get(event.id());
+        assertFalse(stored.contains(event.payload()), stored);
+    }
+
+    static final class RecordingAlerts implements MessagingAlerts {
+        final List<UUID> dead = new ArrayList<>();
+
+        @Override
+        public void outboxEventDead(UUID eventId, String routingKey, int attempts, String reason) {
+            dead.add(eventId);
+        }
+
+        @Override
+        public void queueNotEmpty(String queue, int depth) {
+        }
+    }
+
     static final class RecordingSender implements OutboxEventSender {
         final List<String> routingKeys = new ArrayList<>();
         final List<Object> payloads = new ArrayList<>();
         boolean failNext;
+        private final java.util.Map<UUID, java.util.function.Supplier<RuntimeException>> failures = new java.util.HashMap<>();
+        private final java.util.Set<UUID> failForever = new java.util.HashSet<>();
+
+        /** Falla una vez por llamada mientras el relay insista (se consume al dispararse). */
+        void failFor(UUID id, java.util.function.Supplier<RuntimeException> failure) {
+            failures.put(id, failure);
+            failForever.add(id);
+        }
+
+        void failAlways(UUID id, java.util.function.Supplier<RuntimeException> failure) {
+            failFor(id, failure);
+        }
 
         @Override
-        public void send(String routingKey, Object payload) {
+        public void send(java.util.UUID eventId, String routingKey, Object payload) {
+            if (failForever.contains(eventId)) {
+                throw failures.get(eventId).get();
+            }
             if (failNext) {
                 failNext = false;
                 throw new IllegalStateException("broker no disponible");

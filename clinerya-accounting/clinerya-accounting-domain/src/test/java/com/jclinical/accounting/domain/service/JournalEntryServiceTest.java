@@ -11,6 +11,7 @@ import com.jclinical.core.events.MermaCaducidadEvent;
 import com.jclinical.core.events.PaymentRegisteredEvent;
 import com.jclinical.core.events.PayrollPaymentRegisteredEvent;
 import com.jclinical.core.events.PurchaseOrderCreatedEvent;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.security.StaffPermissionCheckerPort;
 import com.jclinical.core.security.ClinicAccessDeniedException;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -115,6 +117,60 @@ class JournalEntryServiceTest {
         assertLine(voidEntry, "52200", BigDecimal.ZERO, new BigDecimal("75.00"), null);
         assertBalanced(expenseEntry, "75.00");
         assertBalanced(voidEntry, "75.00");
+    }
+
+    @Test
+    void recordsTicketVoidAsBalancedReversalOfCashBankAndServiceIncome() {
+        UUID eventId = UUID.randomUUID();
+        UUID clinicId = UUID.randomUUID();
+        UUID ticketId = UUID.randomUUID();
+        UUID bankId = UUID.randomUUID();
+        TicketVoidedEvent event = ticketVoidedEvent(eventId, clinicId, ticketId, new BigDecimal("40.00"),
+                new BigDecimal("60.00"), List.of(new PaymentRegisteredEvent.NonCashPaymentLine(
+                        bankId, new BigDecimal("60.00"), "CARD", "AUTH-9")), true);
+
+        JournalEntry reversal = service.recordTicketVoided(event).orElseThrow();
+
+        assertEquals("PagoAnulado", reversal.getSourceEventType());
+        assertEquals(eventId, reversal.getSourceEventId());
+        assertEquals(clinicId, reversal.getClinicId());
+        assertBalanced(reversal, "100.00");
+        assertLine(reversal, "11100", BigDecimal.ZERO, new BigDecimal("40.00"), null);
+        assertLine(reversal, "11200", BigDecimal.ZERO, new BigDecimal("60.00"), bankId);
+        assertLine(reversal, "41000", new BigDecimal("100.00"), BigDecimal.ZERO, null);
+
+        assertFalse(service.recordTicketVoided(event).isPresent());
+        assertEquals(1, repository.entries.size());
+    }
+
+    @Test
+    void reversesAnAdvanceToTheAdvanceLiabilityAccount() {
+        UUID eventId = UUID.randomUUID();
+        TicketVoidedEvent event = ticketVoidedEvent(eventId, UUID.randomUUID(), UUID.randomUUID(),
+                new BigDecimal("75.00"), BigDecimal.ZERO, List.of(), false);
+
+        JournalEntry reversal = service.recordTicketVoided(event).orElseThrow();
+
+        assertEquals("PagoAnulado", reversal.getSourceEventType());
+        assertEquals(eventId, reversal.getSourceEventId());
+        assertBalanced(reversal, "75.00");
+        assertLine(reversal, "11100", BigDecimal.ZERO, new BigDecimal("75.00"), null);
+        assertLine(reversal, "21100", new BigDecimal("75.00"), BigDecimal.ZERO, null);
+    }
+
+    @Test
+    void reversesBankOnlyTicketEvenWhenOriginalBankAccountIsNull() {
+        TicketVoidedEvent event = ticketVoidedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                BigDecimal.ZERO, new BigDecimal("35.00"), List.of(new PaymentRegisteredEvent.NonCashPaymentLine(
+                        null, new BigDecimal("35.00"), "TRANSFER", "REF-1")), true);
+
+        JournalEntry reversal = service.recordTicketVoided(event).orElseThrow();
+
+        assertBalanced(reversal, "35.00");
+        assertLine(reversal, "11200", BigDecimal.ZERO, new BigDecimal("35.00"), null);
+        assertNull(reversal.getLines().stream().filter(line -> "11200".equals(line.getAccountCode()))
+                .findFirst().orElseThrow().getBankAccountId());
+        assertLine(reversal, "41000", new BigDecimal("35.00"), BigDecimal.ZERO, null);
     }
 
     @Test
@@ -284,6 +340,14 @@ class JournalEntryServiceTest {
         BigDecimal expected = new BigDecimal(expectedTotal);
         assertEquals(expected, entry.totalDebits());
         assertEquals(expected, entry.totalCredits());
+    }
+
+    private static TicketVoidedEvent ticketVoidedEvent(UUID eventId, UUID clinicId, UUID ticketId,
+                                                       BigDecimal cashAmount, BigDecimal nonCashAmount,
+                                                       List<PaymentRegisteredEvent.NonCashPaymentLine> nonCashLines,
+                                                       boolean fullyPaid) {
+        return new TicketVoidedEvent(eventId, clinicId, ticketId, UUID.randomUUID(), cashAmount,
+                nonCashAmount, nonCashLines, fullyPaid, LocalDateTime.parse("2026-08-09T13:30:00"));
     }
 
     private static void assertLine(

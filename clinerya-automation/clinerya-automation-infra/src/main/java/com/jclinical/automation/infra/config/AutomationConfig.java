@@ -51,8 +51,10 @@ import com.jclinical.agenda.domain.ports.in.OnlineBookingUseCase;
 import com.jclinical.agenda.domain.service.OnlineBookingService;
 import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
+import com.jclinical.automation.domain.ports.out.DepositDecisionPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
 import com.jclinical.automation.domain.service.AppointmentRequestService;
+import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import com.jclinical.automation.infra.adapters.in.messaging.RequestOutcomeProcessor;
 import com.jclinical.automation.infra.adapters.out.crossmodule.SlotBookingAdapter;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcAppointmentRequestRepository;
@@ -117,6 +119,9 @@ import org.springframework.web.client.RestClient;
 
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneId;
@@ -202,15 +207,45 @@ public class AutomationConfig {
         return new SlotBookingAdapter(onlineBookingService);
     }
 
+    /**
+     * Tiempos del anticipo (I12/O-I): ventana de pago (piso del hold), {@code M_barrido} (propiedad compartida de la
+     * aplicacion) y N, el presupuesto de emision. Una combinacion con {@code ventana <= M_barrido + N} impide arrancar.
+     * Valores ISO-8601 ({@code PT30M}).
+     */
+    @Bean
+    public PaymentWindowPolicy automationPaymentWindowPolicy(
+            @Value("${app.automation.payment.window:PT30M}") String window,
+            @Value("${app.payments.sweep-margin:PT3M}") String sweepMargin,
+            @Value("${app.payments.issue-budget:PT1M}") String issueBudget) {
+        return new PaymentWindowPolicy(Duration.parse(window), Duration.parse(sweepMargin), Duration.parse(issueBudget));
+    }
+
+    /** El barrido de vencimientos corre cada solicitud en su propia transaccion (E10, §6.1 regla 1). */
+    @Bean
+    public AppointmentRequestService.TransactionBoundary automationRequestTransactions(PlatformTransactionManager manager) {
+        TransactionTemplate template = new TransactionTemplate(manager);
+        return new AppointmentRequestService.TransactionBoundary() {
+            @Override
+            public <T> T execute(java.util.function.Supplier<T> action) {
+                return template.execute(status -> action.get());
+            }
+        };
+    }
+
     /** Reprogramar: la cita original se cancela por la ruta de la agenda solo cuando el medico aprueba la nueva. */
     @Bean
     public AppointmentRequestService automationAppointmentRequestService(
             AppointmentRequestRepositoryPort requests, SlotBookingPort booking, SlotAvailabilityPort slots,
             DomainEventPublisherPort events, DoctorNotificationService doctorNotifications,
-            AppointmentCancellationPort automationAppointmentCancellation) {
+            AppointmentCancellationPort automationAppointmentCancellation, DepositDecisionPort automationDepositDecision,
+            PaymentWindowPolicy automationPaymentWindowPolicy,
+            AppointmentRequestService.TransactionBoundary automationRequestTransactions) {
         AppointmentRequestService service = new AppointmentRequestService(requests, booking, slots, events,
                 doctorNotifications, Clock.systemDefaultZone());
         service.setAppointmentCancellation(automationAppointmentCancellation);
+        service.setDepositDecision(automationDepositDecision);
+        service.setPaymentPolicy(automationPaymentWindowPolicy);
+        service.setTransactionBoundary(automationRequestTransactions);
         return service;
     }
 

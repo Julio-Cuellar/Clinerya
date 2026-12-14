@@ -31,6 +31,16 @@ public class SqlCashExpenseRepository implements CashExpenseRepositoryPort {
     }
 
     @Override
+    public Optional<UUID> findCashSessionIdByIdAndClinicId(UUID expenseId, UUID clinicId) {
+        return springRepository.findCashSessionIdByIdAndClinicId(expenseId, clinicId);
+    }
+
+    @Override
+    public Optional<CashExpense> findByIdAndClinicIdForUpdate(UUID expenseId, UUID clinicId) {
+        return springRepository.findByIdAndClinicIdForUpdate(expenseId, clinicId).map(mapper::toDomain);
+    }
+
+    @Override
     public List<CashExpense> findByCashSessionId(UUID cashSessionId, UUID clinicId) {
         return springRepository.findByCashSessionIdAndClinicId(cashSessionId, clinicId).stream()
                 .map(mapper::toDomain)

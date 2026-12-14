@@ -38,4 +38,22 @@ class TransactionalOnlineBookingUseCaseTest {
         verify(service).findAvailableSlots(clinicId, doctorId, from, 7, 10, 90);
         verify(service, never()).findAvailableSlots(clinicId, doctorId, from, 7, 10);
     }
+
+    @Test
+    void renewHoldDelegatesToTheDomainServiceInsideATransaction() throws NoSuchMethodException {
+        OnlineBookingService service = mock(OnlineBookingService.class);
+        TransactionalOnlineBookingUseCase useCase = new TransactionalOnlineBookingUseCase(service);
+        UUID clinicId = UUID.randomUUID();
+        UUID holdId = UUID.randomUUID();
+        java.time.Instant requested = java.time.Instant.parse("2026-12-12T10:00:00Z");
+        com.jclinical.agenda.domain.model.SlotHold renewed = mock(com.jclinical.agenda.domain.model.SlotHold.class);
+        when(service.renewHold(clinicId, holdId, requested)).thenReturn(renewed);
+
+        assertEquals(renewed, useCase.renewHold(clinicId, holdId, requested));
+
+        org.springframework.transaction.annotation.Transactional transactional = TransactionalOnlineBookingUseCase.class
+                .getMethod("renewHold", UUID.class, UUID.class, java.time.Instant.class)
+                .getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertEquals(false, transactional.readOnly(), "la renovacion escribe y toma el bloqueo del medico");
+    }
 }

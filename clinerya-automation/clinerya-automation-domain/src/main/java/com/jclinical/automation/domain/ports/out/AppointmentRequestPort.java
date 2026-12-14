@@ -22,8 +22,33 @@ public interface AppointmentRequestPort {
      */
     UUID chooseOption(UUID clinicId, UUID requestId, LocalDateTime start, LocalDateTime end);
 
+    /**
+     * Como {@link #chooseOption} pero informa si la politica exige anticipo (C-3): en ese caso no se agenda,
+     * la solicitud pasa a AWAITING_PAYMENT con el apartado elegido renovado y se emite
+     * {@code request.resolved(PAYMENT_REQUIRED)}. Sin anticipo agenda directo, igual que {@code chooseOption}.
+     *
+     * @throws SlotNoLongerAvailableException si la opcion ya no se puede agendar ni renovar (apartado vencido).
+     */
+    default ChoiceResult choose(UUID clinicId, UUID requestId, LocalDateTime start, LocalDateTime end) {
+        return ChoiceResult.booked(chooseOption(clinicId, requestId, start, end));
+    }
+
     /** Ninguna opcion le sirve al paciente: se liberan todas. */
     void declineOptions(UUID clinicId, UUID requestId);
+
+    /**
+     * Resultado de elegir una opcion: la cita ya existe ({@code appointmentId}) o el anticipo esta pendiente
+     * ({@code paymentRequired}, sin cita: la confirmacion llega con el pago).
+     */
+    record ChoiceResult(UUID appointmentId, boolean paymentRequired) {
+        public static ChoiceResult booked(UUID appointmentId) {
+            return new ChoiceResult(appointmentId, false);
+        }
+
+        public static ChoiceResult pendingPayment() {
+            return new ChoiceResult(null, true);
+        }
+    }
 
     record NewAppointmentRequest(
             UUID clinicId,
