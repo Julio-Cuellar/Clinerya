@@ -268,5 +268,40 @@ class OnlineBookingServiceTest {
         public void lockDoctorSchedule(UUID clinicId, UUID doctorStaffId) {
             lockedDoctors.add(doctorStaffId);
         }
+
+        /** Cuando es true, el siguiente CAS pierde la carrera (otra transaccion cambio el estado antes). */
+        boolean loseNextCas;
+
+        @Override
+        public boolean transitionStatus(UUID holdId, UUID clinicId, SlotHold.Status expected, SlotHold.Status next) {
+            if (loseNextCas) {
+                loseNextCas = false;
+                return false;
+            }
+            SlotHold current = byId.get(holdId);
+            if (current == null || !current.clinicId().equals(clinicId) || current.status() != expected) {
+                return false;
+            }
+            byId.put(holdId, current.withStatus(next));
+            return true;
+        }
+
+        @Override
+        public Optional<SlotHold> extendActive(UUID holdId, UUID clinicId, LocalDateTime requestedExpiresAt,
+                                               LocalDateTime now) {
+            if (loseNextCas) {
+                loseNextCas = false;
+                return Optional.empty();
+            }
+            SlotHold current = byId.get(holdId);
+            if (current == null || !current.clinicId().equals(clinicId) || !current.isActiveAt(now)) {
+                return Optional.empty();
+            }
+            LocalDateTime expiresAt = requestedExpiresAt.isAfter(current.expiresAt()) ? requestedExpiresAt : current.expiresAt();
+            SlotHold renewed = new SlotHold(current.id(), current.clinicId(), current.doctorStaffId(), current.start(),
+                    current.end(), expiresAt, current.reference(), current.status(), current.createdAt());
+            byId.put(holdId, renewed);
+            return Optional.of(renewed);
+        }
     }
 }

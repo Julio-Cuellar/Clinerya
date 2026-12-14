@@ -21,6 +21,9 @@ public class SqlCashSessionRepository implements CashSessionRepositoryPort {
     public CashSession save(CashSession session) {
         CashSessionEntity entity = mapper.toEntity(session);
         CashSessionEntity saved = springRepository.save(entity);
+        // Se vuelca aqui para que la violacion del indice unico (CLINYA-86) salte dentro de la
+        // transaccion del caso de uso, que la traduce al error de negocio, y no en el commit.
+        springRepository.flush();
         return mapper.toDomain(saved);
     }
 
@@ -37,6 +40,11 @@ public class SqlCashSessionRepository implements CashSessionRepositoryPort {
     @Override
     public Optional<CashSession> findByIdAndClinicId(UUID sessionId, UUID clinicId) {
         return springRepository.findByIdAndClinicId(sessionId, clinicId).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<CashSession> findByIdAndClinicIdForUpdate(UUID sessionId, UUID clinicId) {
+        return springRepository.findByIdAndClinicIdForUpdate(sessionId, clinicId).map(mapper::toDomain);
     }
 
     @Override

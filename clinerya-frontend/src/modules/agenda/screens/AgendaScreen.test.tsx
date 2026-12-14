@@ -184,6 +184,19 @@ describe("AgendaScreen views and clinic configuration modals", () => {
     await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenLastCalledWith("c1", "appt-today", "CANCELLED", "Cambio de horario"));
   });
 
+  it("CLINYA-90: confirma primero una cita programada antes de completarla (sin salto SCHEDULED a COMPLETED)", async () => {
+    const appointment = { ...appointmentForToday(), patientId: undefined };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[]} />);
+
+    await userEvent.click(await screen.findByText("Paciente no registrado"));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.agendaApi.transitionStatus).mock.calls.map((call) => call[2])).toEqual(["CONFIRMED", "COMPLETED"]);
+  });
+
   it("completes an appointment without a patient immediately and supports keeping it on delete confirmation", async () => {
     const appointment = { ...appointmentForToday(), patientId: undefined };
     vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
@@ -232,6 +245,25 @@ describe("AgendaScreen views and clinic configuration modals", () => {
       ] }]
     })));
     expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "appt-today", "COMPLETED");
+  });
+
+  it("CLINYA-97: cierra el cuadro de materiales al completar la cita y deja el detalle en estado terminal", async () => {
+    const appointment = { ...appointmentForToday(), reason: "Urgencia" };
+    vi.mocked(api.agendaApi.listByRange).mockResolvedValue([appointment] as never);
+    vi.mocked(api.materialsApi.list).mockResolvedValue([] as never);
+    vi.mocked(api.agendaApi.transitionStatus).mockResolvedValue({ ...appointment, status: "COMPLETED" } as never);
+    render(<AgendaScreen clinicId="c1" hasClinic patients={[patient] as never} />);
+
+    await userEvent.click(await screen.findByText(/Urgencia/));
+    await userEvent.click(screen.getByRole("button", { name: "Marcar completada" }));
+    expect(await screen.findByRole("heading", { name: "Confirmar materiales usados" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar y completar" }));
+
+    await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenLastCalledWith("c1", "appt-today", "COMPLETED"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Confirmar materiales usados" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "Confirmar y completar" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Detalle de la cita" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Marcar completada" })).toBeNull();
   });
 
   it("confirms a scheduled appointment before starting care from its detail", async () => {

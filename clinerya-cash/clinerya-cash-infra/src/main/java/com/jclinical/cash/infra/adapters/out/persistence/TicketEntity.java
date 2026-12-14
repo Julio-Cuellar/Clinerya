@@ -1,6 +1,7 @@
 package com.jclinical.cash.infra.adapters.out.persistence;
 
 import com.jclinical.cash.domain.model.TicketStatus;
+import com.jclinical.cash.domain.model.TicketSource;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -37,7 +38,15 @@ public class TicketEntity {
     @Column(name = "clinic_id", nullable = false)
     private UUID clinicId;
 
-    @Column(name = "cash_session_id", nullable = false)
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private TicketSource source = TicketSource.MANUAL;
+
+    @Column(name = "source_ref")
+    private UUID sourceRef;
+
+    @Column(name = "cash_session_id")
     private UUID cashSessionId;
 
     @Column(name = "patient_id", nullable = false)
@@ -55,7 +64,7 @@ public class TicketEntity {
     @Column
     private String concept;
 
-    @Column(name = "created_by_staff_id", nullable = false)
+    @Column(name = "created_by_staff_id")
     private UUID createdByStaffId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -76,6 +85,10 @@ public class TicketEntity {
 
     @Column(name = "discount_amount")
     private BigDecimal discountAmount;
+
+    @Builder.Default
+    @Column(name = "fully_paid", nullable = false)
+    private boolean fullyPaid = true;
 
     @Column(name = "discount_authorized_by_staff_id")
     private UUID discountAuthorizedByStaffId;

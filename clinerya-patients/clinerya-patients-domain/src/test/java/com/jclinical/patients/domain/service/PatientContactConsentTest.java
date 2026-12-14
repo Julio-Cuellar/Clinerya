@@ -4,6 +4,7 @@ import com.jclinical.patients.domain.model.ConsentSource;
 import com.jclinical.patients.domain.model.ContactConsent;
 import com.jclinical.patients.domain.model.ContactConsentText;
 import com.jclinical.patients.domain.model.Patient;
+import com.jclinical.patients.domain.ports.out.PatientHistoryPort;
 import com.jclinical.patients.domain.ports.in.RecordContactConsentUseCase.ContactConsentDecision;
 import com.jclinical.patients.domain.ports.in.RegisterPatientUseCase.RegisterPatientCommand;
 import com.jclinical.patients.domain.ports.in.UpdatePatientUseCase.UpdatePatientCommand;
@@ -27,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PatientContactConsentTest {
 
     private final InMemoryPatientRepository repository = new InMemoryPatientRepository();
-    private final PatientService service = new PatientService(repository);
+    private final PatientHistoryPort historyPort = (patientId, clinicId) -> false;
+    private final PatientService service = new PatientService(repository, historyPort);
     private final UUID clinicId = UUID.randomUUID();
     private final UUID receptionistId = UUID.randomUUID();
 

@@ -47,6 +47,10 @@ public final class PeyWebhookService {
                 break;
         }
 
+        if (containsNul(rawBody)) {
+            return WebhookOutcome.REJECTED_INVALID_PAYLOAD;
+        }
+
         String body = new String(rawBody, StandardCharsets.UTF_8);
         Optional<PeyWebhookFields> fields = reader.read(body);
         boolean parsed = fields.map(PeyWebhookFields::complete).orElse(false);
@@ -70,5 +74,14 @@ public final class PeyWebhookService {
             return WebhookOutcome.ACCEPTED_DUPLICATE;
         }
         return parsed ? WebhookOutcome.ACCEPTED : WebhookOutcome.ACCEPTED_UNPARSEABLE;
+    }
+
+    private static boolean containsNul(byte[] rawBody) {
+        for (byte value : rawBody) {
+            if (value == 0) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -48,7 +48,7 @@ class AppointmentConfirmationTest {
         AppointmentRepositoryPort repository = mock(AppointmentRepositoryPort.class);
         DomainEventPublisherPort events = mock(DomainEventPublisherPort.class);
         Appointment appointment = appointment(NOW.plusDays(1), AppointmentStatus.SCHEDULED);
-        when(repository.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(repository.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
         when(repository.save(any(Appointment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         AppointmentService service = new AppointmentService(repository, mock(ClinicScheduleService.class),
                 mock(PatientValidatorPort.class), mock(StaffValidatorPort.class), mock(QuotationValidatorPort.class),
@@ -69,7 +69,7 @@ class AppointmentConfirmationTest {
         AppointmentRepositoryPort repository = mock(AppointmentRepositoryPort.class);
         ManageAppointmentsUseCase creator = mock(ManageAppointmentsUseCase.class);
         Appointment appointment = appointment(NOW.plusDays(1), AppointmentStatus.SCHEDULED);
-        when(repository.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(repository.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
 
         booking(repository, creator).confirmByPatient(clinicId, appointment.getId(), patientId);
 
@@ -81,7 +81,7 @@ class AppointmentConfirmationTest {
         AppointmentRepositoryPort repository = mock(AppointmentRepositoryPort.class);
         ManageAppointmentsUseCase creator = mock(ManageAppointmentsUseCase.class);
         Appointment appointment = appointment(NOW.plusDays(1), AppointmentStatus.CONFIRMED);
-        when(repository.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(repository.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
 
         booking(repository, creator).confirmByPatient(clinicId, appointment.getId(), patientId);
 
@@ -94,8 +94,8 @@ class AppointmentConfirmationTest {
         ManageAppointmentsUseCase creator = mock(ManageAppointmentsUseCase.class);
         Appointment past = appointment(NOW.minusHours(1), AppointmentStatus.SCHEDULED);
         Appointment cancelled = appointment(NOW.plusDays(1), AppointmentStatus.CANCELLED);
-        when(repository.findByIdAndClinicId(past.getId(), clinicId)).thenReturn(Optional.of(past));
-        when(repository.findByIdAndClinicId(cancelled.getId(), clinicId)).thenReturn(Optional.of(cancelled));
+        when(repository.findByIdAndClinicIdForUpdate(past.getId(), clinicId)).thenReturn(Optional.of(past));
+        when(repository.findByIdAndClinicIdForUpdate(cancelled.getId(), clinicId)).thenReturn(Optional.of(cancelled));
         OnlineBookingService service = booking(repository, creator);
 
         assertThrows(AppointmentNotConfirmableException.class, () -> service.confirmByPatient(clinicId, past.getId(), patientId));

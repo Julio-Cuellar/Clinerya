@@ -3,6 +3,7 @@ package com.jclinical.agenda.domain.ports.in;
 import com.jclinical.agenda.domain.model.BookableSlot;
 import com.jclinical.agenda.domain.model.SlotHold;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,16 +21,31 @@ public interface OnlineBookingUseCase {
     /**
      * Cupos donde cabe un servicio de {@code durationMinutes}: el inicio sigue la rejilla de la clinica y
      * el cupo dura lo que el servicio. Sin duracion, el largo del cupo de la clinica.
+     * Sin implementacion por defecto: una envoltura que olvide sobrescribirla no debe descartar la duracion.
      */
-    default List<BookableSlot> findAvailableSlots(UUID clinicId, UUID doctorStaffId, LocalDate from, int days, int limit,
-                                                  Integer durationMinutes) {
-        return findAvailableSlots(clinicId, doctorStaffId, from, days, limit);
-    }
+    List<BookableSlot> findAvailableSlots(UUID clinicId, UUID doctorStaffId, LocalDate from, int days, int limit,
+                                          Integer durationMinutes);
 
     /** @throws SlotUnavailableException si el cupo ya no cumple las reglas o se ocupo. */
     SlotHold holdSlot(HoldSlotCommand command);
 
     void releaseHold(UUID clinicId, UUID holdId);
+
+    /**
+     * Renueva un apartado vigente hasta {@code requestedExpiresAt} (instante UTC; se convierte a hora civil
+     * con {@link com.jclinical.agenda.domain.model.HoldTime}). Compare-and-set desde {@code ACTIVE} bajo el
+     * bloqueo del medico (E13/I12): fija {@code expires_at = max(actual, solicitado)}, nunca acorta, y rechaza
+     * un apartado con {@code expires_at <= ahora} (aunque siga {@code ACTIVE}), liberado, consumido, o cuyo
+     * horario ya no este libre. Es la barrera autoritativa de caducidad del pago. Idempotente: repetir la
+     * misma peticion deja el mismo resultado.
+     *
+     * @return el apartado con su nueva vigencia.
+     * @throws SlotUnavailableException si no se pudo renovar.
+     */
+    SlotHold renewHold(UUID clinicId, UUID holdId, Instant requestedExpiresAt);
+
+    /** Vigencia del apartado como instante UTC (I11), con la zona del reloj de la agenda. */
+    Instant expiryOf(SlotHold hold);
 
     /**
      * Convierte un apartado vigente en cita, con todas las validaciones de la agenda. Lo invoca la

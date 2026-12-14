@@ -50,7 +50,8 @@ class RecordsDomainConfigServicesTest {
         assertNotNull(config.medicalHistoryService(histories, templates, patientValidator, access, versions, clinicalSync));
         assertNotNull(config.clinicalNoteService(notes, patientValidator, access,
                 mock(DocumentSignatureRepositoryPort.class), mock(ClinicalNoteAddendumRepositoryPort.class),
-                mock(ClinicalNoteDiagnosisRepositoryPort.class), icd10));
+                mock(ClinicalNoteDiagnosisRepositoryPort.class), icd10,
+                mock(com.jclinical.records.domain.ports.out.StaffDirectoryPort.class)));
         assertNotNull(config.icd10CatalogService(icd10));
         assertNotNull(config.temporaryRecordShareService(
                 mock(TemporaryRecordShareRepositoryPort.class), notes, mock(PatientLookupPort.class),

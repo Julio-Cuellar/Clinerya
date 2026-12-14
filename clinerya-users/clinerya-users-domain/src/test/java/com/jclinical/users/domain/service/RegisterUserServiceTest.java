@@ -10,6 +10,9 @@ import com.jclinical.users.domain.ports.out.UserPreRegistrationRepositoryPort;
 import com.jclinical.users.domain.ports.out.UserRepositoryPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -129,5 +132,135 @@ class RegisterUserServiceTest {
                 () -> new RegisterUserCommand("a@b.test", "password-seguro", "Ana", null));
 
         assertEquals("ana@clinerya.test", command().email());
+    }
+
+    // ---- CLINYA-96: validación de correo y nombres en el registro ----
+
+    private static String emailOfLength(int length) {
+        // 64 + "@" + dominio de etiquetas de hasta 63 caracteres
+        String local = "a".repeat(64);
+        int domainLength = length - local.length() - 1;
+        StringBuilder domain = new StringBuilder();
+        while (domain.length() < domainLength) {
+            int remaining = domainLength - domain.length();
+            if (domain.length() > 0) {
+                domain.append('.');
+                remaining--;
+            }
+            domain.append("b".repeat(Math.min(63, remaining)));
+        }
+        return local + "@" + domain;
+    }
+
+    private static IllegalArgumentException rejected(String email, String fullName, String clinicName) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> new RegisterUserCommand(email, "password-seguro", fullName, clinicName));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"noesemail", "sin-arroba.com", "dos@@arrobas.com", "a@b@c.com", "@dominio.com",
+            "usuario@", "usuario@dominio", "usuario@.com", "usuario@dominio.", "usuario@dom..inio.com",
+            "con espacio@dominio.com", "usuario@dom inio.com", "usu\tario@dominio.com"})
+    void rejectsEmailsWithInvalidFormat(String email) {
+        IllegalArgumentException ex = rejected(email, "Ana Perez", "Clinica Sol");
+
+        assertEquals("El correo electrónico no tiene un formato válido", ex.getMessage());
+    }
+
+    @Test
+    void acceptsEmailOfExactly254CharactersAndRejects255() {
+        String atLimit = emailOfLength(254);
+        assertEquals(254, atLimit.length());
+
+        assertEquals(atLimit, new RegisterUserCommand(atLimit, "password-seguro", "Ana", "Clinica").email());
+
+        String overLimit = emailOfLength(255);
+        assertEquals(255, overLimit.length());
+        IllegalArgumentException ex = rejected(overLimit, "Ana", "Clinica");
+        assertEquals("El correo electrónico no puede superar los 254 caracteres", ex.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ana@clinerya.test", "ana.perez+citas@sub.dominio.com.mx", "  Ana@Clinerya.Test  ",
+            "a_b-c@x-y.io"})
+    void acceptsReasonableEmailsAndNormalizesThem(String email) {
+        RegisterUserCommand command = new RegisterUserCommand(email, "password-seguro", "Ana", "Clinica");
+
+        assertEquals(email.trim().toLowerCase(), command.email());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<script>alert(1)</script>", "Ana <b>Perez</b>", "Ana > Perez", "<", ">"})
+    void rejectsFullNameWithHtmlCharacters(String fullName) {
+        IllegalArgumentException ex = rejected("ana@clinerya.test", fullName, "Clinica Sol");
+
+        assertEquals("El nombre completo no puede contener los caracteres < o >", ex.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"<img src=x onerror=alert(1)>", "Clinica <i>Sol</i>", "Sol > Luna", "<", ">"})
+    void rejectsClinicNameWithHtmlCharacters(String clinicName) {
+        IllegalArgumentException ex = rejected("ana@clinerya.test", "Ana Perez", clinicName);
+
+        assertEquals("El nombre de la clínica no puede contener los caracteres < o >", ex.getMessage());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"   ", "\t", " \n "})
+    void rejectsEmptyOrBlankNames(String blank) {
+        assertEquals("El nombre completo es obligatorio", rejected("ana@clinerya.test", blank, "Clinica").getMessage());
+        assertEquals("El nombre de la clínica es obligatorio", rejected("ana@clinerya.test", "Ana", blank).getMessage());
+    }
+
+    @Test
+    void acceptsNamesOfExactly150CharactersAndRejects151() {
+        String atLimit = "a".repeat(150);
+        RegisterUserCommand ok = new RegisterUserCommand("ana@clinerya.test", "password-seguro", atLimit, atLimit);
+        assertEquals(atLimit, ok.fullName());
+        assertEquals(atLimit, ok.clinicName());
+
+        String over = "a".repeat(151);
+        assertEquals("El nombre completo no puede superar los 150 caracteres",
+                rejected("ana@clinerya.test", over, "Clinica").getMessage());
+        assertEquals("El nombre de la clínica no puede superar los 150 caracteres",
+                rejected("ana@clinerya.test", "Ana", over).getMessage());
+    }
+
+    @Test
+    void lengthLimitIsMeasuredAfterTrimmingAndNamesAreStoredTrimmed() {
+        String padded = "  " + "a".repeat(150) + "  ";
+
+        RegisterUserCommand command = new RegisterUserCommand("ana@clinerya.test", "password-seguro", padded, padded);
+
+        assertEquals("a".repeat(150), command.fullName());
+        assertEquals("a".repeat(150), command.clinicName());
+    }
+
+    @Test
+    void acceptsNamesWithAccentsApostrophesAndDots() {
+        RegisterUserCommand command = new RegisterUserCommand(
+                "ana@clinerya.test", "password-seguro", "Dra. María O'Connor-Peña", "Clínica Niño Jesús & Asociados");
+
+        assertEquals("Dra. María O'Connor-Peña", command.fullName());
+        assertEquals("Clínica Niño Jesús & Asociados", command.clinicName());
+    }
+
+    @Test
+    void keepsExistingPasswordRules() {
+        assertEquals("La contraseña debe tener al menos 8 caracteres",
+                assertThrows(IllegalArgumentException.class,
+                        () -> new RegisterUserCommand("ana@clinerya.test", "corta", "Ana", "Clinica")).getMessage());
+        assertEquals("La contraseña debe tener al menos 8 caracteres",
+                assertThrows(IllegalArgumentException.class,
+                        () -> new RegisterUserCommand("ana@clinerya.test", "        ", "Ana", "Clinica")).getMessage());
+    }
+
+    @Test
+    void invalidRegistrationNeverReachesTheService() {
+        // El comando inválido no puede construirse, así que ningún puerto se invoca.
+        rejected("noesemail", "<script>alert(1)</script>", "<img onerror=x>");
+
+        verifyNoInteractions(userRepository, preRegistrationRepository, passwordHasher, emailSender);
     }
 }

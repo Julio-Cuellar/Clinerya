@@ -152,6 +152,14 @@ class PurchasingServiceTest {
         public Optional<Material> findByIdAndClinicId(UUID id, UUID clinicId) { return Optional.ofNullable(items.get(id)).filter(item -> item.getClinicId().equals(clinicId)); }
         public Optional<Material> findByIdAndClinicIdForUpdate(UUID id, UUID clinicId) { return findByIdAndClinicId(id, clinicId); }
         public List<Material> findByClinicId(UUID clinicId, boolean includeInactive) { return items.values().stream().filter(item -> item.getClinicId().equals(clinicId)).toList(); }
+        public boolean existsByClinicIdAndInternalCodeExcludingMaterialId(UUID clinicId, String internalCode, UUID excludedMaterialId) {
+            return items.values().stream()
+                    .filter(item -> item.getClinicId().equals(clinicId))
+                    .filter(item -> excludedMaterialId == null || !excludedMaterialId.equals(item.getId()))
+                    .map(Material::getInternalCode)
+                    .filter(code -> code != null && !code.isBlank())
+                    .anyMatch(code -> code.trim().equalsIgnoreCase(internalCode.trim()));
+        }
     }
 
     private static class InMemoryMovementRepository implements InventoryMovementRepositoryPort {

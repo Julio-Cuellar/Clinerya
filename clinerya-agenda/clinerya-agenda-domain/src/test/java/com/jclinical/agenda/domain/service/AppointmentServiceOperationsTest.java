@@ -135,6 +135,11 @@ class AppointmentServiceOperationsTest {
         when(appointmentRepository.findByIdAndClinicId(appointmentId, clinicId)).thenReturn(Optional.of(appointment));
     }
 
+    /** Reprogramar, cambiar de estado y eliminar leen la cita con bloqueo de fila (CLINYA-94). */
+    private void givenLockedAppointment(Appointment appointment) {
+        when(appointmentRepository.findByIdAndClinicIdForUpdate(appointmentId, clinicId)).thenReturn(Optional.of(appointment));
+    }
+
     // ---------- createAppointment: permisos y entidades ----------
 
     @Test
@@ -520,7 +525,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void rescheduleFailsForUnknownAppointmentAndInvalidRange() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
-        when(appointmentRepository.findByIdAndClinicId(appointmentId, clinicId))
+        when(appointmentRepository.findByIdAndClinicIdForUpdate(appointmentId, clinicId))
                 .thenReturn(Optional.empty())
                 .thenReturn(Optional.of(appointment(AppointmentStatus.SCHEDULED)));
 
@@ -533,7 +538,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void rescheduleRejectsPastStartAndSlotsOutsideTheSchedule() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
-        givenAppointment(appointment(AppointmentStatus.SCHEDULED));
+        givenLockedAppointment(appointment(AppointmentStatus.SCHEDULED));
         LocalDateTime past = LocalDateTime.now().minusDays(1);
         when(clinicScheduleService.getEffectiveDay(eq(clinicId), any(DayOfWeek.class)))
                 .thenReturn(ClinicSchedule.builder().open(false).build());
@@ -548,7 +553,7 @@ class AppointmentServiceOperationsTest {
     void rescheduleIgnoresTheAppointmentItselfWhenCheckingDoctorOverlap() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
         Appointment current = appointment(AppointmentStatus.SCHEDULED);
-        givenAppointment(current);
+        givenLockedAppointment(current);
         givenOpenSchedule();
         givenSave();
         LocalDateTime newStart = nextMonday(10, 0).plusMinutes(30);
@@ -566,7 +571,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void rescheduleRejectsOverlapWithAnotherAppointmentOfTheDoctor() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
-        givenAppointment(appointment(AppointmentStatus.SCHEDULED));
+        givenLockedAppointment(appointment(AppointmentStatus.SCHEDULED));
         givenOpenSchedule();
         LocalDateTime newStart = nextMonday(14, 1);
         Appointment other = Appointment.builder().id(UUID.randomUUID()).scheduledStart(newStart)
@@ -583,7 +588,7 @@ class AppointmentServiceOperationsTest {
         allow(StaffPermission.EDIT_APPOINTMENTS);
         Appointment withRoom = appointment(AppointmentStatus.CONFIRMED);
         withRoom.setRoomId(roomId);
-        givenAppointment(withRoom);
+        givenLockedAppointment(withRoom);
         givenOpenSchedule();
         when(roomValidator.findActiveRoom(roomId, clinicId))
                 .thenReturn(Optional.empty())
@@ -602,7 +607,7 @@ class AppointmentServiceOperationsTest {
     void rescheduleRejectsTerminalAppointmentsAndExternalImportSkipsChecks() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
         Appointment completed = appointment(AppointmentStatus.COMPLETED);
-        givenAppointment(completed);
+        givenLockedAppointment(completed);
 
         assertThrows(IllegalStateException.class, () -> service.rescheduleAppointment(
                 userId, appointmentId, clinicId, nextMonday(10, 1), nextMonday(11, 1), true));
@@ -614,7 +619,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void internalRescheduleOverloadsSkipPermissionCheck() {
         Appointment current = appointment(AppointmentStatus.SCHEDULED);
-        givenAppointment(current);
+        givenLockedAppointment(current);
         givenSave();
         LocalDateTime past = LocalDateTime.now().minusDays(2).withHour(9).withMinute(0);
 
@@ -645,7 +650,7 @@ class AppointmentServiceOperationsTest {
         allow(StaffPermission.EDIT_APPOINTMENTS);
         Appointment current = appointment(AppointmentStatus.SCHEDULED);
         current.setMaterialsReserved(true);
-        givenAppointment(current);
+        givenLockedAppointment(current);
         givenSave();
 
         Appointment result = service.transitionStatus(userId, appointmentId, clinicId,
@@ -663,7 +668,7 @@ class AppointmentServiceOperationsTest {
         allow(StaffPermission.EDIT_APPOINTMENTS);
         Appointment current = appointment(AppointmentStatus.CONFIRMED);
         current.setMaterialsReserved(true);
-        givenAppointment(current);
+        givenLockedAppointment(current);
         givenSave();
 
         Appointment result = service.transitionStatus(userId, appointmentId, clinicId,
@@ -678,7 +683,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void noShowWithoutReservedMaterialsPublishesNothing() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
-        givenAppointment(appointment(AppointmentStatus.SCHEDULED));
+        givenLockedAppointment(appointment(AppointmentStatus.SCHEDULED));
         givenSave();
 
         Appointment result = service.transitionStatus(userId, appointmentId, clinicId,
@@ -693,7 +698,7 @@ class AppointmentServiceOperationsTest {
         allow(StaffPermission.CANCEL_APPOINTMENTS);
         Appointment current = appointment(AppointmentStatus.CONFIRMED);
         current.setMaterialsReserved(true);
-        givenAppointment(current);
+        givenLockedAppointment(current);
         givenSave();
 
         Appointment result = service.transitionStatus(userId, appointmentId, clinicId,
@@ -710,7 +715,7 @@ class AppointmentServiceOperationsTest {
     @Test
     void terminalAppointmentsCannotChangeState() {
         allow(StaffPermission.EDIT_APPOINTMENTS);
-        givenAppointment(appointment(AppointmentStatus.CANCELLED));
+        givenLockedAppointment(appointment(AppointmentStatus.CANCELLED));
 
         assertThrows(IllegalStateException.class, () -> service.transitionStatus(
                 userId, appointmentId, clinicId, AppointmentStatus.CONFIRMED, null, null));
@@ -719,7 +724,7 @@ class AppointmentServiceOperationsTest {
 
     @Test
     void internalTransitionOverloadSkipsPermissionCheck() {
-        givenAppointment(appointment(AppointmentStatus.SCHEDULED));
+        givenLockedAppointment(appointment(AppointmentStatus.SCHEDULED));
         givenSave();
 
         assertEquals(AppointmentStatus.CONFIRMED,
@@ -747,7 +752,7 @@ class AppointmentServiceOperationsTest {
                 .thenReturn(true);
         Appointment current = appointment(AppointmentStatus.SCHEDULED);
         current.setExternalCalendarEventId("g-1");
-        givenAppointment(current);
+        givenLockedAppointment(current);
 
         assertThrows(ClinicAccessDeniedException.class, () -> service.deleteAppointment(userId, appointmentId, clinicId));
         verify(appointmentRepository, never()).delete(any());

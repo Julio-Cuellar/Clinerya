@@ -8,6 +8,7 @@ import com.jclinical.cash.domain.model.PaymentLine;
 import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.model.TicketStatus;
+import com.jclinical.cash.domain.model.TicketSource;
 import com.jclinical.cash.domain.ports.out.CashAppointmentPort;
 import com.jclinical.cash.domain.ports.out.CashBankAccountValidatorPort;
 import com.jclinical.cash.domain.ports.out.CashExpenseRepositoryPort;
@@ -30,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -57,7 +59,7 @@ class CashDomainConfigTest {
         assertNotNull(config.cashSessionService(sessionRepo, ticketRepo, staff, expenseRepo, permissions));
         assertNotNull(config.ticketService(ticketRepo, sessionRepo, patient, quotation, staff, bank, events, permissions));
         assertNotNull(config.pendingAppointmentChargeService(appointments, quotation, ticketRepo, permissions));
-        assertNotNull(config.cashExpenseService(expenseRepo, sessionRepo, staff, events, permissions));
+        assertNotNull(config.cashExpenseService(expenseRepo, sessionRepo, ticketRepo, staff, events, permissions));
     }
 
     @Test
@@ -85,9 +87,18 @@ class CashDomainConfigTest {
         var paymentLine = PaymentLine.builder().id(UUID.randomUUID()).method(PaymentMethod.TRANSFER)
                 .amount(new BigDecimal("50")).reference("spei").bankAccountId(UUID.randomUUID()).build();
         var ticket = ticket(List.of(paymentLine));
+        ticket.setFullyPaid(false);
+        ticket.setSource(TicketSource.PEY);
+        ticket.setSourceRef(UUID.randomUUID());
 
         TicketEntity entity = mapper.toEntity(ticket);
 
+        assertFalse(entity.isFullyPaid());
+        assertEquals(TicketSource.PEY, entity.getSource());
+        assertEquals(ticket.getSourceRef(), entity.getSourceRef());
+        assertFalse(mapper.toDomain(entity).isFullyPaid());
+        assertEquals(TicketSource.PEY, mapper.toDomain(entity).getSource());
+        assertEquals(ticket.getSourceRef(), mapper.toDomain(entity).getSourceRef());
         assertSame(entity, entity.getPaymentLines().getFirst().getTicket());
         assertEquals(paymentLine.getBankAccountId(), mapper.toDomain(entity).getPaymentLines().getFirst().getBankAccountId());
         ticket.setPaymentLines(null);

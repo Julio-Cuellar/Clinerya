@@ -131,7 +131,7 @@ class AppointmentEventPayloadTest {
                 .scheduledEnd(end)
                 .status(AppointmentStatus.SCHEDULED)
                 .build();
-        when(appointmentRepository.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(appointmentRepository.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
         when(appointmentRepository.save(any(Appointment.class))).thenAnswer(invocation -> invocation.getArgument(0));
         return appointment;
     }

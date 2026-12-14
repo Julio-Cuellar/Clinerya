@@ -1,0 +1,27 @@
+name: antifraud
+
+on:
+  push:
+    paths:
+      - "clinerya-antifraud/**"
+      - ".github/workflows/antifraud.yml"
+      - "docs/contracts/antifraud/**"
+  pull_request:
+    paths:
+      - "clinerya-antifraud/**"
+      - ".github/workflows/antifraud.yml"
+      - "docs/contracts/antifraud/**"
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clinerya-antifraud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pytest --cov=antifraud --cov-report=term-missing

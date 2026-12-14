@@ -78,7 +78,7 @@ class OnlineBookingPatientCancellationTest {
     private Appointment appointment(UUID owner, LocalDateTime start, AppointmentStatus status) {
         Appointment appointment = Appointment.builder().id(UUID.randomUUID()).clinicId(clinicId).patientId(owner)
                 .doctorStaffId(UUID.randomUUID()).scheduledStart(start).scheduledEnd(start.plusMinutes(30)).status(status).build();
-        when(appointments.findByIdAndClinicId(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
+        when(appointments.findByIdAndClinicIdForUpdate(appointment.getId(), clinicId)).thenReturn(Optional.of(appointment));
         return appointment;
     }
 }

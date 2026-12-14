@@ -1,6 +1,7 @@
 -- CLINYA-58 (B4) · M2 del modulo de pagos: intents de cobro CoDi y evaluaciones antifraude.
 -- Propietario: modulo payments (esquema payments). Sin llaves foraneas hacia otros modulos
--- (regla 1.6): clinic_id, appointment_request_id, hold_id y patient_id son ids de correlacion.
+-- (regla 1.6): clinic_id, doctor_staff_id, appointment_request_id, hold_id y patient_id son
+-- ids de correlacion; doctor_staff_id atribuye la venta al doctor sin una FK al modulo propietario.
 -- Montos en centavos (BIGINT), moneda MXN (contratos antifraude v1.0, CLINYA-51).
 
 CREATE SCHEMA IF NOT EXISTS payments;
@@ -10,6 +11,7 @@ CREATE SCHEMA IF NOT EXISTS payments;
 CREATE TABLE payments.payment_intents (
     id                      UUID PRIMARY KEY,
     clinic_id               UUID         NOT NULL,
+    doctor_staff_id         UUID         NOT NULL,
     appointment_request_id  UUID         NOT NULL,
     hold_id                 UUID,
     patient_id              UUID         NOT NULL,
@@ -25,6 +27,8 @@ CREATE TABLE payments.payment_intents (
     paid_amount_cents       BIGINT,
     paid_at                 TIMESTAMPTZ,
     expires_at              TIMESTAMPTZ,
+    -- Para PRE_QR que no permite emitir, ISSUE_FAILED usa RISK_BLOCKED, RISK_REVIEW,
+    -- ANTIFRAUD_TIMEOUT, ANTIFRAUD_UNAUTHORIZED o ANTIFRAUD_INVALID. Texto libre, sin CHECK.
     failure_reason          VARCHAR(100),
     created_at              TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at              TIMESTAMPTZ  NOT NULL DEFAULT now(),

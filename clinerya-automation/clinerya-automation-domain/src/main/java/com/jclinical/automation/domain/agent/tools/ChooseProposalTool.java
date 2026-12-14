@@ -17,7 +17,8 @@ import java.util.Optional;
 
 /**
  * El medico propuso otros horarios: elegir uno lo agenda directo (el medico ya lo aprobo al
- * proponerlo); "ninguno" los libera. Solo acepta las opciones que se le mostraron al paciente.
+ * proponerlo), salvo que la politica exija anticipo: entonces queda en espera de pago y no se confirma nada;
+ * "ninguno" los libera. Solo acepta las opciones que se le mostraron al paciente.
  */
 public final class ChooseProposalTool implements AgentTool {
 
@@ -55,13 +56,21 @@ public final class ChooseProposalTool implements AgentTool {
         String[] parts = chosen.substring(PREFIX.length()).split("[|]");
         LocalDateTime start = LocalDateTime.parse(parts[1]);
         LocalDateTime end = LocalDateTime.parse(parts[2]);
+        AppointmentRequestPort.ChoiceResult result;
         try {
-            requests.chooseOption(context.clinicId(), conversation.get().requestId(), start, end);
+            result = requests.choose(context.clinicId(), conversation.get().requestId(), start, end);
         } catch (SlotNoLongerAvailableException taken) {
             return ToolOutcome.of(Map.of("error", "Ese horario ya se ocupó; que elija otra de las opciones."));
         }
-        Conversations.setRequest(conversations, context.conversationId(), null);
         String label = SlotLabel.of(start);
+        if (result.paymentRequired()) {
+            // C-3: no existe cita hasta que se confirme el pago; la solicitud sigue viva en la conversacion para
+            // que esa confirmacion llegue aqui. Las instrucciones de pago llegan por el evento PAYMENT_REQUIRED.
+            return new ToolOutcome(Map.of("pago_pendiente", true, "fecha", label), List.of(), List.of(label))
+                    .withClosing("Apartamos tu horario del " + label + ". Para confirmar la cita necesitas pagar un anticipo; "
+                            + "te enviamos las instrucciones de pago en un momento. El horario se agenda en cuanto recibamos el pago.");
+        }
+        Conversations.setRequest(conversations, context.conversationId(), null);
         return new ToolOutcome(Map.of("cita_agendada", true, "fecha", label), List.of(), List.of(label))
                 .withClosing("¡Listo! Tu cita quedó agendada para el " + label + ". Te esperamos.");
     }

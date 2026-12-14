@@ -51,11 +51,12 @@ public class AgendaDomainConfig {
             com.jclinical.agenda.domain.ports.out.RoomValidatorPort roomValidator,
             StaffPermissionCheckerPort permissionChecker,
             com.jclinical.agenda.domain.ports.out.SlotHoldRepositoryPort slotHoldRepository,
-            com.jclinical.agenda.domain.ports.out.ServiceCatalogPort serviceCatalog) {
+            com.jclinical.agenda.domain.ports.out.ServiceCatalogPort serviceCatalog,
+            com.jclinical.agenda.domain.ports.out.AppointmentSlotLock slotLock) {
         AppointmentService service = new AppointmentService(
                 appointmentRepository, clinicScheduleService, patientValidator, staffValidator, quotationValidator,
                 materialReservationSchedulingService, eventPublisher, roomBlockRepository, roomValidator, permissionChecker,
-                slotHoldRepository);
+                slotHoldRepository, slotLock);
         service.setServiceCatalog(serviceCatalog);
         return service;
     }

@@ -125,7 +125,7 @@ const reloadPermissions = () => window.setTimeout(() => window.location.reload()
  * e historial de facturas. Con una suscripción vigente solo se ofrece el portal de Stripe; el Checkout
  * queda para clínicas sin plan o con el plan vencido.
  */
-export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
+export function PlanSettingsPanel({ clinicId, platformAdmin }: { clinicId?: string; platformAdmin?: boolean }) {
   const [plan, setPlan] = useState<ClinicPlan | null>(null);
   const [usage, setUsage] = useState<PlanUsage | null>(null);
   const [catalog, setCatalog] = useState<PlanCatalog | null>(null);
@@ -139,10 +139,17 @@ export function PlanSettingsPanel({ clinicId }: { clinicId?: string }) {
   const trial = useTrialAvailable(clinicId);
 
   useEffect(() => {
-    if (!clinicId) return;
+    if (!clinicId || platformAdmin !== true) {
+      setCanAssign(false);
+      return;
+    }
     // 403 (no es admin de plataforma) o 404 (flag apagado): el selector simplemente no aparece.
-    planApi.manualAssignmentAvailable(clinicId).then(() => setCanAssign(true)).catch(() => setCanAssign(false));
-  }, [clinicId]);
+    let cancelled = false;
+    planApi.manualAssignmentAvailable(clinicId)
+      .then(() => { if (!cancelled) setCanAssign(true); })
+      .catch(() => { if (!cancelled) setCanAssign(false); });
+    return () => { cancelled = true; };
+  }, [clinicId, platformAdmin]);
 
   useEffect(() => {
     planApi.publicCatalog().then(setCatalog).catch(() => setCatalog(null));
