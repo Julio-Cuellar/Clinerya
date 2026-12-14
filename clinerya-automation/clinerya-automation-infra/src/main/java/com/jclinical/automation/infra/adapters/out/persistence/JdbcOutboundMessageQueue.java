@@ -25,8 +25,8 @@ public class JdbcOutboundMessageQueue implements OutboundMessageQueuePort, Docto
     private static final String INSERT_SQL = """
             INSERT INTO automation.outbound_messages
                 (id, clinic_id, phone, audience, body, options, template_parameters, template_name, status, attempts,
-                 next_attempt_at, created_at, image_png, image_caption)
-            VALUES (?, ?, ?, 'PATIENT', ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?)
+                 next_attempt_at, created_at, image_png, image_caption, payment_intent_id, payment_attempt, expires_at, queued_progress)
+            VALUES (?, ?, ?, 'PATIENT', ?, ?, ?, ?, 'PENDING', 0, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
     private static final String INSERT_DOCTOR_SQL = """
@@ -56,7 +56,8 @@ public class JdbcOutboundMessageQueue implements OutboundMessageQueuePort, Docto
                 json(notification.templateParameters().isEmpty() ? List.of(notification.reply().text())
                         : notification.templateParameters()),
                 notification.templateName(), now, now, notification.reply().imagePng(),
-                notification.reply().imageCaption());
+                notification.reply().imageCaption(), notification.paymentIntentId(), notification.paymentAttempt(),
+                notification.expiresAt() == null ? null : Timestamp.from(notification.expiresAt()), notification.queuedProgress());
     }
 
     /** Aviso al medico: el despachador usa la plantilla de medicos si la ventana de 24 h esta cerrada. */

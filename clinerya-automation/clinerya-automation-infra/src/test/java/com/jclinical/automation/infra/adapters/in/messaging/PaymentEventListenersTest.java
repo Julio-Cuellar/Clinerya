@@ -68,6 +68,7 @@ class PaymentEventListenersTest {
                 .collect(Collectors.toSet());
 
         assertTrue(queues.containsAll(Set.of(AutomationRabbitConfig.PAYMENT_ISSUED_QUEUE,
+                AutomationRabbitConfig.PAYMENT_QUEUED_QUEUE,
                 AutomationRabbitConfig.PAYMENT_SUSPENDED_QUEUE, AutomationRabbitConfig.PAYMENT_FAILED_QUEUE,
                 AutomationRabbitConfig.PAYMENT_RETRY_REJECTED_QUEUE, AutomationRabbitConfig.PAYMENT_CONFIRMED_QUEUE)),
                 queues.toString());

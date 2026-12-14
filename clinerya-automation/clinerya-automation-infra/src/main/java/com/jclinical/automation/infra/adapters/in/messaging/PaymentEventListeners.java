@@ -5,6 +5,7 @@ import com.jclinical.automation.infra.config.AutomationRabbitConfig;
 import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
+import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,12 @@ public class PaymentEventListeners {
     public void onIssued(PaymentCodiIssuedEvent event) {
         log.debug("payment.codi.issued recibido");
         payments.onIssued(event);
+    }
+
+    @RabbitListener(queues = AutomationRabbitConfig.PAYMENT_QUEUED_QUEUE, containerFactory = "domainEventListenerContainerFactory")
+    public void onQueued(PaymentCodiQueuedEvent event) {
+        log.debug("payment.codi.queued recibido");
+        payments.onQueued(event);
     }
 
     @RabbitListener(queues = AutomationRabbitConfig.PAYMENT_SUSPENDED_QUEUE, containerFactory = "domainEventListenerContainerFactory")

@@ -2,6 +2,7 @@ package com.jclinical.automation.domain.model;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 
 /**
  * Mensaje que la automatizacion le debe enviar al paciente por iniciativa propia.
@@ -10,14 +11,20 @@ import java.util.UUID;
  * general de pacientes); {@code templateParameters}: sus valores (vacio: el texto completo).
  */
 public record PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId,
-                                  String templateName, List<String> templateParameters) {
+                                  String templateName, List<String> templateParameters,
+                                  UUID paymentIntentId, Integer paymentAttempt, Instant expiresAt, boolean queuedProgress) {
 
     public PatientNotification {
         templateParameters = templateParameters == null ? List.of() : List.copyOf(templateParameters);
     }
 
     public PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId) {
-        this(clinicId, phone, reply, authorUserId, null, List.of());
+        this(clinicId, phone, reply, authorUserId, null, List.of(), null, null, null, false);
+    }
+
+    public PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId,
+                               String templateName, List<String> templateParameters) {
+        this(clinicId, phone, reply, authorUserId, templateName, templateParameters, null, null, null, false);
     }
 
     public PatientNotification(UUID clinicId, String phone, OutboundReply reply) {

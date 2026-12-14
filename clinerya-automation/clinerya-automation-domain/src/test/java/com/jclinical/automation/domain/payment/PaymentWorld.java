@@ -9,6 +9,8 @@ import com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPor
 import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
+import com.jclinical.automation.domain.ports.out.PaymentProgressPort;
+import com.jclinical.automation.domain.model.PaymentProgressPhase;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort.QrFailure;
 import com.jclinical.automation.domain.ports.out.SlotAvailabilityPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
@@ -62,9 +64,10 @@ final class PaymentWorld {
     final Outbound outbound = new Outbound();
     final Alerts alerts = new Alerts();
     final Qrs qrs = new Qrs();
+    final Progress progress = new Progress();
 
     final PaymentEventService service = new PaymentEventService(requests, inbox, booking, events::publish, outbound, alerts, qrs,
-            new PaymentWindowPolicy(WINDOW, SWEEP_MARGIN, Duration.ofMinutes(1)), clock);
+            new PaymentWindowPolicy(WINDOW, SWEEP_MARGIN, Duration.ofMinutes(1)), clock, progress);
     final AppointmentRequestService sweeper;
 
     PaymentWorld() {
@@ -325,6 +328,26 @@ final class PaymentWorld {
         public synchronized Optional<PaymentQr> findQr(UUID clinicId, UUID intentId) {
             lookups.add(new QrLookup(clinicId, intentId));
             return clinicId.equals(clinicOfIntent.get(intentId)) ? Optional.ofNullable(byIntent.get(intentId)) : Optional.empty();
+        }
+    }
+
+    static final class Progress implements PaymentProgressPort {
+        final Map<String, PaymentProgressPhase> phases = new HashMap<>();
+        final Map<String, Instant> deadlines = new HashMap<>();
+        private String key(UUID intent, int attempt) { return intent + ":" + attempt; }
+        @Override public synchronized boolean advance(UUID intent, int attempt, UUID request, PaymentProgressPhase phase,
+                                                       Instant deadline) {
+            String key = key(intent, attempt);
+            PaymentProgressPhase current = phases.get(key);
+            if (current != null && current != PaymentProgressPhase.QUEUED) return current == phase;
+            phases.put(key, phase);
+            if (deadline != null) deadlines.put(key, deadline);
+            return true;
+        }
+        @Override public synchronized boolean isCurrentQueued(UUID intent, int attempt, Instant now) {
+            String key = key(intent, attempt);
+            return phases.get(key) == PaymentProgressPhase.QUEUED && deadlines.get(key) != null
+                    && deadlines.get(key).isAfter(now);
         }
     }
 

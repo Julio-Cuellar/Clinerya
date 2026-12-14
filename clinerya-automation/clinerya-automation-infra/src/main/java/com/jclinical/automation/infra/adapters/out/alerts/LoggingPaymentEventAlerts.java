@@ -27,4 +27,10 @@ public class LoggingPaymentEventAlerts implements PaymentEventAlertsPort {
         ALERT_LOG.error("ALERT name=PAYMENT_QR_NOT_DELIVERED clinicId={} requestId={} intentId={} attempt={} reason={}",
                 clinicId, requestId, intentId, attemptNumber, reason);
     }
+
+    @Override
+    public void paymentMessageNotDelivered(UUID clinicId, UUID intentId, int attemptNumber, String reason) {
+        ALERT_LOG.error("ALERT name=PAYMENT_MESSAGE_NOT_DELIVERED clinicId={} intentId={} attempt={} reason={}",
+                clinicId, intentId, attemptNumber, reason);
+    }
 }

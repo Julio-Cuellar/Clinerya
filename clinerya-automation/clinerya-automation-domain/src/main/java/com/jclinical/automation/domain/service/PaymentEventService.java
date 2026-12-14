@@ -12,6 +12,8 @@ import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
 import com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort.QrFailure;
+import com.jclinical.automation.domain.ports.out.PaymentProgressPort;
+import com.jclinical.automation.domain.model.PaymentProgressPhase;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort.HoldInfo;
 import com.jclinical.automation.domain.ports.out.SlotBookingPort.PaidBooking;
@@ -23,6 +25,7 @@ import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
+import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.core.events.PaymentRetryRequestedEvent;
@@ -74,11 +77,19 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     private final PaymentQrPort qrs;
     private final PaymentWindowPolicy paymentPolicy;
     private final Clock clock;
+    private final PaymentProgressPort progress;
 
     public PaymentEventService(AppointmentRequestRepositoryPort requests, ConsumedEventsPort inbox, SlotBookingPort booking,
                                DomainEventPublisherPort events, OutboundMessageQueuePort outbound,
                                PaymentEventAlertsPort alerts, PaymentQrPort qrs, PaymentWindowPolicy paymentPolicy,
                                Clock clock) {
+        this(requests, inbox, booking, events, outbound, alerts, qrs, paymentPolicy, clock, null);
+    }
+
+    public PaymentEventService(AppointmentRequestRepositoryPort requests, ConsumedEventsPort inbox, SlotBookingPort booking,
+                               DomainEventPublisherPort events, OutboundMessageQueuePort outbound,
+                               PaymentEventAlertsPort alerts, PaymentQrPort qrs, PaymentWindowPolicy paymentPolicy,
+                               Clock clock, PaymentProgressPort progress) {
         this.requests = requests;
         this.inbox = inbox;
         this.booking = booking;
@@ -88,6 +99,29 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         this.qrs = qrs;
         this.paymentPolicy = paymentPolicy;
         this.clock = clock;
+        this.progress = progress;
+    }
+
+    @Override
+    public void onQueued(PaymentCodiQueuedEvent event) {
+        consume("queued", event.eventId(), event.clinicId(), event.requestId(), event.intentId(), event.attemptNumber(),
+                request -> {
+                    if (request.status() != Status.AWAITING_PAYMENT
+                            || !PaymentAdoption.decide(request, event.intentId(), event.attemptNumber()).applies()) {
+                        return noOp("queued", request, "estado o intento no correlacionado");
+                    }
+                    if (progress != null && !progress.advance(event.intentId(), event.attemptNumber(), request.id(),
+                            PaymentProgressPhase.QUEUED, event.acceptanceDeadline())) {
+                        return noOp("queued", request, "fase posterior ya adoptada");
+                    }
+                    Step applied = cas(request, request.paymentEventApplied(event.intentId(), event.attemptNumber()));
+                    if (applied != Step.APPLIED) return applied;
+                    String text = "Estamos generando tu QR de anticipo. Te avisaremos por aquí cuando esté listo.";
+                    outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(),
+                            OutboundReply.text(text), null, null, List.of(text), event.intentId(),
+                            event.attemptNumber(), event.acceptanceDeadline(), true));
+                    return Step.APPLIED;
+                });
     }
 
     // ---- A4: issued / suspended / failed / retry.rejected -------------------------------------
@@ -104,6 +138,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     }
                     Step step = applyToAwaiting(request, event.intentId(), event.attemptNumber(), "issued");
                     if (step == Step.APPLIED) {
+                        advancePhase(event.intentId(), event.attemptNumber(), request.id(), PaymentProgressPhase.ISSUED, null);
                         deliverQr(request, event);
                     }
                     return step;
@@ -129,7 +164,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
             return;
         }
         Instant validUntil = qr.expiresAt() != null ? qr.expiresAt() : event.expiresAt();
-        if (validUntil != null && !validUntil.isAfter(clock.instant())) {
+        if (validUntil == null || !validUntil.isAfter(clock.instant().plusSeconds(120))) {
             qrNotDelivered(request, event, QrFailure.EXPIRED);
             return;
         }
@@ -142,7 +177,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         OutboundReply reply = qr.qrImagePng() == null ? OutboundReply.text(text)
                 : OutboundReply.image(text, qr.qrImagePng(), PaymentQrMessage.caption(qr.amountCents(), localValidUntil));
         outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), reply, null, null,
-                List.of(PaymentQrMessage.singleLine(text))));
+                List.of(PaymentQrMessage.singleLine(text)), event.intentId(), event.attemptNumber(), validUntil, false));
         LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
     }
 
@@ -156,6 +191,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                 request -> {
                     Step step = applyToAwaiting(request, event.intentId(), event.attemptNumber(), "suspended");
                     if (step == Step.APPLIED) {
+                        advancePhase(event.intentId(), event.attemptNumber(), request.id(), PaymentProgressPhase.SUSPENDED, null);
                         notify(request, "Estamos verificando tu pago del anticipo. Te avisaremos por aquí en cuanto quede "
                                 + "confirmado; mientras tanto tu horario sigue apartado.");
                     }
@@ -173,12 +209,15 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     if (!PaymentAdoption.decide(request, event.intentId(), event.attemptNumber()).applies()) {
                         return noOp("failed", request, "intento anterior u otro intent");
                     }
-                    return close(request, event.attemptNumber(),
+                    Step closed = close(request, event.attemptNumber(),
                             PaymentCodiFailedEvent.REQUEST_EXPIRED.equals(event.reason())
                                     ? "No alcanzamos a procesar tu anticipo a tiempo y el horario ya no está apartado. "
                                     + "Si quieres, te ayudamos a pedir un horario nuevo."
                                     : "No pudimos procesar tu anticipo y no se te hizo ningún cargo. Si quieres intentar de nuevo, "
                                     + "avísanos y lo reintentamos mientras el horario siga libre.");
+                    if (closed == Step.APPLIED) advancePhase(event.intentId(), event.attemptNumber(), request.id(),
+                            PaymentProgressPhase.FAILED, null);
+                    return closed;
                 });
     }
 
@@ -402,5 +441,9 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
 
     private void notify(AppointmentRequest request, String text) {
         outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), OutboundReply.text(text)));
+    }
+
+    private void advancePhase(UUID intentId, int attemptNumber, UUID requestId, PaymentProgressPhase phase, Instant deadline) {
+        if (progress != null) progress.advance(intentId, attemptNumber, requestId, phase, deadline);
     }
 }

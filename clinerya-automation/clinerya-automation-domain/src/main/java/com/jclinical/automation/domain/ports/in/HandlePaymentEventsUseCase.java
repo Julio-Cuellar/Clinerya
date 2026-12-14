@@ -4,6 +4,7 @@ import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
+import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 
 /**
@@ -12,6 +13,9 @@ import com.jclinical.core.events.PaymentRetryRejectedEvent;
  * {@code eventId} (I6) y no supone orden. Lanza solo por errores tecnicos (reintento) o eventos malformados.
  */
 public interface HandlePaymentEventsUseCase {
+
+    /** Aceptación de emisión: informa progreso hasta {@code acceptanceDeadline} si sigue siendo el intento activo. */
+    void onQueued(PaymentCodiQueuedEvent event);
 
     /** El intento quedo emitido: adopta el intento y marca el evento como aplicado. */
     void onIssued(PaymentCodiIssuedEvent event);

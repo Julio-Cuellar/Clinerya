@@ -59,6 +59,8 @@ import com.jclinical.automation.domain.service.AppointmentRequestService;
 import com.jclinical.automation.domain.service.PaymentEventService;
 import com.jclinical.automation.infra.adapters.out.alerts.LoggingPaymentEventAlerts;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcConsumedEvents;
+import com.jclinical.automation.infra.adapters.out.persistence.JdbcPaymentProgress;
+import com.jclinical.automation.domain.ports.out.PaymentProgressPort;
 import com.jclinical.automation.domain.service.PaymentWindowPolicy;
 import com.jclinical.automation.infra.adapters.in.messaging.RequestOutcomeProcessor;
 import com.jclinical.automation.infra.adapters.out.crossmodule.SlotBookingAdapter;
@@ -204,13 +206,14 @@ public class AutomationConfig {
     public OutboundDispatcher outboundDispatcher(
             JdbcTemplate jdbcTemplate, ConversationOptionsCodec codec, ObjectMapper objectMapper,
             ChannelSettingsRepositoryPort settings, JdbcInboundMessageLedger inboundMessageLedger,
+            PaymentEventAlertsPort paymentAlerts,
             TelegramLinksPort telegramLinks, TelegramOutboundPort telegramSender,
             @Value("${app.automation.whatsapp.graph-base-url:https://graph.facebook.com}") String graphBaseUrl,
             @Value("${app.automation.whatsapp.graph-version:v23.0}") String graphVersion) {
         MetaWhatsAppSender whatsapp = new MetaWhatsAppSender(externalRestClient(), objectMapper, graphBaseUrl,
                 graphVersion, settings);
         return new OutboundDispatcher(new JdbcOutboundDispatchRepository(jdbcTemplate, codec, objectMapper), settings,
-                inboundMessageLedger, whatsapp, telegramLinks, List.of(whatsapp, telegramSender), Clock.systemDefaultZone());
+                inboundMessageLedger, whatsapp, telegramLinks, List.of(whatsapp, telegramSender), Clock.systemDefaultZone(), paymentAlerts);
     }
 
     @Bean
@@ -238,6 +241,11 @@ public class AutomationConfig {
     }
 
     @Bean
+    public PaymentProgressPort automationPaymentProgress(JdbcTemplate jdbcTemplate) {
+        return new JdbcPaymentProgress(jdbcTemplate);
+    }
+
+    @Bean
     public PaymentEventAlertsPort automationPaymentEventAlerts() {
         return new LoggingPaymentEventAlerts();
     }
@@ -247,6 +255,15 @@ public class AutomationConfig {
      * {@link TransactionalPaymentEvents} abre la TX unica de cada evento.
      */
     @Bean
+    public PaymentEventService automationPaymentEventService(
+            AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
+            DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentEventAlertsPort automationPaymentEventAlerts,
+            PaymentQrPort paymentQrPort, PaymentWindowPolicy automationPaymentWindowPolicy, PaymentProgressPort progress) {
+        return new PaymentEventService(requests, automationConsumedEvents, booking, events, outbound,
+                automationPaymentEventAlerts, paymentQrPort, automationPaymentWindowPolicy, Clock.systemDefaultZone(), progress);
+    }
+
+    /** Sobrecarga de compatibilidad para pruebas de configuración; producción inyecta el adaptador durable. */
     public PaymentEventService automationPaymentEventService(
             AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
             DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentEventAlertsPort automationPaymentEventAlerts,

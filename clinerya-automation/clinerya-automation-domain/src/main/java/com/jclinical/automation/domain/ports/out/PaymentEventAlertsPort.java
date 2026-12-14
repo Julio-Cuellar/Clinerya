@@ -30,4 +30,7 @@ public interface PaymentEventAlertsPort {
      * Solo ids y el motivo: nunca el telefono, el nombre ni el texto del QR (I9).
      */
     void qrNotDelivered(UUID clinicId, UUID requestId, UUID intentId, int attemptNumber, QrFailure reason);
+
+    /** Una entrega de progreso/QR vencida o bloqueada por falta de plantilla; se emite una vez al cerrar la fila. */
+    default void paymentMessageNotDelivered(UUID clinicId, UUID intentId, int attemptNumber, String reason) { }
 }
