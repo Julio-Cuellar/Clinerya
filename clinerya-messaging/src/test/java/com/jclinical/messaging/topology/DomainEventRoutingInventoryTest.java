@@ -66,7 +66,8 @@ class DomainEventRoutingInventoryTest {
     void newPaymentFraudAndBookingKeysAreListedWithExactLiteralNames() {
         assertEquals(Set.of(
                 "payment.codi.queued", "payment.codi.issued", "payment.codi.suspended", "payment.codi.confirmed", "payment.codi.failed",
-                "payment.retry.requested", "payment.retry.rejected"), NewEventRoutingKeys.PAYMENTS);
+                "payment.retry.requested", "payment.retry.rejected",
+                "payment.codi.resend.requested", "payment.staff_action.processed"), NewEventRoutingKeys.PAYMENTS);
         assertEquals(Set.of("fraud.assessment.requested", "fraud.assessment.completed",
                 "appointment.booking.failed"), NewEventRoutingKeys.OTHER);
         assertTrue(NewEventRoutingKeys.all().stream().noneMatch(k -> k.contains("*") || k.contains("#")),

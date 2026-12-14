@@ -37,5 +37,9 @@ public final class DomainEventRoutingKeys {
     public static final String PAYMENT_CODI_FAILED = "payment.codi.failed";
     public static final String PAYMENT_RETRY_REQUESTED = "payment.retry.requested";
     public static final String PAYMENT_RETRY_REJECTED = "payment.retry.rejected";
+    /** Pagos digitales F2: el personal pidio reenviar el QR vigente de un intent. Productor: Payments. Consumidor: Automation. */
+    public static final String PAYMENT_CODI_RESEND_REQUESTED = "payment.codi.resend.requested";
+    /** Pagos digitales F2: Automation informa el resultado de una accion del personal. Productor: Automation. Consumidor: Payments. */
+    public static final String PAYMENT_STAFF_ACTION_PROCESSED = "payment.staff_action.processed";
     public static final String APPOINTMENT_BOOKING_FAILED = "appointment.booking.failed";
 }

@@ -43,6 +43,9 @@ public class PaymentsRabbitConfig {
      */
     public static final String RETRY_REQUESTED_QUEUE = "payments.retry.requested";
 
+    /** Pagos digitales F2: resultado de las acciones del personal. La cola existe desde el esqueleto; el listener lo agrega el frente B. */
+    public static final String STAFF_ACTION_PROCESSED_QUEUE = "payments.staff_action.processed";
+
     @Bean
     public Queue paymentsBookingFailedQueue() {
         return EventQueues.consumerQueue(BOOKING_FAILED_QUEUE, DomainEventRoutingKeys.APPOINTMENT_BOOKING_FAILED);
@@ -75,6 +78,18 @@ public class PaymentsRabbitConfig {
     public Binding paymentsRetryRequestedBinding(Queue paymentsRetryRequestedQueue, TopicExchange domainEventsExchange) {
         return EventQueues.bindToDomainEvents(paymentsRetryRequestedQueue, domainEventsExchange,
                 DomainEventRoutingKeys.PAYMENT_RETRY_REQUESTED);
+    }
+
+    /** Ver {@link #STAFF_ACTION_PROCESSED_QUEUE}. */
+    @Bean
+    public Queue paymentsStaffActionProcessedQueue() {
+        return EventQueues.consumerQueue(STAFF_ACTION_PROCESSED_QUEUE, DomainEventRoutingKeys.PAYMENT_STAFF_ACTION_PROCESSED);
+    }
+
+    @Bean
+    public Binding paymentsStaffActionProcessedBinding(Queue paymentsStaffActionProcessedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(paymentsStaffActionProcessedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_STAFF_ACTION_PROCESSED);
     }
 
     @Bean(name = INTAKE_CONTAINER_FACTORY)

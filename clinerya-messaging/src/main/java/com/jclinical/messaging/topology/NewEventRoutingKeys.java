@@ -26,7 +26,9 @@ public final class NewEventRoutingKeys {
             "payment.codi.confirmed",
             "payment.codi.failed",
             "payment.retry.requested",
-            "payment.retry.rejected");
+            "payment.retry.rejected",
+            "payment.codi.resend.requested",
+            "payment.staff_action.processed");
 
     /** {@code fraud.assessment.*} y {@code appointment.booking.failed}. */
     public static final Set<String> OTHER = Set.of(
