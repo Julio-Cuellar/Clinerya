@@ -349,6 +349,9 @@ final class PaymentWorld {
             return phases.get(key) == PaymentProgressPhase.QUEUED && deadlines.get(key) != null
                     && deadlines.get(key).isAfter(now);
         }
+        @Override public synchronized boolean isCurrentIssued(UUID intent, int attempt) {
+            return phases.get(key(intent, attempt)) == PaymentProgressPhase.ISSUED;
+        }
     }
 
     static final class Alerts implements PaymentEventAlertsPort {

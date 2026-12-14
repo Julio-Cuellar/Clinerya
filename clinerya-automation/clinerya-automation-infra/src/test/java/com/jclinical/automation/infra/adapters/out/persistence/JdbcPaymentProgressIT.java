@@ -79,8 +79,10 @@ class JdbcPaymentProgressIT {
         assertTrue(dispatch.isProgressCurrent(queuedMessage, local(NOW.plusSeconds(1))));
 
         assertTrue(progress.advance(INTENT, 1, REQUEST, PaymentProgressPhase.ISSUED, null));
+        assertTrue(progress.isCurrentIssued(INTENT, 1));
         assertFalse(progress.advance(INTENT, 1, REQUEST, PaymentProgressPhase.QUEUED, deadline));
         assertTrue(progress.advance(INTENT, 2, REQUEST, PaymentProgressPhase.QUEUED, deadline));
+        assertFalse(progress.isCurrentIssued(INTENT, 2));
 
         assertEquals("ISSUED", jdbc.queryForObject("SELECT phase FROM automation.payment_progress WHERE intent_id = ? AND attempt_number = 1",
                 String.class, INTENT));
@@ -89,6 +91,8 @@ class JdbcPaymentProgressIT {
         assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM automation.outbound_messages WHERE clinic_id = ?",
                 String.class, CLINIC));
         assertFalse(dispatch.isProgressCurrent(queuedMessage, local(NOW.plusSeconds(1))));
+        assertTrue(progress.advance(INTENT, 2, REQUEST, PaymentProgressPhase.FAILED, null));
+        assertFalse(progress.advance(INTENT, 2, REQUEST, PaymentProgressPhase.SUSPENDED, null));
     }
 
     @Test

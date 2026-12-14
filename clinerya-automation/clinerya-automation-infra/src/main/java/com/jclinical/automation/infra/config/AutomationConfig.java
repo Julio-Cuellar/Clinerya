@@ -57,6 +57,7 @@ import com.jclinical.automation.domain.ports.out.ConsumedEventsPort;
 import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.service.AppointmentRequestService;
 import com.jclinical.automation.domain.service.PaymentEventService;
+import com.jclinical.automation.domain.service.StaffPaymentActionService;
 import com.jclinical.automation.infra.adapters.out.alerts.LoggingPaymentEventAlerts;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcConsumedEvents;
 import com.jclinical.automation.infra.adapters.out.persistence.JdbcPaymentProgress;
@@ -270,6 +271,16 @@ public class AutomationConfig {
             PaymentQrPort paymentQrPort, PaymentWindowPolicy automationPaymentWindowPolicy) {
         return new PaymentEventService(requests, automationConsumedEvents, booking, events, outbound,
                 automationPaymentEventAlerts, paymentQrPort, automationPaymentWindowPolicy, Clock.systemDefaultZone());
+    }
+
+    /** Reenvío del QR de un intent adoptado; la envoltura del listener aporta la transacción local. */
+    @Bean
+    public StaffPaymentActionService automationStaffPaymentActionService(
+            AppointmentRequestRepositoryPort requests, ConsumedEventsPort automationConsumedEvents, SlotBookingPort booking,
+            DomainEventPublisherPort events, OutboundMessageQueuePort outbound, PaymentQrPort paymentQrPort,
+            PaymentProgressPort progress) {
+        return new StaffPaymentActionService(requests, automationConsumedEvents, booking, events, outbound,
+                paymentQrPort, progress, Clock.systemDefaultZone());
     }
 
     /** El barrido de vencimientos corre cada solicitud en su propia transaccion (E10, §6.1 regla 1). */

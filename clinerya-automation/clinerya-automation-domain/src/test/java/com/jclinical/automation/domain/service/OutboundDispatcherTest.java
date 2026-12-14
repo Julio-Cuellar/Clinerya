@@ -8,6 +8,7 @@ import com.jclinical.automation.domain.model.QueuedMessage.Audience;
 import com.jclinical.automation.domain.ports.out.OutboundDispatchRepositoryPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
 import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.telegram.TelegramLinksPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.SendResult;
 import com.jclinical.automation.domain.service.ChannelSettingsServiceTest.InMemorySettings;
@@ -164,6 +165,34 @@ class OutboundDispatcherTest {
         assertTrue(sender.calls.isEmpty());
         assertTrue(queue.outcomes.get(0).startsWith("failed:1:"), queue.outcomes.toString());
         assertTrue(queue.outcomes.get(0).contains("plantilla"), queue.outcomes.toString());
+    }
+
+    @Test
+    void aQrResendOutsideTheWindowWithoutATemplateRaisesOnePaymentAlert() {
+        lastInbound = NOW.minusHours(25);
+        settings.save(settings.stored.get(clinicId).toBuilder().patientTemplateName(null).build());
+        UUID intentId = UUID.randomUUID();
+        UUID messageId = UUID.randomUUID();
+        queue.due.add(new QueuedMessage(messageId, clinicId, PHONE, Audience.PATIENT,
+                OutboundReply.text("QR de prueba"), List.of("QR de prueba"), 0, NOW.minusMinutes(1), null,
+                intentId, 2, NOW.plusHours(1).toInstant(ZoneOffset.UTC), false, "QR_RESEND"));
+        List<String> alerts = new ArrayList<>();
+        PaymentEventAlertsPort paymentAlerts = new PaymentEventAlertsPort() {
+            @Override public void lateIssuedOnTerminalRequest(UUID clinic, UUID request, UUID intent, int attempt) { }
+            @Override public void qrNotDelivered(UUID clinic, UUID request, UUID intent, int attempt, QrFailure reason) { }
+            @Override public void paymentMessageNotDelivered(UUID clinic, UUID intent, int attempt, String reason) {
+                alerts.add(clinic + ":" + intent + ":" + attempt + ":" + reason);
+            }
+        };
+        dispatcher = new OutboundDispatcher(queue, settings, (clinic, phone) -> Optional.ofNullable(lastInbound), sender,
+                null, List.of(), Clock.fixed(NOW.toInstant(ZoneOffset.UTC), ZoneOffset.UTC), paymentAlerts);
+
+        dispatcher.dispatchNext();
+
+        assertTrue(sender.calls.isEmpty());
+        assertEquals(List.of("failed:1:Pasaron más de 24 h desde el último mensaje de ese número y la clínica no tiene una plantilla aprobada configurada."),
+                queue.outcomes);
+        assertEquals(List.of(clinicId + ":" + intentId + ":2:APPROVED_TEMPLATE_MISSING"), alerts);
     }
 
     @Test

@@ -42,6 +42,12 @@ public class JdbcPaymentProgress implements PaymentProgressPort {
                 Timestamp.from(now));
     }
 
+    @Override
+    public boolean isCurrentIssued(UUID intentId, int attemptNumber) {
+        return jdbc.query("SELECT 1 FROM automation.payment_progress WHERE intent_id = ? AND attempt_number = ? " +
+                "AND phase = 'ISSUED'", (ResultSetExtractor<Boolean>) rs -> rs.next(), intentId, attemptNumber);
+    }
+
     private void cancelQueuedMessage(UUID intentId, int attemptNumber) {
         jdbc.update("""
                 UPDATE automation.outbound_messages

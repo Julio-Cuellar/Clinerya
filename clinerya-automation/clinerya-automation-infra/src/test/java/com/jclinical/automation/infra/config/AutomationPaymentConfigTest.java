@@ -82,4 +82,18 @@ class AutomationPaymentConfigTest {
 
         assertTrue(service != null);
     }
+
+    @Test
+    void theStaffPaymentActionServiceUsesTheRequestInboxQueueQrAndIssuedPhasePorts() {
+        var service = config.automationStaffPaymentActionService(
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.AppointmentRequestRepositoryPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.ConsumedEventsPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.SlotBookingPort.class),
+                org.mockito.Mockito.mock(com.jclinical.core.events.DomainEventPublisherPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.OutboundMessageQueuePort.class),
+                org.mockito.Mockito.mock(com.jclinical.core.payments.PaymentQrPort.class),
+                org.mockito.Mockito.mock(com.jclinical.automation.domain.ports.out.PaymentProgressPort.class));
+
+        assertTrue(service != null);
+    }
 }
