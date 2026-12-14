@@ -10,6 +10,8 @@ import org.springframework.amqp.core.Declarable;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.retry.interceptor.RetryOperationsInterceptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
 import java.util.ArrayList;
@@ -34,6 +36,8 @@ class PaymentsRabbitConfigTest {
     private static Topology load() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ConnectionFactory.class, () -> mock(ConnectionFactory.class));
+            context.registerBean(Jackson2JsonMessageConverter.class, () -> mock(Jackson2JsonMessageConverter.class));
+            context.registerBean(RetryOperationsInterceptor.class, () -> mock(RetryOperationsInterceptor.class));
             context.register(RabbitTopologyConfig.class, DomainEventsTopologyConfig.class, PaymentsRabbitConfig.class);
             context.refresh();
             List<Queue> queues = new ArrayList<>(context.getBeansOfType(Queue.class).values());

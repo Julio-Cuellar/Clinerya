@@ -67,7 +67,7 @@ public final class HttpPeyClient implements PeyClient {
             body.put("amount", pesos(request.amountCents()));
             if (!qr) body.put("phoneNumber", request.phoneNumber());
             if (request.bankAccountId() != null) body.put("bankAccountId", request.bankAccountId());
-            if (qr) body.put("generateImage", true);
+            if (qr) body.put("generateImage", false);
             body.put("concept", request.concept());
             body.put("expiration", request.expirationSeconds());
             body.putObject("metadata").put(PeyApi.METADATA_INTENT_ID, request.intentId().toString());
@@ -80,10 +80,8 @@ public final class HttpPeyClient implements PeyClient {
                 PeyCharge charge = parseEmission(response.body(), request, qr);
                 return charge == null ? new PeyChargeResult.Unknown() : new PeyChargeResult.Accepted(charge);
             }
-            // Solo los rechazos que prueban que Pey no creó nada; cualquier otro código es ambiguo.
+            // Solo autenticación prueba que Pey no creó nada; 400/429 carecen de garantía documentada.
             return switch (code) {
-                case 400 -> new PeyChargeResult.Rejected("PEY_BAD_REQUEST");
-                case 429 -> new PeyChargeResult.Rejected("PEY_RATE_LIMITED");
                 case 401, 403 -> new PeyChargeResult.Rejected("PEY_UNAUTHORIZED");
                 default -> new PeyChargeResult.Unknown();
             };
@@ -191,10 +189,15 @@ public final class HttpPeyClient implements PeyClient {
             if (chargeId == null || chargeId.isBlank() || (qr && (qrString == null || qrString.isBlank()))) return null;
             return new PeyCharge(request.intentId().toString(), chargeId, request.amountCents(),
                     clock.instant().plusSeconds(request.expirationSeconds()), qrString,
-                    qr ? qrImage(json.get("qrImage")) : null);
+                    qr ? imageOrRender(json.get("qrImage"), qrString) : null);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static byte[] imageOrRender(JsonNode image, String qrString) {
+        byte[] provided = qrImage(image);
+        return provided == null ? PeyQrPng.render(qrString) : provided;
     }
 
     /** Tope de la imagen decodificada: un QR CoDi pesa pocos KB; más que esto no es un QR de Pey. */

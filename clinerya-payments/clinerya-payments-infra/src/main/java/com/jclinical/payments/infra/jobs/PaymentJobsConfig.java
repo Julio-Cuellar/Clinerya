@@ -72,7 +72,7 @@ public class PaymentJobsConfig {
             @Value("${app.payments.jobs.lookup-batch-size:20}") int lookupBatchSize,
             @Value("${app.payments.jobs.reconcile.event-type-qr:codi.qr.payment_received}") String qrEventType,
             @Value("${app.payments.jobs.reconcile.event-type-push:codi.pn.payment_received}") String pushEventType,
-            @Value("${app.payments.pey.total-timeout-ms:20000}") long peyTotalTimeoutMs,
+            @Value("${app.payments.pey.total-timeout-ms:60000}") long peyTotalTimeoutMs,
             @Value("${app.payments.pey.max-qr-ttl-seconds:3600}") long maxQrTtlSeconds) {
         Duration orphan = parse(orphanAfter, "orphan-after");
         Duration minimumOrphan = Duration.ofMillis(peyTotalTimeoutMs).plusSeconds(RENEW_HOLD_BUDGET_SECONDS)

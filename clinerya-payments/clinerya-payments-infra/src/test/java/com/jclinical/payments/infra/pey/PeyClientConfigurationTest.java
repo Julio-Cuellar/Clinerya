@@ -10,6 +10,7 @@ import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.secret.PeyApiKey;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.net.InetSocketAddress;
@@ -23,6 +24,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class PeyClientConfigurationTest {
+
+    @Test
+    void defaultsUseTheApprovedConnectionReadAndTotalTimeouts() throws Exception {
+        var parameters = PeyClientConfiguration.class.getDeclaredMethod("peyClientProvider", String.class,
+                long.class, long.class, long.class, ClinicPeyCredentialsPort.class, ObjectMapper.class).getParameters();
+
+        assertThat(parameters[1].getAnnotation(Value.class).value()).isEqualTo("${app.payments.pey.connect-timeout-ms:3000}");
+        assertThat(parameters[2].getAnnotation(Value.class).value()).isEqualTo("${app.payments.pey.read-timeout-ms:55000}");
+        assertThat(parameters[3].getAnnotation(Value.class).value()).isEqualTo("${app.payments.pey.total-timeout-ms:60000}");
+    }
 
     @Test
     void defaultTimeoutsAllowPeyToReturnAChargeAfterFiveSeconds() throws Exception {

@@ -106,7 +106,7 @@ class HttpPeyClientTest {
         assertEquals(600, body.get("expiration").asInt());
         assertEquals(intent.toString(), body.get("metadata").get("intentId").asText());
         assertFalse(body.has("numRef"));
-        assertTrue(body.get("generateImage").asBoolean());
+        assertFalse(body.get("generateImage").asBoolean());
         assertFalse(body.has("phoneNumber"));
         assertFalse(call.body().contains("Idempotency"));
     }
@@ -130,9 +130,9 @@ class HttpPeyClientTest {
         assertEquals("q", charge.qrPayload());
     }
 
-    @Test void aMissingOrNullImageStillAcceptsTheChargeWithoutImage() {
-        assertNull(qrCharge("").qrImagePng());
-        assertNull(qrCharge(",\"qrImage\":null").qrImagePng());
+    @Test void aMissingOrNullImageIsRenderedLocallyFromQrString() {
+        assertNotNull(qrCharge("").qrImagePng());
+        assertNotNull(qrCharge(",\"qrImage\":null").qrImagePng());
     }
 
     @Test void anInvalidImageNeverFailsTheChargeThatPeyAlreadyCreated() {
@@ -142,7 +142,7 @@ class HttpPeyClientTest {
                         .getBytes(StandardCharsets.UTF_8));
         for (String bad : new String[]{"\"%%%not-base64%%%\"", "\"" + notPng + "\"", "\"\"", "123", "\"" + tooBig + "\""}) {
             PeyCharge charge = qrCharge(",\"qrImage\":" + bad);
-            assertNull(charge.qrImagePng(), bad.substring(0, Math.min(20, bad.length())));
+            assertNotNull(charge.qrImagePng(), bad.substring(0, Math.min(20, bad.length())));
             assertEquals("AB12CD34EF", charge.chargeId());
         }
     }
@@ -200,9 +200,17 @@ class HttpPeyClientTest {
 
     // ---------- errores de emisión ----------
 
-    @Test void definitiveClientErrorsAreRejectedWithoutRetry() {
-        assertRejected(400, "PEY_BAD_REQUEST");
-        assertRejected(429, "PEY_RATE_LIMITED");
+    @Test void undocumentedClientErrorsAreUnknownWithoutRetry() {
+        for (int code : new int[]{400, 429}) {
+            seen.clear();
+            status = code;
+            responseBody = "{}";
+            assertInstanceOf(PeyChargeResult.Unknown.class, client(Duration.ofSeconds(2)).createCharge(qr(100)), "HTTP " + code);
+            assertEquals(1, seen.size(), "HTTP " + code + " no se reintenta");
+        }
+    }
+
+    @Test void authenticationErrorsAreRejectedWithoutRetry() {
         assertRejected(401, "PEY_UNAUTHORIZED");
         assertRejected(403, "PEY_UNAUTHORIZED");
     }
