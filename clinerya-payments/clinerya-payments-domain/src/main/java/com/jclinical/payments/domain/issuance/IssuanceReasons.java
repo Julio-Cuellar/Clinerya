@@ -24,6 +24,7 @@ public final class IssuanceReasons {
     public static final String LIVE_INTENT_EXISTS = "LIVE_INTENT_EXISTS";
     public static final String ATTEMPT_ALREADY_EXISTS = "ATTEMPT_ALREADY_EXISTS";
     public static final String INTENT_ID_IN_USE = "INTENT_ID_IN_USE";
+    public static final String ACCEPTANCE_DEADLINE_EXPIRED = "ACCEPTANCE_DEADLINE_EXPIRED";
 
     private IssuanceReasons() {
     }

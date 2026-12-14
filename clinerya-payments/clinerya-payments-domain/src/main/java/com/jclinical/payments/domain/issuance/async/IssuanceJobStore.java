@@ -77,6 +77,11 @@ public interface IssuanceJobStore {
     /** Trabajos {@code READY} cuyo {@code acceptance_deadline} ya paso: para cerrarlos de forma segura. */
     java.util.List<UUID> findExpiredBeforeStart(Instant now, int limit);
 
+    /** Cierra con CAS {@code READY → DONE} solo si el acceptance deadline ya paso. */
+    default boolean closeExpiredBeforeStart(UUID intentId, Instant now) {
+        throw new UnsupportedOperationException("H3: lo implementa JdbcIssuanceJobStore");
+    }
+
     /** Metricas de cola sin PII. */
     JobQueueStats stats(Instant now);
 
