@@ -1,10 +1,46 @@
 # Clinerya
 
-Plataforma de gestión clínica con arquitectura hexagonal: backend Spring Boot 3.5 / Java 21
-(multimódulo Maven) y frontend React 19 + Vite.
+Clinerya es una aplicación web para administrar la operación diaria de clínicas y consultorios.
+Reúne en un mismo sistema la atención clínica, la coordinación de citas y pacientes, y las tareas
+administrativas y financieras de la clínica.
 
-Cada módulo de negocio se divide en `-domain` (reglas, casos de uso y puertos, sin framework)
-e `-infra` (adaptadores web, persistencia y entre módulos).
+## Función
+
+La aplicación permite que clínicas y sus equipos organicen su trabajo desde una plataforma común:
+registran pacientes y personal, programan citas, mantienen el expediente clínico y gestionan los
+procesos relacionados con tratamientos, cobros e inventario. Los permisos se asignan según el
+usuario, su clínica y su función dentro del equipo.
+
+## Objetivo
+
+El objetivo de Clinerya es dar continuidad al flujo de trabajo de una clínica, desde la organización
+de la atención hasta su seguimiento administrativo. Centraliza la información y las operaciones que
+de otro modo quedarían repartidas entre herramientas distintas, y conserva controles de acceso y
+registro de actividad para las operaciones sensibles.
+
+## Alcance funcional
+
+El sistema incluye módulos para:
+
+- administrar cuentas, clínicas, consultorios, personal y permisos;
+- registrar pacientes y gestionar citas, horarios, salas y listas de espera;
+- documentar historias, notas clínicas, signos vitales, recetas, consentimientos y accesos al
+  expediente;
+- organizar tratamientos, cotizaciones, materiales e inventario;
+- operar caja, pagos, facturación y contabilidad;
+- conectar servicios externos para tareas como pagos, calendario, notificaciones y mensajería;
+- automatizar procesos operativos configurados y revisar eventos de riesgo relacionados con pagos.
+
+El alcance se centra en la gestión clínica y administrativa. El sistema ayuda a documentar y organizar
+la atención; las decisiones de diagnóstico y tratamiento corresponden al profesional de salud.
+Funciones e integraciones disponibles pueden variar según la configuración y el estado de cada
+módulo.
+
+## Arquitectura
+
+Backend Spring Boot 3.5 / Java 21 (multimódulo Maven) y frontend React 19 + Vite. Cada módulo de
+negocio se divide en `-domain` (reglas, casos de uso y puertos, sin framework) e `-infra` (adaptadores
+web, persistencia y comunicación entre módulos).
 
 ## Pruebas
 
@@ -24,7 +60,8 @@ mvn -B -pl clinerya-cash/clinerya-cash-domain -am test -Dtest=TicketServiceTest 
 El reporte de cobertura de cada módulo queda en `<módulo>/target/site/jacoco/index.html`
 (el CSV, en `jacoco.csv` de la misma carpeta). El CI lo sube como artefacto `jacoco-coverage-report`.
 
-> Frontend: todavía no tiene runner de pruebas. Está planificado agregar Vitest (ver "Estado").
+> Frontend: las pruebas y el build se ejecutan en CI con `npm run test:coverage` y `npm run build`
+> desde `clinerya-frontend`.
 
 ### Convenciones
 
