@@ -24,6 +24,12 @@ public interface MessagingAlerts {
      */
     void outboxEventDead(UUID eventId, String routingKey, int attempts, String reason);
 
+    /** Alarma anticipada para ruta critica que agotara sus reintentos si vuelve a fallar. */
+    default void outboxCriticalRetry(UUID eventId, String routingKey, int attempts, int maxAttempts,
+                                     long backoffSeconds) {
+        outboxEventDead(eventId, routingKey, attempts, "critical_retry_before_dead");
+    }
+
     /**
      * Una cola vigilada (DLQ de {@code payment.*}, {@code domain.unconsumed}) tiene mensajes. Solo se llama
      * con {@code depth > 0}; se repite en cada muestreo mientras la cola no se vacie.

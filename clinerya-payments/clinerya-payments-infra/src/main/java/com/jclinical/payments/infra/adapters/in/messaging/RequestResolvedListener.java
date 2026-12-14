@@ -6,6 +6,7 @@ import com.jclinical.payments.infra.config.PaymentsRabbitConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.util.Objects;
 
@@ -19,6 +20,7 @@ import java.util.Objects;
  * <b>Idempotencia:</b> {@code eventId} es la clave del comando ({@code consumed_commands}); una reentrega no repite
  * efectos. <b>Privacidad:</b> solo se registra el nombre del evento.
  */
+@ConditionalOnProperty(prefix = "app.payments.codi.async-issuance", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class RequestResolvedListener {
 
     private static final Logger log = LoggerFactory.getLogger(RequestResolvedListener.class);

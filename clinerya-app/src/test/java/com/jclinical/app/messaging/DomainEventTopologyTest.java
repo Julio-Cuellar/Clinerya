@@ -46,6 +46,9 @@ class DomainEventTopologyTest {
     private static Topology load() {
         try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
             context.registerBean(ConnectionFactory.class, () -> mock(ConnectionFactory.class));
+            // PaymentsRabbitConfig (intake H3) pide el interceptor de reintentos que en la app real aporta RabbitListenerRetryConfig.
+            context.registerBean(org.springframework.retry.interceptor.RetryOperationsInterceptor.class,
+                    () -> mock(org.springframework.retry.interceptor.RetryOperationsInterceptor.class));
             context.register(RabbitTopologyConfig.class, DomainEventsTopologyConfig.class, AccountingRabbitConfig.class,
                     AutomationRabbitConfig.class, IntegrationsRabbitConfig.class, InventoryRabbitConfig.class,
                     com.jclinical.cash.infra.config.CashRabbitConfig.class, NotificationsRabbitConfig.class, PaymentsRabbitConfig.class);

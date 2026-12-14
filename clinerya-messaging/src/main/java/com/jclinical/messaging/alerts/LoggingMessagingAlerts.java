@@ -23,6 +23,13 @@ public class LoggingMessagingAlerts implements MessagingAlerts {
     }
 
     @Override
+    public void outboxCriticalRetry(UUID eventId, String routingKey, int attempts, int maxAttempts,
+                                    long backoffSeconds) {
+        ALERT_LOG.error("ALERT name=outbox_critical_retry eventId={} routingKey={} attempts={} maxAttempts={} backoffSeconds={}",
+                eventId, routingKey, attempts, maxAttempts, backoffSeconds);
+    }
+
+    @Override
     public void queueNotEmpty(String queue, int depth) {
         ALERT_LOG.error("ALERT name=queue_not_empty queue={} depth={}", queue, depth);
     }

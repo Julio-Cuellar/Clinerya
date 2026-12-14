@@ -7,6 +7,7 @@ import com.jclinical.payments.infra.config.PaymentsRabbitConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 
 import java.util.Objects;
 
@@ -17,6 +18,7 @@ import java.util.Objects;
  * en la DLQ en lugar de perderse. La idempotencia y las respuestas ({@code payment.retry.rejected}, etc.) viven en
  * {@link CodiIssuanceService}. Solo se registra el nombre del evento (I9).
  */
+@ConditionalOnProperty(prefix = "app.payments.codi.async-issuance", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class RetryRequestedListener {
 
     private static final Logger log = LoggerFactory.getLogger(RetryRequestedListener.class);

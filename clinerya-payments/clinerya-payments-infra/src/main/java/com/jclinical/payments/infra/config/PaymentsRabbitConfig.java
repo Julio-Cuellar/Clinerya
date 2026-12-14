@@ -5,6 +5,11 @@ import com.jclinical.messaging.topology.EventQueues;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.core.AcknowledgeMode;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.retry.interceptor.RetryOperationsInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,6 +23,9 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration
 public class PaymentsRabbitConfig {
+
+    /** Fábrica dedicada para intake H3: ACK manual, prefetch 1 y concurrencia fija baja. */
+    public static final String INTAKE_CONTAINER_FACTORY = "paymentsIntakeListenerContainerFactory";
 
     /** B11: consume {@code appointment.booking.failed} (productor: Automation A5). */
     public static final String BOOKING_FAILED_QUEUE = "payments.booking.failed";
@@ -67,5 +75,20 @@ public class PaymentsRabbitConfig {
     public Binding paymentsRetryRequestedBinding(Queue paymentsRetryRequestedQueue, TopicExchange domainEventsExchange) {
         return EventQueues.bindToDomainEvents(paymentsRetryRequestedQueue, domainEventsExchange,
                 DomainEventRoutingKeys.PAYMENT_RETRY_REQUESTED);
+    }
+
+    @Bean(name = INTAKE_CONTAINER_FACTORY)
+    public SimpleRabbitListenerContainerFactory paymentsIntakeListenerContainerFactory(ConnectionFactory connectionFactory,
+            Jackson2JsonMessageConverter converter, RetryOperationsInterceptor domainEventRetryInterceptor) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        factory.setConnectionFactory(connectionFactory);
+        factory.setMessageConverter(converter);
+        factory.setAdviceChain(domainEventRetryInterceptor);
+        factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+        factory.setConcurrentConsumers(2);
+        factory.setMaxConcurrentConsumers(2);
+        factory.setPrefetchCount(1);
+        factory.setDefaultRequeueRejected(true);
+        return factory;
     }
 }
