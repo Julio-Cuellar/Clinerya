@@ -107,6 +107,32 @@ class AppointmentRequestPaymentTest {
         assertEquals(Status.PAYMENT_BOOKING_FAILED, Status.valueOf("PAYMENT_BOOKING_FAILED"));
     }
 
+    @Test
+    void paymentTransitionsRejectInvalidSourceStates() {
+        AppointmentRequest request = pending();
+
+        assertThrows(IllegalStateException.class, () -> request.paymentFailed(1));
+        assertThrows(IllegalStateException.class,
+                () -> request.paymentRetry(UUID.randomUUID(), VALID_UNTIL, UUID.randomUUID(), 2));
+        assertThrows(IllegalStateException.class,
+                () -> request.bookedByPayment(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), 1, NOW));
+        assertThrows(IllegalStateException.class,
+                () -> request.paymentBookingFailed(UUID.randomUUID(), 1));
+        assertThrows(IllegalStateException.class,
+                () -> request.booked(UUID.randomUUID(), NOW).awaitingPayment(
+                        UUID.randomUUID(), NOW, NOW.plusMinutes(30), 100, VALID_UNTIL, NOW));
+    }
+
+    @Test
+    void safeBookingIsAllowedOnlyFromDoctorAcceptOrPatientChoice() {
+        AppointmentRequest request = pending();
+        assertEquals(Status.BOOKED, request.booked(UUID.randomUUID(), NOW).status());
+
+        AppointmentRequest proposed = request.optionsProposed(List.of(), NOW);
+        assertEquals(Status.BOOKED, proposed.booked(UUID.randomUUID(), NOW).status());
+        assertThrows(IllegalStateException.class, () -> request.paymentFailed(1));
+    }
+
     private static AppointmentRequest pending() {
         return new AppointmentRequest(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Ana",
                 "5215512345678", UUID.randomUUID(), "Dra. B", NOW.plusDays(1), NOW.plusDays(1).plusMinutes(30),

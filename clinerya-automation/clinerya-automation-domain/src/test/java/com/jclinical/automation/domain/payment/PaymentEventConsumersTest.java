@@ -131,7 +131,8 @@ class PaymentEventConsumersTest {
 
     @Test
     void theSameAttemptWithoutAnIntentLinksTheIntent() {
-        w.requests.byId.put(request.id(), request.paymentRetry(request.holdId(), request.validUntil(), null, 3));
+        AppointmentRequest failed = request.paymentFailed(2);
+        w.requests.byId.put(request.id(), failed.paymentRetry(request.holdId(), request.validUntil(), null, 3));
 
         service.onIssued(issued(intent1, 3));
 
