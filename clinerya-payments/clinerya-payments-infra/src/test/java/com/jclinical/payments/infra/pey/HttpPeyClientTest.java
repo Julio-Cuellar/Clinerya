@@ -256,6 +256,41 @@ class HttpPeyClientTest {
         assertInstanceOf(PeyChargeResult.Unknown.class, client(Duration.ofSeconds(1)).createCharge(qr(100)));
     }
 
+    // ---------- diagnostico: una respuesta ambigua nunca debe ser muda ----------
+
+    @Test void aClientErrorLogsStatusAndPeyErrorBodyButNeverTheApiKey() {
+        status = 400;
+        responseBody = "{\"error\":{\"type\":\"BAD_REQUEST\",\"message\":\"expiration out of range\"}}";
+        assertInstanceOf(PeyChargeResult.Unknown.class, client(Duration.ofSeconds(2)).createCharge(qr(100)));
+        String text = warnings();
+        assertTrue(text.contains("400"), text);
+        assertTrue(text.contains("expiration out of range"), text);
+        assertFalse(text.contains(SECRET), text);
+    }
+
+    @Test void aSuccessWithoutUsableFieldsLogsOnlyTheFieldNamesNeverTheValues() {
+        status = 201;
+        responseBody = "{\"id\":\"CHARGE-SENSITIVE-123\",\"codiQr\":\"QR-PAYLOAD-SENSITIVE\"}";
+        assertInstanceOf(PeyChargeResult.Unknown.class, client(Duration.ofSeconds(2)).createCharge(qr(100)));
+        String text = warnings();
+        assertTrue(text.contains("201"), text);
+        assertTrue(text.contains("codiQr") && text.contains("id"), "nombres de campos: " + text);
+        assertFalse(text.contains("CHARGE-SENSITIVE-123") || text.contains("QR-PAYLOAD-SENSITIVE"), text);
+    }
+
+    @Test void aTransportFailureLogsTheExceptionTypeAndNoBodyOrKey() {
+        server.stop(0);
+        assertInstanceOf(PeyChargeResult.Unknown.class, client(Duration.ofSeconds(1)).createCharge(qr(100)));
+        String text = warnings();
+        assertTrue(text.contains("Exception"), text);
+        assertFalse(text.contains(SECRET), text);
+    }
+
+    private String warnings() {
+        return logs.list.stream().filter(e -> e.getLevel().isGreaterOrEqual(Level.WARN))
+                .map(ILoggingEvent::getFormattedMessage).collect(java.util.stream.Collectors.joining(" | "));
+    }
+
     // ---------- consulta ----------
 
     @Test void qrLookupReturnsOnlyPaidTransactionsWithExactAmountAndPaidAt() {

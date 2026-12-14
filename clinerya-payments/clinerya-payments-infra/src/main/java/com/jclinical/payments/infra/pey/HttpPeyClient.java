@@ -33,6 +33,10 @@ import java.util.concurrent.TimeUnit;
  * pesos decimales en Pey; no se usa {@code double}.
  */
 public final class HttpPeyClient implements PeyClient {
+
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(HttpPeyClient.class);
+    /** Tope del cuerpo de error de Pey que se registra: es texto de diagnostico, nunca el QR ni la clave. */
+    private static final int MAX_LOGGED_BODY = 300;
     private final URI baseUri;
     private final PeyApiKey apiKey;
     private final ObjectMapper mapper;
@@ -78,8 +82,15 @@ public final class HttpPeyClient implements PeyClient {
             int code = response.statusCode();
             if (code >= 200 && code < 300) {
                 PeyCharge charge = parseEmission(response.body(), request, qr);
-                return charge == null ? new PeyChargeResult.Unknown() : new PeyChargeResult.Accepted(charge);
+                if (charge == null) {
+                    // Pey respondio 2xx: el cobro pudo existir aunque no podamos leerlo. Solo nombres de campo, jamas valores.
+                    LOG.warn("Pey respondio HTTP {} al emitir pero sin id/qrString legibles; campos recibidos={}",
+                            code, fieldNames(response.body()));
+                    return new PeyChargeResult.Unknown();
+                }
+                return new PeyChargeResult.Accepted(charge);
             }
+            LOG.warn("Pey respondio HTTP {} al emitir; cuerpo={}", code, safeBody(response.body()));
             // Solo autenticación prueba que Pey no creó nada; 400/429 carecen de garantía documentada.
             return switch (code) {
                 case 401, 403 -> new PeyChargeResult.Rejected("PEY_UNAUTHORIZED");
@@ -87,9 +98,11 @@ public final class HttpPeyClient implements PeyClient {
             };
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            LOG.warn("La emision en Pey fue interrumpida antes de recibir respuesta");
             return new PeyChargeResult.Unknown();
         } catch (Exception e) {
-            // Timeout, IO o cuerpo ilegible: el cobro pudo haberse creado; no se reintenta ni se detalla.
+            // Timeout, IO o cuerpo ilegible: el cobro pudo haberse creado; no se reintenta. Solo el tipo de la falla.
+            LOG.warn("La emision en Pey fallo sin respuesta utilizable: {}", e.getClass().getSimpleName());
             return new PeyChargeResult.Unknown();
         }
     }
@@ -180,6 +193,27 @@ public final class HttpPeyClient implements PeyClient {
     }
 
     /** QR: id + qrString obligatorios. Push: transactionId (el {@code codiId} no se conserva: el contrato no lo usa). */
+
+    /** Cuerpo de error recortado y en una linea; Pey no devuelve secretos en sus errores. */
+    private static String safeBody(String body) {
+        if (body == null || body.isBlank()) return "<vacio>";
+        String oneLine = body.replaceAll("\\s+", " ").strip();
+        return oneLine.length() <= MAX_LOGGED_BODY ? oneLine : oneLine.substring(0, MAX_LOGGED_BODY) + "...";
+    }
+
+    /** Nombres de los campos de primer nivel de una respuesta 2xx (nunca sus valores). */
+    private String fieldNames(String body) {
+        try {
+            JsonNode json = mapper.readTree(body);
+            if (json == null || !json.isObject()) return "<no es un objeto JSON>";
+            List<String> names = new ArrayList<>();
+            json.fieldNames().forEachRemaining(names::add);
+            return names.toString();
+        } catch (Exception e) {
+            return "<cuerpo ilegible>";
+        }
+    }
+
     private PeyCharge parseEmission(String body, PeyChargeRequest request, boolean qr) {
         try {
             JsonNode json = mapper.readTree(body);
