@@ -104,6 +104,7 @@ class CodiIssuanceFlowIT {
         jdbc.update("CREATE TABLE IF NOT EXISTS public.it_events (id serial PRIMARY KEY, routing_key text NOT NULL, event_id text NOT NULL)");
         jdbc.update("DELETE FROM public.it_events");
         jdbc.update("DELETE FROM payments.fraud_reviews");
+        jdbc.update("DELETE FROM payments.payment_transactions");
         jdbc.update("DELETE FROM payments.payment_intents");
         jdbc.update("DELETE FROM payments.consumed_commands");
         peyCalls.set(0);

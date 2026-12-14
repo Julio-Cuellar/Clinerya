@@ -122,8 +122,11 @@ public class PaymentJobsService {
     /** {@code ASSESSING} huerfano → {@code ISSUE_FAILED(ASSESSING_ORPHANED)} + {@code failed}. */
     public int failOrphanAssessing() {
         int moved = 0;
-        for (JobIntent intent : stale(ASSESSING, settings.orphanAfter())) {
-            if (move(intent, ISSUE_FAILED, JobReasons.ASSESSING_ORPHANED, events::failed)) {
+        Instant now = clock.instant();
+        Duration orphanAfter = settings.orphanAfter();
+        for (JobIntent intent : stale(ASSESSING, orphanAfter)) {
+            if (closeOrphan(intent, ISSUE_FAILED, JobReasons.ASSESSING_ORPHANED, now.minus(orphanAfter), now,
+                    events::failed)) {
                 moved++;
                 monitor.count(JobMetric.ASSESSING_FAILED, 1);
             }
@@ -134,8 +137,11 @@ public class PaymentJobsService {
     /** {@code ISSUING} huerfano → {@code UNKNOWN(ISSUING_ORPHANED)} + {@code suspended}; nunca se reemite. */
     public int markOrphanIssuingUnknown() {
         int moved = 0;
-        for (JobIntent intent : stale(ISSUING, settings.orphanAfter())) {
-            if (move(intent, UNKNOWN, JobReasons.ISSUING_ORPHANED, events::suspended)) {
+        Instant now = clock.instant();
+        Duration orphanAfter = settings.orphanAfter();
+        for (JobIntent intent : stale(ISSUING, orphanAfter)) {
+            if (closeOrphan(intent, UNKNOWN, JobReasons.ISSUING_ORPHANED, now.minus(orphanAfter), now,
+                    events::suspended)) {
                 moved++;
                 monitor.count(JobMetric.ISSUING_TO_UNKNOWN, 1);
             }
@@ -369,6 +375,17 @@ public class PaymentJobsService {
     private boolean move(JobIntent intent, PaymentIntentStatus next, String reason,
                          BiConsumer<JobIntent, String> event) {
         return move(intent, next, reason, event, false);
+    }
+
+    /** Cierra huérfanos con CAS y publica el evento en la misma transacción; el store comprueba lease vigente. */
+    private boolean closeOrphan(JobIntent intent, PaymentIntentStatus next, String reason, Instant staleBefore,
+                                Instant now, BiConsumer<JobIntent, String> event) {
+        PaymentIntentTransitions.requireAllowed(intent.status(), next);
+        return atomic.run(() -> {
+            if (!store.closeOrphan(intent.id(), intent.status(), next, reason, staleBefore, now)) return false;
+            event.accept(intent, reason);
+            return true;
+        });
     }
 
     /**

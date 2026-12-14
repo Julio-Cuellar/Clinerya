@@ -40,6 +40,7 @@ class JdbcPaymentQrReaderIT {
                 System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
                 System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", "")));
         jdbc.update("DELETE FROM payments.fraud_reviews");
+        jdbc.update("DELETE FROM payments.payment_transactions");
         jdbc.update("DELETE FROM payments.payment_intents");
         reader = new JdbcPaymentQrReader(jdbc);
     }

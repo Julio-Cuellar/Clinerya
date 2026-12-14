@@ -54,6 +54,7 @@ class JdbcIssuanceStoreIT {
                 System.getenv().getOrDefault("PAYMENTS_IT_JDBC_USER", "postgres"),
                 System.getenv().getOrDefault("PAYMENTS_IT_JDBC_PASSWORD", "")));
         jdbc.update("DELETE FROM payments.fraud_reviews");
+        jdbc.update("DELETE FROM payments.payment_transactions");
         jdbc.update("DELETE FROM payments.payment_intents");
         jdbc.update("DELETE FROM payments.consumed_commands");
         store = new JdbcIssuanceStore(jdbc);
@@ -62,6 +63,31 @@ class JdbcIssuanceStoreIT {
     private IssuanceIntent intent(UUID id, UUID request, int attempt) {
         return new IssuanceIntent(id, CLINIC, DOCTOR, request, HOLD, attempt, 15_000L, PeyChargeMode.QR, 2, HMAC, "v1",
                 PaymentIntentStatus.ASSESSING);
+    }
+
+    @Test
+    void createIntentUsesTheRequestedInitialStatusAndFindByIdReadsIt() {
+        IssuanceIntent queued = new IssuanceIntent(INTENT, CLINIC, DOCTOR, REQUEST, HOLD, 1, 15_000L,
+                PeyChargeMode.QR, 2, HMAC, "v1", PaymentIntentStatus.QUEUED);
+        assertEquals(CreateOutcome.CREATED, store.createIntent(queued, PATIENT, EVENT));
+        assertEquals("QUEUED", jdbc.queryForObject("SELECT status FROM payments.payment_intents WHERE id = ?",
+                String.class, INTENT));
+        assertEquals(PaymentIntentStatus.QUEUED, store.findById(INTENT).orElseThrow().status());
+        assertTrue(store.findById(UUID.randomUUID()).isEmpty());
+    }
+
+    @Test
+    void aLate201CanOnlyMoveUnknownToIssued() {
+        store.createIntent(intent(INTENT, REQUEST, 1), PATIENT, EVENT);
+        assertFalse(store.markIssuedFromUnknown(INTENT, "IDC-late", Instant.parse("2026-12-14T16:15:00Z"), "qr", null));
+        store.casStatus(INTENT, PaymentIntentStatus.ASSESSING, PaymentIntentStatus.ISSUING, null);
+        store.casStatus(INTENT, PaymentIntentStatus.ISSUING, PaymentIntentStatus.UNKNOWN, null);
+        assertTrue(store.markIssuedFromUnknown(INTENT, "IDC-late", Instant.parse("2026-12-14T16:15:00Z"), "qr", null));
+        assertFalse(store.markIssuedFromUnknown(INTENT, "IDC-different", Instant.parse("2026-12-14T16:15:00Z"), "qr2", null));
+        assertEquals("ISSUED", jdbc.queryForObject("SELECT status FROM payments.payment_intents WHERE id = ?",
+                String.class, INTENT));
+        assertEquals("IDC-late", jdbc.queryForObject("SELECT pey_charge_id FROM payments.payment_intents WHERE id = ?",
+                String.class, INTENT));
     }
 
     @Test

@@ -35,6 +35,12 @@ public interface PaymentJobsStore {
      */
     boolean transition(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next, String reason);
 
+    /** B12 CAS de huérfano. El adaptador H3 verifica lease/call_started_at y actualiza intent + job atómicamente. */
+    default boolean closeOrphan(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next, String reason,
+                                Instant staleBefore, Instant now) {
+        return transition(intentId, expected, next, reason);
+    }
+
     /**
      * §4 (fila {@code ISSUED → EXPIRED}): {@code true} si hay una fila de la bandeja {@code RECEIVED} o {@code FAILED}
      * para ese cobro o para ese intent ({@code intent_ref}), o una fila {@code UNPARSEABLE} sin resolver cuyo cuerpo

@@ -76,9 +76,18 @@ class PaymentIntentTransitionsTest {
 
     @Test
     void requireAllowedAcceptsLegalTransitions() {
+        PaymentIntentTransitions.requireAllowed(QUEUED, ASSESSING);
+        PaymentIntentTransitions.requireAllowed(QUEUED, ISSUE_FAILED);
         PaymentIntentTransitions.requireAllowed(ASSESSING, ISSUING);
         PaymentIntentTransitions.requireAllowed(ISSUING, UNKNOWN);
         PaymentIntentTransitions.requireAllowed(REVIEW_REQUIRED, CLOSED);
+    }
+
+    @Test
+    void queuedNeverBecomesAmbiguousOrRequiresReview() {
+        assertFalse(PaymentIntentTransitions.isAllowed(QUEUED, UNKNOWN));
+        assertFalse(PaymentIntentTransitions.isAllowed(QUEUED, REVIEW_REQUIRED));
+        assertFalse(PaymentIntentTransitions.isReviewAllowed(QUEUED, ReviewTrigger.SLOT_LOST));
     }
 
     @Test
