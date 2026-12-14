@@ -119,7 +119,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     String text = "Estamos generando tu QR de anticipo. Te avisaremos por aquí cuando esté listo.";
                     outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(),
                             OutboundReply.text(text), null, null, List.of(text), event.intentId(),
-                            event.attemptNumber(), event.acceptanceDeadline(), true));
+                            event.attemptNumber(), event.acceptanceDeadline(), true, "PROGRESS"));
                     return Step.APPLIED;
                 });
     }
@@ -177,7 +177,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         OutboundReply reply = qr.qrImagePng() == null ? OutboundReply.text(text)
                 : OutboundReply.image(text, qr.qrImagePng(), PaymentQrMessage.caption(qr.amountCents(), localValidUntil));
         outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), reply, null, null,
-                List.of(PaymentQrMessage.singleLine(text)), event.intentId(), event.attemptNumber(), validUntil, false));
+                List.of(PaymentQrMessage.singleLine(text)), event.intentId(), event.attemptNumber(), validUntil, false, "QR"));
         LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
     }
 
@@ -193,7 +193,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     if (step == Step.APPLIED) {
                         advancePhase(event.intentId(), event.attemptNumber(), request.id(), PaymentProgressPhase.SUSPENDED, null);
                         notify(request, "Estamos verificando tu pago del anticipo. Te avisaremos por aquí en cuanto quede "
-                                + "confirmado; mientras tanto tu horario sigue apartado.");
+                                + "confirmado; mientras tanto tu horario sigue apartado.", event.intentId(), event.attemptNumber());
                     }
                     return step;
                 });
@@ -209,7 +209,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     if (!PaymentAdoption.decide(request, event.intentId(), event.attemptNumber()).applies()) {
                         return noOp("failed", request, "intento anterior u otro intent");
                     }
-                    Step closed = close(request, event.attemptNumber(),
+                    Step closed = close(request, event.intentId(), event.attemptNumber(),
                             PaymentCodiFailedEvent.REQUEST_EXPIRED.equals(event.reason())
                                     ? "No alcanzamos a procesar tu anticipo a tiempo y el horario ya no está apartado. "
                                     + "Si quieres, te ayudamos a pedir un horario nuevo."
@@ -232,7 +232,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
                     if (!correlated) {
                         return noOp("retry.rejected", request, "no correlacionado");
                     }
-                    return close(request, event.attemptNumber(),
+                    return close(request, event.intentId(), event.attemptNumber(),
                             "No pudimos iniciar un nuevo cobro en este momento y tu horario no quedó apartado. "
                                     + "Si quieres, escríbenos para intentarlo de nuevo.");
                 });
@@ -315,7 +315,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         }
         publishBookingFailed(request.clinicId(), request.id(), intentId, attempt, holdId, reason);
         notify(request, "Recibimos tu anticipo, pero no pudimos agendar el horario. La clínica revisará tu caso y te "
-                + "contactará.");
+                + "contactará.", intentId, attempt);
         return Step.APPLIED;
     }
 
@@ -420,11 +420,11 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     }
 
     /** Cierra el intento: {@code -> PAYMENT_FAILED}, libera el apartado y avisa al paciente (solo si gana el CAS). */
-    private Step close(AppointmentRequest request, int attemptNumber, String message) {
+    private Step close(AppointmentRequest request, UUID intentId, int attemptNumber, String message) {
         Step step = cas(request, request.paymentFailed(attemptNumber));
         if (step == Step.APPLIED) {
             booking.release(request.clinicId(), request.holdId());
-            notify(request, message);
+            notify(request, message, intentId, attemptNumber);
         }
         return step;
     }
@@ -437,6 +437,11 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     private Step noOp(String kind, AppointmentRequest request, String reason) {
         LOG.log(System.Logger.Level.DEBUG, "Evento de pago kind={0} sin efecto request={1}: {2}", kind, request.id(), reason);
         return Step.NO_OP;
+    }
+
+    private void notify(AppointmentRequest request, String text, UUID intentId, int attemptNumber) {
+        outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), OutboundReply.text(text), null,
+                null, List.of(text), intentId, attemptNumber, null, false, "NOTICE"));
     }
 
     private void notify(AppointmentRequest request, String text) {

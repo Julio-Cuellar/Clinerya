@@ -167,6 +167,9 @@ class PaymentConfirmedConsumerTest {
         assertEquals(1, bookingFailures().size());
         assertEquals("SLOT_TAKEN", bookingFailures().get(0).reason());
         assertTrue(w.booking.bookedHolds.isEmpty());
+        assertEquals(intent1, w.outbound.sent.getLast().paymentIntentId());
+        assertEquals(1, w.outbound.sent.getLast().paymentAttempt());
+        assertEquals("NOTICE", w.outbound.sent.getLast().paymentMessageKind());
     }
 
     @Test

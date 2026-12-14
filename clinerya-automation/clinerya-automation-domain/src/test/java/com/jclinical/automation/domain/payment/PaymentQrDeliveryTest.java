@@ -86,6 +86,7 @@ class PaymentQrDeliveryTest {
         assertTrue(message.reply().text().contains(QR_TEXT), "el respaldo en texto lleva el cobro completo");
         assertEquals(1, message.templateParameters().size());
         assertTrue(message.templateParameters().get(0).contains(QR_TEXT));
+        assertEquals("QR", message.paymentMessageKind());
     }
 
     @Test

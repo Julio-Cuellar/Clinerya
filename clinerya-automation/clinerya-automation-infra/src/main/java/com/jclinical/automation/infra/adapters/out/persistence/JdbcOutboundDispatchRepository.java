@@ -31,7 +31,7 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
     private static final String NEXT_DUE_SQL = """
             SELECT o.id, o.clinic_id, o.phone, o.audience, o.body, o.options, o.template_parameters,
                    o.attempts, o.created_at, o.template_name, o.image_png, o.image_caption,
-                   o.payment_intent_id, o.payment_attempt, o.expires_at, o.queued_progress
+                   o.payment_intent_id, o.payment_attempt, o.expires_at, o.queued_progress, o.payment_message_kind
               FROM automation.outbound_messages o
              WHERE o.status = 'PENDING'
                AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= ?)
@@ -121,7 +121,7 @@ public class JdbcOutboundDispatchRepository implements OutboundDispatchRepositor
                 row.getString("template_name"), row.getObject("payment_intent_id", UUID.class),
                 (Integer) row.getObject("payment_attempt"),
                 row.getTimestamp("expires_at") == null ? null : row.getTimestamp("expires_at").toInstant(),
-                row.getBoolean("queued_progress"));
+                row.getBoolean("queued_progress"), row.getString("payment_message_kind"));
     }
 
     private List<String> parameters(String json) {

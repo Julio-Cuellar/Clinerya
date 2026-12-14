@@ -68,6 +68,7 @@ class PaymentEventConsumersTest {
                 w.outbound.sent.getFirst().reply().text());
         assertEquals(intent1, w.outbound.sent.getFirst().paymentIntentId());
         assertEquals(w.clock.instant().plus(Duration.ofMinutes(5)), w.outbound.sent.getFirst().expiresAt());
+        assertEquals("PROGRESS", w.outbound.sent.getFirst().paymentMessageKind());
 
         service.onIssued(issued(intent1, 1));
         service.onQueued(queued(intent1, 1));
@@ -256,6 +257,9 @@ class PaymentEventConsumersTest {
         assertEquals(1, w.outbound.sent.size());
         assertTrue(w.outbound.sent.get(0).reply().text().toLowerCase().contains("verificando"));
         assertEquals(request.patientPhone(), w.outbound.sent.get(0).phone());
+        assertEquals(intent1, w.outbound.sent.get(0).paymentIntentId());
+        assertEquals(1, w.outbound.sent.get(0).paymentAttempt());
+        assertEquals("NOTICE", w.outbound.sent.get(0).paymentMessageKind());
     }
 
     @Test
@@ -294,6 +298,9 @@ class PaymentEventConsumersTest {
         assertTrue(after.paymentEventAdopted());
         assertEquals(HoldState.RELEASED, w.booking.stateOf(request.holdId()));
         assertEquals(1, w.outbound.sent.size());
+        assertEquals(intent1, w.outbound.sent.get(0).paymentIntentId());
+        assertEquals(1, w.outbound.sent.get(0).paymentAttempt());
+        assertEquals("NOTICE", w.outbound.sent.get(0).paymentMessageKind());
         assertTrue(w.booking.calls.indexOf("lock") < w.booking.calls.indexOf("release:" + request.holdId()),
                 "§6.1: bloqueo del medico antes de liberar el hold");
     }
