@@ -14,6 +14,7 @@ import com.jclinical.payments.domain.tx.Atomic;
 import com.jclinical.payments.infra.adapters.out.crossmodule.AgendaHoldRenewalAdapter;
 import com.jclinical.payments.infra.adapters.out.crossmodule.CorePayerContactAdapter;
 import com.jclinical.payments.infra.adapters.out.persistence.JdbcPreQrSignals;
+import com.jclinical.payments.infra.adapters.out.persistence.JdbcIssuanceStore;
 import com.jclinical.payments.infra.issuance.HmacPatientPseudonymizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.ObjectProvider;
@@ -50,6 +51,10 @@ public class AsyncIssuanceConfig {
 
     @Bean
     public PreQrSignalsPort asyncPreQrSignalsPort(JdbcTemplate jdbc) { return new JdbcPreQrSignals(jdbc); }
+
+    /** Store de intents compartido por la aceptación y el worker cuando el modo async está activo. */
+    @Bean
+    public IssuanceStore asyncIssuanceStore(JdbcTemplate jdbc) { return new JdbcIssuanceStore(jdbc); }
 
     @Bean
     public PayerContactPort asyncPayerContactPort(PaymentRequestContactPort contacts) {
