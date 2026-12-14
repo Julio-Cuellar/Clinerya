@@ -8,7 +8,9 @@ import com.jclinical.core.events.DomainEventRoutingKeys;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -239,8 +241,69 @@ class OutboxRelayTest {
         assertFalse(stored.contains(event.payload()), stored);
     }
 
+    @Test
+    void criticalEventsBackOffAlertBeforeDeadAndCanBeReplayedOnceByEventId() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-13T20:00:00Z"));
+        OutboxRelay criticalRelay = new OutboxRelay(store, sender, objectMapper, alerts, 5, clock);
+        publisher.publish(DomainEventRoutingKeys.PAYMENT_CODI_QUEUED,
+                OutboxDomainEventPublisherTest.scheduledEvent());
+        OutboxEvent event = store.pending.get(0);
+        sender.failAlways(event.id(), () -> new OutboxDeliveryException(OutboxDeliveryException.Kind.NACK,
+                event.id(), event.routingKey(), "NO_ROUTE"));
+
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            store.now = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("UTC"));
+            OutboxRelay.Result result = criticalRelay.relayBatch(1);
+            if (attempt < 5) {
+                assertTrue(result.stopped());
+                assertFalse(store.dead.containsKey(event.id()));
+                if (attempt == 4) {
+                    assertEquals(List.of(event.id()), alerts.criticalRetry);
+                }
+                clock.advanceSeconds(1L << attempt);
+            } else {
+                assertEquals(1, result.dead());
+            }
+        }
+
+        assertEquals(5, store.attempts.get(event.id()));
+        assertTrue(store.dead.containsKey(event.id()));
+        sender.failForever.remove(event.id());
+        store.now = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("UTC"));
+        assertEquals(1, criticalRelay.replayDead(event.id()));
+        assertEquals(0, store.attempts.get(event.id()));
+        assertEquals(0, criticalRelay.relayBatch(1).delivered(), "el replay espera su backoff inicial");
+        clock.advanceSeconds(2);
+        store.now = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("UTC"));
+        assertEquals(1, criticalRelay.relayBatch(1).delivered());
+        assertEquals(List.of(event.id()), sender.sentEventIds);
+        assertEquals(0, criticalRelay.replayDead(event.id()), "repetir replay sobre un evento pendiente no duplica");
+    }
+
+    @Test
+    void ordinaryEventsKeepTheExistingImmediateRetryAndDeadPolicy() {
+        OutboxEvent event = publishScheduled();
+        sender.failAlways(event.id(), () -> new OutboxDeliveryException(OutboxDeliveryException.Kind.NACK,
+                event.id(), event.routingKey(), "NO_ROUTE"));
+
+        relay.relayBatch(1);
+        relay.relayBatch(1);
+        assertEquals(1, relay.relayBatch(1).dead());
+
+        assertEquals(3, store.attempts.get(event.id()));
+        assertTrue(store.dead.containsKey(event.id()));
+        assertTrue(alerts.criticalRetry.isEmpty());
+    }
+
     static final class RecordingAlerts implements MessagingAlerts {
         final List<UUID> dead = new ArrayList<>();
+        final List<UUID> criticalRetry = new ArrayList<>();
+
+        @Override
+        public void outboxCriticalRetry(UUID eventId, String routingKey, int attempts, int maxAttempts,
+                                        long backoffSeconds) {
+            criticalRetry.add(eventId);
+        }
 
         @Override
         public void outboxEventDead(UUID eventId, String routingKey, int attempts, String reason) {
@@ -253,6 +316,7 @@ class OutboxRelayTest {
     }
 
     static final class RecordingSender implements OutboxEventSender {
+        final List<UUID> sentEventIds = new ArrayList<>();
         final List<String> routingKeys = new ArrayList<>();
         final List<Object> payloads = new ArrayList<>();
         boolean failNext;
@@ -280,6 +344,23 @@ class OutboxRelayTest {
             }
             routingKeys.add(routingKey);
             payloads.add(payload);
+            sentEventIds.add(eventId);
         }
+    }
+
+    private static final class MutableClock extends Clock {
+        private Instant instant;
+
+        private MutableClock(Instant instant) {
+            this.instant = instant;
+        }
+
+        void advanceSeconds(long seconds) {
+            instant = instant.plusSeconds(seconds);
+        }
+
+        @Override public ZoneId getZone() { return ZoneId.of("UTC"); }
+        @Override public Clock withZone(ZoneId zone) { return this; }
+        @Override public Instant instant() { return instant; }
     }
 }

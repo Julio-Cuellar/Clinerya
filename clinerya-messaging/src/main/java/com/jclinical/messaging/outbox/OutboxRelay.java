@@ -5,6 +5,12 @@ import com.jclinical.messaging.alerts.LoggingMessagingAlerts;
 import com.jclinical.messaging.alerts.MessagingAlerts;
 import lombok.extern.slf4j.Slf4j;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Set;
+import java.util.UUID;
+
 /**
  * Entrega al broker los eventos pendientes del outbox, en el orden en que se publicaron.
  *
@@ -36,12 +42,17 @@ public class OutboxRelay {
 
     /** Fallos correlacionados del mismo evento antes de apartarlo como {@code dead} (E14). */
     public static final int DEFAULT_MAX_ATTEMPTS = 5;
+    private static final long INITIAL_CRITICAL_BACKOFF_SECONDS = 2;
+    private static final long MAX_CRITICAL_BACKOFF_SECONDS = 300;
+    private static final Set<String> CRITICAL_EXACT_KEYS = Set.of(
+            "appointment.request.resolved", "payment.retry.requested");
 
     private final OutboxStore store;
     private final OutboxEventSender sender;
     private final ObjectMapper objectMapper;
     private final MessagingAlerts alerts;
     private final int maxAttempts;
+    private final Clock clock;
 
     public OutboxRelay(OutboxStore store, OutboxEventSender sender, ObjectMapper objectMapper) {
         this(store, sender, objectMapper, new LoggingMessagingAlerts(), DEFAULT_MAX_ATTEMPTS);
@@ -49,6 +60,11 @@ public class OutboxRelay {
 
     public OutboxRelay(OutboxStore store, OutboxEventSender sender, ObjectMapper objectMapper,
                        MessagingAlerts alerts, int maxAttempts) {
+        this(store, sender, objectMapper, alerts, maxAttempts, Clock.systemUTC());
+    }
+
+    public OutboxRelay(OutboxStore store, OutboxEventSender sender, ObjectMapper objectMapper,
+                       MessagingAlerts alerts, int maxAttempts, Clock clock) {
         if (maxAttempts < 1) {
             throw new IllegalArgumentException("maxAttempts debe ser >= 1");
         }
@@ -57,6 +73,7 @@ public class OutboxRelay {
         this.objectMapper = objectMapper;
         this.alerts = alerts;
         this.maxAttempts = maxAttempts;
+        this.clock = clock;
     }
 
     /**
@@ -111,21 +128,68 @@ public class OutboxRelay {
             } catch (RuntimeException exception) {
                 String reason = reasonOf(exception);
                 int attempts = event.attempts() + 1;
-                store.markFailed(event.id(), reason);
+                boolean critical = isCritical(event.routingKey());
+                long backoffSeconds = critical ? criticalBackoffSeconds(attempts) : 0;
+                if (critical) {
+                    LocalDateTime retryAt = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)
+                            .plusSeconds(backoffSeconds);
+                    store.markFailed(event.id(), reason, retryAt);
+                    if (attempts == maxAttempts - 1) {
+                        alerts.outboxCriticalRetry(event.id(), event.routingKey(), attempts, maxAttempts,
+                                backoffSeconds);
+                    }
+                } else {
+                    store.markFailed(event.id(), reason);
+                }
                 if (attempts >= maxAttempts) {
                     log.error("Evento {} ({}) agoto {} intentos: {}", event.id(), event.routingKey(), attempts, reason);
                     setAsideAsDead(event, attempts, reason);
                     dead++;
                     continue;
                 }
-                log.warn("El broker no confirmo el evento {} ({}) (intento {} de {}): {}; se reintenta en el siguiente ciclo.",
-                        event.id(), event.routingKey(), attempts, maxAttempts, reason);
+                log.warn("El broker no confirmo el evento {} ({}) (intento {} de {}): {}; reintento con backoff de {} segundos.",
+                        event.id(), event.routingKey(), attempts, maxAttempts, reason, backoffSeconds);
                 return new Result(delivered, dead, true);
             }
             store.markPublished(event.id());
             delivered++;
         }
         return new Result(delivered, dead, false);
+    }
+
+    /** Restaura un evento dead a pending con backoff inicial; registra solo su id. */
+    public int replayDead(UUID eventId) {
+        LocalDateTime retryAt = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)
+                .plusSeconds(INITIAL_CRITICAL_BACKOFF_SECONDS);
+        boolean replayed = store.replayDead(eventId, retryAt);
+        if (replayed) {
+            log.info("Outbox replay solicitado para evento {}", eventId);
+            return 1;
+        }
+        return 0;
+    }
+
+    /** Restaura hasta {@code limit} eventos dead con backoff inicial. */
+    public int replayDeadBatch(int limit) {
+        if (limit < 1) {
+            return 0;
+        }
+        LocalDateTime retryAt = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)
+                .plusSeconds(INITIAL_CRITICAL_BACKOFF_SECONDS);
+        int replayed = store.replayDeadBatch(limit, retryAt);
+        if (replayed > 0) {
+            log.info("Outbox replay por lote restauró {} eventos dead", replayed);
+        }
+        return replayed;
+    }
+
+    private static boolean isCritical(String routingKey) {
+        return CRITICAL_EXACT_KEYS.contains(routingKey) || routingKey.startsWith("payment.codi.");
+    }
+
+    private static long criticalBackoffSeconds(int attempts) {
+        int exponent = Math.max(1, Math.min(attempts, 8));
+        return Math.min(MAX_CRITICAL_BACKOFF_SECONDS, INITIAL_CRITICAL_BACKOFF_SECONDS * (1L << (exponent - 1)));
     }
 
     private void setAsideAsDead(OutboxEvent event, int attempts, String reason) {

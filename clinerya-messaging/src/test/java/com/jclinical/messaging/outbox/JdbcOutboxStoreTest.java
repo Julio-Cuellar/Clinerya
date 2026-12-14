@@ -36,6 +36,7 @@ class JdbcOutboxStoreTest {
         assertTrue(sql.getValue().contains("attempts"));
         assertTrue(sql.getValue().contains("dead_at IS NULL"));
         assertTrue(sql.getValue().contains("FOR UPDATE SKIP LOCKED"));
+        assertTrue(sql.getValue().contains("retry-at="));
 
         ResultSet row = mock(ResultSet.class);
         UUID id = UUID.randomUUID();
@@ -71,5 +72,18 @@ class JdbcOutboxStoreTest {
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbc).update(sql.capture(), eq("x"), eq(id));
         assertTrue(sql.getValue().contains("attempts = attempts + 1"));
+    }
+
+    @Test
+    void replayByIdResetsAttemptsAndOnlyTouchesDeadRows() {
+        UUID id = UUID.randomUUID();
+        boolean replayed = store.replayDead(id, LocalDateTime.of(2026, 12, 13, 12, 0));
+
+        assertTrue(!replayed, "JdbcTemplate mock informa que no se actualizó una fila");
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(sql.capture(), eq("retry-at=2026-12-13T12:00:00|replay"), eq(id));
+        assertTrue(sql.getValue().contains("attempts = 0"));
+        assertTrue(sql.getValue().contains("dead_at = NULL"));
+        assertTrue(sql.getValue().contains("dead_at IS NOT NULL"));
     }
 }

@@ -48,3 +48,45 @@ Verificados 232 tests Payments Infra y 15 pruebas de arquitectura; OutboxRelayTe
 Pendiente: replay explícito del outbox y validación de consumidores legacy en CodiIssuanceConfig.
 No ejecutado: ITs Rabbit/PostgreSQL y flujo integrado H3; queda falla de inventario existente por la nueva clave queued.
 ```
+
+## C2 — Replay de outbox crítico e inventario
+
+### 1. Hecho por archivo
+
+- `clinerya-messaging/src/test/java/com/jclinical/messaging/topology/DomainEventRoutingInventoryTest.java`: la lista exacta incluye `payment.codi.queued`; el inventario sigue fallando ante claves omitidas, sobrantes o no literales.
+- `clinerya-messaging/src/main/java/com/jclinical/messaging/outbox/OutboxRelay.java`: reconoce `appointment.request.resolved`, `payment.retry.requested` y todas las claves `payment.codi.*`; aplica backoff exponencial de 2, 4, 8, 16 s (máximo 300 s), alarma al cuarto de cinco intentos y límite de cinco antes de `dead`. Expone replay por ID y lote, con backoff inicial de 2 s y log de ID/conteo sin payload. Las rutas ordinarias conservan su política inmediata.
+- `clinerya-messaging/src/main/java/com/jclinical/messaging/outbox/OutboxStore.java` y `JdbcOutboxStore.java`: nuevos métodos de fallo con vencimiento y replay idempotente por ID/lote. El vencimiento UTC se guarda en el campo existente `last_error` (`retry-at=...|motivo`); la selección PostgreSQL excluye eventos en backoff y no deja que eventos posteriores adelanten al crítico que espera. Replay solo actualiza filas `dead`, reinicia `attempts=0` y aplica backoff. Sin migración.
+- `clinerya-messaging/src/main/java/com/jclinical/messaging/alerts/MessagingAlerts.java` y `LoggingMessagingAlerts.java`: alerta anticipada `outbox_critical_retry` con ID, routing key, intentos y backoff.
+- `clinerya-messaging/src/test/java/com/jclinical/messaging/outbox/InMemoryOutboxStore.java`, `OutboxRelayTest.java` y `JdbcOutboxStoreTest.java`: cubren cinco fallos críticos, alarma previa a dead, replay y una entrega con el mismo eventId; verifican que la política ordinaria no cambia y el SQL de replay.
+- `clinerya-messaging/src/test/java/com/jclinical/messaging/outbox/JdbcOutboxStoreIT.java` y `clinerya-messaging/pom.xml`: IT con PostgreSQL real para backoff persistente, replay idempotente por ID y replay limitado por lote; driver PostgreSQL solo en test.
+
+### 2. Pruebas (ROJO → VERDE)
+
+- ROJO inventario: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m; mvn -o test -pl clinerya-messaging -am -Djacoco.skip=true -Dtest=DomainEventRoutingInventoryTest -Dsurefire.failIfNoSpecifiedTests=false` — 5 tests, 1 fallo: la lista esperada no incluía `payment.codi.queued`, detectado por reflexión.
+- ROJO del contrato de replay: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m; mvn -o test -pl clinerya-messaging -am -Djacoco.skip=true -Dtest=OutboxRelayTest,DomainEventRoutingInventoryTest -Dsurefire.failIfNoSpecifiedTests=false` — compilación fallida porque aún faltaban el constructor con `Clock`, `replayDead` y el callback de alarma.
+- VERDE selectivo + IT: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m MESSAGING_IT_JDBC_URL=jdbc:postgresql://localhost:55432/h3c_c2_outbox MESSAGING_IT_JDBC_USER=postgres MESSAGING_IT_JDBC_PASSWORD=root; mvn -o test -pl clinerya-messaging -am -Djacoco.skip=true -Dtest=OutboxRelayTest,JdbcOutboxStoreTest,JdbcOutboxStoreIT,DomainEventRoutingInventoryTest -Dsurefire.failIfNoSpecifiedTests=false` — 25 tests, 0 fallos/errores; incluye 2 tests PostgreSQL.
+- Suite requerida: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m MESSAGING_IT_JDBC_URL=jdbc:postgresql://localhost:55432/h3c_c2_outbox MESSAGING_IT_JDBC_USER=postgres MESSAGING_IT_JDBC_PASSWORD=root; mvn -o test -pl clinerya-messaging,clinerya-payments/clinerya-payments-infra -am -Djacoco.skip=true -Dmaven.test.failure.ignore=true` — BUILD SUCCESS, Payments Infra 232 tests, Core 48 tests, Messaging y los demás módulos del reactor sin fallos reportados. El IT se ejecutó de forma explícita en el comando selectivo.
+- Arquitectura: `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 MAVEN_OPTS=-Xmx768m; mvn -o test -pl clinerya-app -am -Djacoco.skip=true -Dtest='*ArchTest,DomainEventTopologyTest' -Dsurefire.failIfNoSpecifiedTests=false` — los 12 tests `*ArchTest` pasaron; los 3 casos de `DomainEventTopologyTest` dieron ERROR al crear `paymentsIntakeListenerContainerFactory` porque falta un bean `RetryOperationsInterceptor` en ese contexto. No fue una aserción de topología ni del outbox; requiere revisión del cableado de Payments fuera de `clinerya-messaging`.
+
+### 3. No ejecutado
+
+- `RabbitBrokerOutboxIT`: no se requiere broker para validar el store y no se modificó topología Rabbit.
+- JaCoCo: los comandos de verificación requeridos fijan `-Djacoco.skip=true`.
+
+### 4. Pedidos a otros frentes / decisiones del supervisor
+
+- No se requieren cambios en Payments ni Automation. El supervisor debe decidir si en una iteración posterior prefiere una columna `available_at`; C2 persiste el vencimiento en `last_error` para evitar migración fuera del frente.
+- Supervisor / Frente C: revisar el fallo de arranque anotado para `DomainEventTopologyTest`; `PaymentsRabbitConfig` requiere `RetryOperationsInterceptor` y el contexto de arquitectura no lo provee.
+- El replay queda expuesto en `OutboxRelay.replayDead(eventId)` y `replayDeadBatch(limit)`. El despliegue debe invocarlo desde el mecanismo administrativo aprobado y vigilar `outbox_event_dead` / `outbox_critical_retry`.
+
+### 5. Mensaje de commit propuesto
+
+**Título:** `CLINYA-3 C2: agrega replay seguro y backoff al outbox crítico`
+
+```text
+RED: el inventario exacto fallaba por payment.codi.queued; faltaban replay y backoff persistente para dead.
+GREEN: inventario exacto actualizado; rutas críticas usan backoff, alarma previa al quinto fallo y replay idempotente por ID/lote.
+Verificados: 25 tests selectivos con PostgreSQL; suite Messaging/Payments Infra sin fallos y 12 tests ArchTest verdes.
+Bloqueo verificación: los 3 tests DomainEventTopologyTest fallaron al inicializar PaymentsRabbitConfig por RetryOperationsInterceptor ausente.
+No ejecutado: RabbitBrokerOutboxIT y cobertura JaCoCo; no se necesita broker y los comandos omiten JaCoCo.
+```

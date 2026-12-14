@@ -4,6 +4,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,6 +26,15 @@ public class JdbcOutboxStore implements OutboxStore {
             SELECT id, routing_key, payload_type, payload, created_at, attempts
               FROM messaging.outbox_events
              WHERE dead_at IS NULL
+               AND (last_error IS NULL OR last_error NOT LIKE 'retry-at=%'
+                    OR substring(last_error from '^retry-at=([^|]+)')::timestamp <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+               AND NOT EXISTS (
+                    SELECT 1 FROM messaging.outbox_events earlier
+                     WHERE earlier.dead_at IS NULL
+                       AND earlier.seq < outbox_events.seq
+                       AND earlier.last_error LIKE 'retry-at=%'
+                       AND substring(earlier.last_error from '^retry-at=([^|]+)')::timestamp > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+               )
              ORDER BY seq
              FOR UPDATE SKIP LOCKED
              LIMIT ?
@@ -60,9 +71,48 @@ public class JdbcOutboxStore implements OutboxStore {
     }
 
     @Override
+    public void markFailed(UUID eventId, String error, LocalDateTime retryAt) {
+        jdbcTemplate.update("UPDATE messaging.outbox_events SET attempts = attempts + 1, last_error = ? WHERE id = ?",
+                retryMarker(retryAt, error), eventId);
+    }
+
+    @Override
     public void markDead(UUID eventId, String error) {
         jdbcTemplate.update(
                 "UPDATE messaging.outbox_events SET dead_at = CURRENT_TIMESTAMP, last_error = ? WHERE id = ?",
                 error, eventId);
+    }
+
+    @Override
+    public boolean replayDead(UUID eventId, LocalDateTime retryAt) {
+        return jdbcTemplate.update("""
+                UPDATE messaging.outbox_events
+                   SET attempts = 0, dead_at = NULL, last_error = ?
+                 WHERE id = ? AND dead_at IS NOT NULL
+                """, new Object[]{retryMarker(retryAt, "replay"), eventId}) == 1;
+    }
+
+    @Override
+    public int replayDeadBatch(int limit, LocalDateTime retryAt) {
+        if (limit < 1) {
+            return 0;
+        }
+        return jdbcTemplate.update("""
+                WITH selected AS (
+                    SELECT id FROM messaging.outbox_events
+                     WHERE dead_at IS NOT NULL
+                     ORDER BY seq
+                     FOR UPDATE SKIP LOCKED
+                     LIMIT ?
+                )
+                UPDATE messaging.outbox_events event
+                   SET attempts = 0, dead_at = NULL, last_error = ?
+                  FROM selected
+                 WHERE event.id = selected.id
+                """, limit, retryMarker(retryAt, "replay"));
+    }
+
+    private static String retryMarker(LocalDateTime retryAt, String reason) {
+        return "retry-at=" + retryAt.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME) + "|" + reason;
     }
 }
