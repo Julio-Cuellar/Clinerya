@@ -41,7 +41,7 @@ public class OutboxRelay {
                 continue;
             }
             try {
-                sender.send(event.routingKey(), payload);
+                sender.send(event.id(), event.routingKey(), payload);
             } catch (RuntimeException exception) {
                 log.warn("El broker no acepto el evento {} ({}); se reintenta en el siguiente ciclo.",
                         event.id(), event.routingKey(), exception);
