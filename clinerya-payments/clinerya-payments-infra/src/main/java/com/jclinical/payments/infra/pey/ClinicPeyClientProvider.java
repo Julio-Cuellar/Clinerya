@@ -6,6 +6,7 @@ import com.jclinical.payments.domain.account.PeyAccountNotConfiguredException;
 import com.jclinical.payments.domain.account.PeyCredentials;
 import com.jclinical.payments.domain.pey.PeyClient;
 import com.jclinical.payments.domain.pey.PeyClientProvider;
+import com.jclinical.payments.domain.pey.PeyCallEvidencePort;
 import com.jclinical.payments.domain.secret.PeyApiKey;
 
 import java.net.URI;
@@ -25,6 +26,7 @@ public final class ClinicPeyClientProvider implements PeyClientProvider {
     private final Duration connectTimeout;
     private final Duration readTimeout;
     private final Duration totalTimeout;
+    private final PeyCallEvidencePort evidence;
     private final ConcurrentMap<UUID, CachedClient> clients = new ConcurrentHashMap<>();
 
     /**
@@ -33,6 +35,13 @@ public final class ClinicPeyClientProvider implements PeyClientProvider {
      */
     public ClinicPeyClientProvider(ClinicPeyCredentialsPort credentials, URI baseUri, ObjectMapper mapper, Clock clock,
                                    Duration connectTimeout, Duration readTimeout, Duration totalTimeout) {
+        this(credentials, baseUri, mapper, clock, connectTimeout, readTimeout, totalTimeout, PeyCallEvidencePort.NOOP);
+    }
+
+    /** Configura clientes con clínica y escritura durable de evidencia por llamada. */
+    public ClinicPeyClientProvider(ClinicPeyCredentialsPort credentials, URI baseUri, ObjectMapper mapper, Clock clock,
+                                   Duration connectTimeout, Duration readTimeout, Duration totalTimeout,
+                                   PeyCallEvidencePort evidence) {
         this.credentials = credentials;
         this.baseUri = HttpPeyClient.validateBaseUri(baseUri);
         this.mapper = mapper;
@@ -40,6 +49,7 @@ public final class ClinicPeyClientProvider implements PeyClientProvider {
         this.connectTimeout = HttpPeyClient.positive(connectTimeout, "connectTimeout");
         this.readTimeout = HttpPeyClient.positive(readTimeout, "readTimeout");
         this.totalTimeout = HttpPeyClient.positive(totalTimeout, "totalTimeout");
+        this.evidence = evidence;
     }
 
     /**
@@ -58,7 +68,7 @@ public final class ClinicPeyClientProvider implements PeyClientProvider {
                 return cached;
             }
             return new CachedClient(key,
-                    new HttpPeyClient(baseUri, key, mapper, clock, connectTimeout, readTimeout, totalTimeout));
+                    new HttpPeyClient(id, baseUri, key, mapper, clock, connectTimeout, readTimeout, totalTimeout, evidence));
         });
         if (selected == null) {
             throw new PeyAccountNotConfiguredException(clinicId);
