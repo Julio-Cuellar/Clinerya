@@ -6,6 +6,7 @@ import com.jclinical.core.security.ClinicAccessDeniedException;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -19,6 +20,8 @@ public final class DigitalPaymentsQueryService {
     private final PaymentMessageLogPort messages;
     private final DigitalPaymentsPermissionPort permissions;
     private final Clock clock;
+    private final PaymentStaffActionStore actions;
+    private final DigitalPaymentActionPolicy resendPolicy;
 
     public DigitalPaymentsQueryService(DigitalPaymentsReadPort payments, PaymentMessageLogPort messages,
                                        DigitalPaymentsPermissionPort permissions) {
@@ -27,10 +30,18 @@ public final class DigitalPaymentsQueryService {
 
     public DigitalPaymentsQueryService(DigitalPaymentsReadPort payments, PaymentMessageLogPort messages,
                                        DigitalPaymentsPermissionPort permissions, Clock clock) {
+        this(payments, messages, permissions, clock, null, 3, 2);
+    }
+
+    public DigitalPaymentsQueryService(DigitalPaymentsReadPort payments, PaymentMessageLogPort messages,
+                                       DigitalPaymentsPermissionPort permissions, Clock clock,
+                                       PaymentStaffActionStore actions, int maxResendsPerHour, long minimumIntervalMinutes) {
         this.payments = payments;
         this.messages = messages;
         this.permissions = permissions;
         this.clock = clock;
+        this.actions = actions;
+        this.resendPolicy = new DigitalPaymentActionPolicy(maxResendsPerHour, minimumIntervalMinutes);
     }
 
     public DigitalPaymentsPage list(UUID userId, UUID clinicId, DigitalPaymentsFilter filter) {
@@ -62,8 +73,17 @@ public final class DigitalPaymentsQueryService {
         String error = row.failureReason() == null
                 ? PaymentFailureCauses.describe(row.lastCauseCode(), row.lastHttpStatus())
                 : PaymentFailureCauses.describe(row.failureReason(), null);
+        boolean canManage = permissions.canManage(userId, clinicId);
+        int count = actions == null ? 0 : actions.countByIntentSince(clinicId, intentId, PaymentStaffAction.Kind.RESEND_QR,
+                clock.instant().minus(Duration.ofHours(1)));
+        Instant last = actions == null ? null : actions.lastRequestedAt(clinicId, intentId, PaymentStaffAction.Kind.RESEND_QR).orElse(null);
+        boolean paidOrNotIssued = row.status() != com.jclinical.payments.domain.intent.PaymentIntentStatus.ISSUED;
+        var resendFacts = new ResendFactsPort.ResendFacts(row.intentId(), clinicId, row.requestId(), row.status().name(), row.amountCents(), row.expiresAt(), paidOrNotIssued);
+        String resendReason = resendPolicy.reason(resendFacts, clock.instant(), count, last, canManage, null, row.amountCents());
         return new DigitalPaymentDetail(row, data.maskedChargeRef(), error, available, timeline,
-                ACTIONS.stream().map(kind -> new AllowedAction(kind, false, "NOT_AVAILABLE_YET")).toList());
+                ACTIONS.stream().map(kind -> "RESEND_QR".equals(kind)
+                        ? new AllowedAction(kind, resendReason == null, resendReason)
+                        : new AllowedAction(kind, false, "NOT_AVAILABLE_YET")).toList());
     }
 
     private void requireView(UUID userId, UUID clinicId) {

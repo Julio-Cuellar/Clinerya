@@ -48,7 +48,8 @@ class DigitalPaymentsQueryServiceTest {
         assertTrue(result.messagesAvailable());
         assertEquals(List.of("MESSAGE", "STATUS"), result.timeline().stream().map(TimelineEntry::source).toList());
         assertEquals("Pey limitó las solicitudes (HTTP 429)", result.errorSummary());
-        assertTrue(result.allowedActions().stream().allMatch(a -> !a.enabled() && "NOT_AVAILABLE_YET".equals(a.reason())));
+        assertEquals("NO_PERMISSION", result.allowedActions().getFirst().reason());
+        assertTrue(result.allowedActions().stream().skip(1).allMatch(a -> !a.enabled() && "NOT_AVAILABLE_YET".equals(a.reason())));
         assertFalse(service(PaymentMessageLogPort.NONE).detail(USER, CLINIC, INTENT).messagesAvailable());
     }
 

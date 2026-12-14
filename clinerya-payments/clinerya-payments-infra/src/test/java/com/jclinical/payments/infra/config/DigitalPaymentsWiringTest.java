@@ -7,6 +7,10 @@ import com.jclinical.payments.domain.digital.DigitalPaymentsPermissionPort;
 import com.jclinical.payments.domain.digital.DigitalPaymentsQueryService;
 import com.jclinical.payments.domain.digital.DigitalPaymentsReadPort;
 import com.jclinical.payments.domain.digital.DigitalPaymentsSummary;
+import com.jclinical.payments.domain.digital.PaymentStaffActionStore;
+import com.jclinical.payments.domain.digital.ResendFactsPort;
+import com.jclinical.payments.domain.tx.Atomic;
+import com.jclinical.core.events.DomainEventPublisherPort;
 import com.jclinical.payments.infra.adapters.in.web.DigitalPaymentsController;
 import com.jclinical.payments.infra.adapters.in.web.PeySettingsController;
 import org.junit.jupiter.api.Test;
@@ -18,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 /**
  * Regresión: en la app real el servicio y el controlador se descartaban en silencio (404) porque
@@ -41,6 +46,10 @@ class DigitalPaymentsWiringTest {
             };
         }
         @Bean PeySettingsController.ActingUserResolver users() { return principal -> UUID.randomUUID(); }
+        @Bean PaymentStaffActionStore staffActions() { return mock(PaymentStaffActionStore.class); }
+        @Bean ResendFactsPort resendFacts() { return (clinicId, intentId) -> Optional.empty(); }
+        @Bean DomainEventPublisherPort events() { return mock(DomainEventPublisherPort.class); }
+        @Bean Atomic atomic() { return Atomic.NONE; }
     }
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner();
