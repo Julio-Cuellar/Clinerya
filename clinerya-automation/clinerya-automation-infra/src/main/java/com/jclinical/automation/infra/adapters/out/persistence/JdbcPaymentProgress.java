@@ -28,9 +28,11 @@ public class JdbcPaymentProgress implements PaymentProgressPort {
                 """;
         int changed = jdbc.update(sql, intentId, attemptNumber, requestId, phase.name(),
                 deadline == null ? null : Timestamp.from(deadline));
-        if (changed > 0) return true;
-        return jdbc.query("SELECT phase FROM automation.payment_progress WHERE intent_id = ? AND attempt_number = ?",
+        boolean adopted = changed > 0 || jdbc.query("SELECT phase FROM automation.payment_progress WHERE intent_id = ? AND attempt_number = ?",
                 (ResultSetExtractor<Boolean>) rs -> rs.next() && rs.getString(1).equals(phase.name()), intentId, attemptNumber);
+        if (!adopted) return false;
+        if (phase != PaymentProgressPhase.QUEUED) cancelQueuedMessage(intentId, attemptNumber);
+        return true;
     }
 
     @Override
@@ -38,5 +40,15 @@ public class JdbcPaymentProgress implements PaymentProgressPort {
         return jdbc.query("SELECT 1 FROM automation.payment_progress WHERE intent_id = ? AND attempt_number = ? " +
                         "AND phase = 'QUEUED' AND acceptance_deadline > ?", (ResultSetExtractor<Boolean>) rs -> rs.next(), intentId, attemptNumber,
                 Timestamp.from(now));
+    }
+
+    private void cancelQueuedMessage(UUID intentId, int attemptNumber) {
+        jdbc.update("""
+                UPDATE automation.outbound_messages
+                   SET status = 'FAILED', last_error = 'PAYMENT_PROGRESS_SUPERSEDED', failed_at = now(),
+                       image_png = NULL, image_caption = NULL
+                 WHERE payment_intent_id = ? AND payment_attempt = ?
+                   AND queued_progress = TRUE AND status = 'PENDING'
+                """, intentId, attemptNumber);
     }
 }

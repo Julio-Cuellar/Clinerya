@@ -41,3 +41,12 @@
 RED: el listener queued no tenía método anotado y la fase no impedía que un evento queued tardío generara otro mensaje. GREEN: listener y fase durable por intento; el despacho valida terminalidad y caducidad antes de enviar.
 
 No ejecutados: IT PostgreSQL y E2E porque el contenedor de pruebas estaba detenido.
+
+## D2 — Seguimiento de ITs con PostgreSQL real
+
+- Se creó la base temporal `h3d_d2` con `mkdb.sh` y las migraciones de este worktree; los cuatro ITs de `clinerya-automation-infra` se ejecutaron en esa base: `JdbcAgentCredentialsIT` (2), `JdbcChannelSettingsIT` (1), `JdbcOutboundImageIT` (5) y `JdbcPaymentProgressIT` (4), todos sin fallos ni errores.
+- ROJO de `JdbcPaymentProgressIT`: tras `QUEUED → ISSUED`, el aviso seguía `PENDING`. `JdbcPaymentProgress.advance` ahora cancela de forma durable los avisos queued pendientes cuando adopta una fase posterior, conservando el guard de fase y evitando que una fila obsoleta bloquee mensajes siguientes.
+- ITs añadidos: fase monótona por intento, replay queued después de issued, aislamiento por attempt, carrera concurrente queued/issued, deadline vencido, metadatos de referencia y cancelación de la fila pendiente.
+- Verificación final: domain 516 y infra 173 pruebas, ambas suites `SUCCESS`; arquitectura/topología `BUILD SUCCESS`; `python3 -m py_compile tools/e2e/pey_payment_flow_e2e.py` y `python3 tools/migrations/check_migrations.py` pasaron. El E2E no se ejecutó contra el stack.
+- JaCoCo de líneas en la corrida enfocada: `JdbcPaymentProgress` 100%, `JdbcOutboundMessageQueue` 90.9%, `JdbcOutboundDispatchRepository` 83.3%; instrucciones de `JdbcPaymentProgress` 98.6%.
+- El detalle de comandos, resultados y commit propuesto está en `CLINYA-3-H3-D2.md`. La base temporal se elimina al cierre de D2.

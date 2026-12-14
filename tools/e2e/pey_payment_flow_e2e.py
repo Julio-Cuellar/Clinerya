@@ -5,8 +5,9 @@ Recorre la cadena completa con la aplicacion real, PostgreSQL real, RabbitMQ rea
 (el unico doble es el Pey simulado `fake_pey.py`; Pey solo tiene produccion y esta prueba JAMAS lo toca):
 
     medico acepta la solicitud (REST real) -> Automation publica appointment.request.resolved(PAYMENT_REQUIRED) por su
-    outbox -> Payments crea el intent -> PRE_QR (antifraude real) -> renueva el hold en Agenda -> POST /codi/qr (Pey
-    simulado) -> ISSUED -> payment.codi.issued -> Automation (AWAITING_PAYMENT + mensaje de WhatsApp en cola) ->
+    outbox -> Payments acepta el intent -> payment.codi.queued -> Automation encola «Estamos generando tu QR de
+    anticipo…» -> PRE_QR (antifraude real) -> renueva el hold en Agenda -> POST /codi/qr (Pey simulado) -> ISSUED ->
+    payment.codi.issued -> Automation (AWAITING_PAYMENT + mensaje de WhatsApp con el QR en cola) ->
     webhook firmado de Pey -> bandeja -> RISK_PENDING -> fraud.assessment.requested -> worker antifraude real ->
     completed -> PAID -> payment.codi.confirmed -> A5 -> cita BOOKED.
 
