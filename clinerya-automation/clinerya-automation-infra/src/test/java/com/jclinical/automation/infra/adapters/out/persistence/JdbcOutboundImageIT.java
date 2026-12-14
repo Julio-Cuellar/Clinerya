@@ -113,4 +113,13 @@ class JdbcOutboundImageIT {
         assertArrayEquals(PNG, jdbc.queryForObject("SELECT image_png FROM automation.outbound_messages WHERE id = ?",
                 byte[].class, message.id()));
     }
+
+    @Test
+    void persistsAndReadsThePaymentMessageKind() {
+        UUID intent = UUID.randomUUID();
+        queue.enqueue(new PatientNotification(CLINIC, PHONE, OutboundReply.text("progreso"), null, null, List.of("progreso"),
+                intent, 2, null, true, "PROGRESS"));
+
+        assertEquals("PROGRESS", next().paymentMessageKind());
+    }
 }

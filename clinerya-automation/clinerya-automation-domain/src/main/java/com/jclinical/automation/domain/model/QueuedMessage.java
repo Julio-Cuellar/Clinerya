@@ -23,7 +23,8 @@ public record QueuedMessage(
         UUID paymentIntentId,
         Integer paymentAttempt,
         Instant expiresAt,
-        boolean queuedProgress
+        boolean queuedProgress,
+        String paymentMessageKind
 ) {
 
     public enum Audience {
@@ -37,11 +38,18 @@ public record QueuedMessage(
 
     public QueuedMessage(UUID id, UUID clinicId, String phone, Audience audience, OutboundReply reply,
                          List<String> templateParameters, int attempts, LocalDateTime createdAt) {
-        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, null, null, null, null, false);
+        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, null, null, null, null, false, null);
     }
 
     public QueuedMessage(UUID id, UUID clinicId, String phone, Audience audience, OutboundReply reply,
                          List<String> templateParameters, int attempts, LocalDateTime createdAt, String templateName) {
-        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, templateName, null, null, null, false);
+        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, templateName, null, null, null, false, null);
+    }
+
+    public QueuedMessage(UUID id, UUID clinicId, String phone, Audience audience, OutboundReply reply,
+                         List<String> templateParameters, int attempts, LocalDateTime createdAt, String templateName,
+                         UUID paymentIntentId, Integer paymentAttempt, Instant expiresAt, boolean queuedProgress) {
+        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, templateName,
+                paymentIntentId, paymentAttempt, expiresAt, queuedProgress, null);
     }
 }

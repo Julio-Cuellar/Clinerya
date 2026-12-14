@@ -12,19 +12,27 @@ import java.time.Instant;
  */
 public record PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId,
                                   String templateName, List<String> templateParameters,
-                                  UUID paymentIntentId, Integer paymentAttempt, Instant expiresAt, boolean queuedProgress) {
+                                  UUID paymentIntentId, Integer paymentAttempt, Instant expiresAt, boolean queuedProgress,
+                                  String paymentMessageKind) {
 
     public PatientNotification {
         templateParameters = templateParameters == null ? List.of() : List.copyOf(templateParameters);
     }
 
+    public PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId,
+                               String templateName, List<String> templateParameters,
+                               UUID paymentIntentId, Integer paymentAttempt, Instant expiresAt, boolean queuedProgress) {
+        this(clinicId, phone, reply, authorUserId, templateName, templateParameters, paymentIntentId, paymentAttempt,
+                expiresAt, queuedProgress, null);
+    }
+
     public PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId) {
-        this(clinicId, phone, reply, authorUserId, null, List.of(), null, null, null, false);
+        this(clinicId, phone, reply, authorUserId, null, List.of(), null, null, null, false, null);
     }
 
     public PatientNotification(UUID clinicId, String phone, OutboundReply reply, UUID authorUserId,
                                String templateName, List<String> templateParameters) {
-        this(clinicId, phone, reply, authorUserId, templateName, templateParameters, null, null, null, false);
+        this(clinicId, phone, reply, authorUserId, templateName, templateParameters, null, null, null, false, null);
     }
 
     public PatientNotification(UUID clinicId, String phone, OutboundReply reply) {
