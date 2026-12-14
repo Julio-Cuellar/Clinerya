@@ -34,6 +34,7 @@ public class StripeReconciliationScheduler {
     }
 
     @Scheduled(cron = "${app.billing.stripe.reconcile-cron:0 0 3 * * *}")
+    /** Concilia a diario las suscripciones con el estado real en Stripe y registra cuántas corrigió. */
     public void run() {
         try {
             ReconcileResult result = reconciliation.reconcile(clock.instant());

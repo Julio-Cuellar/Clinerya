@@ -109,12 +109,31 @@ class AttachmentServiceTest {
         order.verify(repository).save(any(AttachmentEntity.class));
     }
 
+    /** Max ya no es ilimitado (CLINYA-39): incluye 500 GiB y se mide como cualquier plan con tope. */
     @Test
-    void maxPlanHasNoStorageCapAndSkipsTheUsageQuery() {
+    void maxPlanLocksTheClinicAndMeasuresUsageLikeAnyCappedPlan() {
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(0L);
+
         service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
 
-        verify(repository, org.mockito.Mockito.never()).sumSizeBytesByClinicId(any());
-        verify(repository, org.mockito.Mockito.never()).lockClinicStorage(org.mockito.ArgumentMatchers.anyLong());
+        var order = org.mockito.Mockito.inOrder(repository);
+        order.verify(repository).lockClinicStorage(AttachmentService.storageLockKey(clinicId));
+        order.verify(repository).sumSizeBytesByClinicId(clinicId);
+        order.verify(repository).save(any(AttachmentEntity.class));
+    }
+
+    @Test
+    void maxPlanAllowsUploadsUpToItsFiveHundredGibAndRejectsOneByteMore() {
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(500 * GIB - PNG_HEADER.length);
+        service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER));
+
+        when(repository.sumSizeBytesByClinicId(clinicId)).thenReturn(500 * GIB - PNG_HEADER.length + 1);
+        PlanLimitExceededException ex = assertThrows(PlanLimitExceededException.class,
+                () -> service.store(clinicId, patientId, "elemento", file("image/png", PNG_HEADER)));
+
+        assertEquals(PlanLimitType.STORAGE, ex.limitType());
+        assertEquals(500 * GIB, ex.limit());
+        verify(repository, org.mockito.Mockito.times(1)).save(any(AttachmentEntity.class));
     }
 
     @Test

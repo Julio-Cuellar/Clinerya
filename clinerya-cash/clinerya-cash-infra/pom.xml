@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.jclinical</groupId>
         <artifactId>clinerya-cash</artifactId>
-        <version>0.9.0-beta.2</version>
+        <version>0.10.0-beta.1</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -22,6 +22,12 @@
         <dependency>
             <groupId>com.jclinical</groupId>
             <artifactId>clinerya-cash-domain</artifactId>
+        </dependency>
+
+        <!-- Colas de eventos de dominio (EventQueues): consumo de payment.codi.confirmed -->
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-messaging</artifactId>
         </dependency>
 
         <!-- Resolución del usuario autenticado para el control de acceso en los controladores -->

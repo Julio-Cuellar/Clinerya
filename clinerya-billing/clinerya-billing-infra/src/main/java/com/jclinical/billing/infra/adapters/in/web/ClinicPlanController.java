@@ -25,6 +25,7 @@ public class ClinicPlanController {
     private final PlanUsagePort usagePort;
     private final CurrentUserResolver currentUserResolver;
 
+    /** Plan vigente de la clínica; si nunca tuvo uno responde {@code hasPlan=false} con el resto vacío. */
     @GetMapping
     public ResponseEntity<ClinicPlanResponse> getPlan(@PathVariable UUID clinicId) {
         currentUserResolver.getCurrentUserId();
@@ -45,6 +46,7 @@ public class ClinicPlanController {
                 snapshot.storageLimitBytes()));
     }
 
+    /** Consumo actual de la clínica (colaboradores, consultorios y almacenamiento) frente a los límites de su plan. */
     @GetMapping("/usage")
     public ResponseEntity<PlanUsageResponse> getUsage(@PathVariable UUID clinicId) {
         currentUserResolver.getCurrentUserId();

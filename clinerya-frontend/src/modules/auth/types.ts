@@ -5,12 +5,16 @@ export interface UserClinicSummary {
   name: string;
   role: string;
   permissions?: string[];
+  /** Atiende pacientes en esta clínica (DOCTOR, o administrador que además atiende). */
+  attendsPatients?: boolean;
 }
 
 export interface UserProfile {
   id: string;
   email: string;
   fullName: string;
+  /** Indica si el usuario administra la plataforma. */
+  platformAdmin?: boolean;
   phone?: string;
   avatarUrl?: string;
   emailVerified: boolean;

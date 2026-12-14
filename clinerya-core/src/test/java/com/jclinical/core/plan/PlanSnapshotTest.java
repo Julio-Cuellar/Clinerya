@@ -23,9 +23,9 @@ class PlanSnapshotTest {
     }
 
     @Test
-    void maxHasNoUserCapOnStorageAndRooms() {
+    void maxHasFiveHundredGibOfStorageAndNoRoomCap() {
         PlanSnapshot snapshot = new PlanSnapshot(ClinicPlanCode.MAX, PlanStatus.ACTIVE, 0, 0);
-        assertThat(snapshot.storageLimitBytes()).isNull();
+        assertThat(snapshot.storageLimitBytes()).isEqualTo(500 * GIB);
         assertThat(snapshot.roomLimit()).isNull();
         assertThat(snapshot.userLimit()).isEqualTo(10);
     }

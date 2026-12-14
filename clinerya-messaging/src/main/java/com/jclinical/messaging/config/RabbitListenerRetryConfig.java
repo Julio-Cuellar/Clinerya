@@ -16,6 +16,12 @@ import org.springframework.retry.policy.SimpleRetryPolicy;
  * Política de reintentos para los @RabbitListener del proyecto: 3 intentos con backoff
  * exponencial (5s, 30s, ~2min), y tras agotarlos el mensaje se re-publica en el exchange
  * de dead letters (jclinical.dlx) en vez de perderse.
+ *
+ * <p>Revisión B15: la republicación a la DLX ya no es "dispara y olvida". {@link ConfirmedDeadLetterRecoverer}
+ * espera el confirm y verifica que no hubo return; si falla, relanza para que el mensaje vuelva a su cola
+ * (nunca se da por procesado sin estar en la DLQ). Las colas de consumidor deben declarar además
+ * {@code x-dead-letter-exchange} (ver {@code EventQueues}) para que los rechazos directos tampoco se pierdan.
+ * T_entrega del plan (I12): 3 intentos con backoff 5 s y 30 s ≈ 35 s, sin cambios.
  */
 @Configuration
 public class RabbitListenerRetryConfig {
@@ -36,8 +42,23 @@ public class RabbitListenerRetryConfig {
 
         return org.springframework.amqp.rabbit.config.RetryInterceptorBuilder.stateless()
                 .retryOperations(retryTemplate)
-                .recoverer(new RepublishMessageRecoverer(rabbitTemplate, com.jclinical.core.events.DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE))
+                .recoverer(deadLetterRecoverer(rabbitTemplate))
                 .build();
+    }
+
+    /**
+     * Re-publica el mensaje agotado en {@code jclinical.dlx} esperando el confirm (B15): si el broker no lo
+     * confirma o lo devuelve por falta de ruta, el mensaje vuelve a su cola en vez de perderse. El exchange es
+     * {@code direct} y las colas de errores se enlazan con la clave de ruteo original del evento.
+     */
+    public static RepublishMessageRecoverer deadLetterRecoverer(RabbitTemplate rabbitTemplate) {
+        RepublishMessageRecoverer recoverer = new ConfirmedDeadLetterRecoverer(
+                rabbitTemplate, com.jclinical.core.events.DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE,
+                java.time.Duration.ofSeconds(3));
+        // Por defecto antepone "error." a la clave; en un exchange direct eso no coincide con ningun binding y el
+        // mensaje se descarta sin avisar.
+        recoverer.setErrorRoutingKeyPrefix("");
+        return recoverer;
     }
 
     @Bean

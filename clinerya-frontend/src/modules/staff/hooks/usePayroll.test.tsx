@@ -28,8 +28,8 @@ const period: StaffPayrollPeriodResponse = {
   closedAt: null, paidAt: null, paymentAccountId: null, paymentJournalEntryId: null
 };
 const staff: ClinicStaffResponse[] = [
-  { staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Ana Pérez" },
-  { staffId: "staff-2", clinicId: "clinic-1", userId: "user-2", role: "ASSISTANT", fullName: "Luis Díaz" }
+  { staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Ana Pérez", attendsPatients: false, practitioner: false },
+  { staffId: "staff-2", clinicId: "clinic-1", userId: "user-2", role: "ASSISTANT", fullName: "Luis Díaz", attendsPatients: false, practitioner: false }
 ];
 const debitAccount: BankAccountResponse = {
   id: "account-1", clinicId: "clinic-1", openingBalanceSetupId: null, openingJournalEntryId: null,

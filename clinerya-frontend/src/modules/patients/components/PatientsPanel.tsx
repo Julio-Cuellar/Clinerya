@@ -79,7 +79,7 @@ export function PatientsPanel({
 
   return (
     <section className="dashboard-grid">
-      <article className="panel full">
+      <article className="panel full patients-list-panel">
         <div className="panel-heading">
           <h2>Pacientes</h2>
           <span className="badge neutral">{patients.length}</span>
@@ -202,7 +202,16 @@ export function PatientsPanel({
         {error && <p className="alert error">{error}</p>}
       </article>
 
-      {selected && <PatientDetailModal patient={selected} onClose={() => setSelected(null)} />}
+      {selected && (
+        <PatientDetailModal
+          patient={selected}
+          onClose={() => setSelected(null)}
+          onUpdated={(updated) => {
+            onPatientUpdated(updated);
+            setSelected(updated);
+          }}
+        />
+      )}
 
       {editing && clinicId && (
         <PatientModal

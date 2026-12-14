@@ -16,7 +16,7 @@ public final class PlanCatalogFactory {
     private static final Map<ClinicPlanCode, Integer> MONTHLY_PRICE_MXN = Map.of(
             ClinicPlanCode.PLUS, 299,
             ClinicPlanCode.PRO, 599,
-            ClinicPlanCode.MAX, 1199);
+            ClinicPlanCode.MAX, 2900);
 
     private static final int EXTRA_USER_MONTHLY_MXN = 50;
 
@@ -25,6 +25,7 @@ public final class PlanCatalogFactory {
         return MONTHLY_PRICE_MXN.get(code);
     }
 
+    /** Precio mensual en MXN sin IVA de cada usuario extra por encima de los incluidos en el plan. */
     public static int extraUserMonthlyMxn() {
         return EXTRA_USER_MONTHLY_MXN;
     }

@@ -12,12 +12,14 @@ public record UserMeResponse(
     boolean emailVerified,
     String themePreference,
     boolean active,
+    boolean platformAdmin,
     List<ClinicDto> clinics
 ) {
     public record ClinicDto(
         UUID id,
         String name,
         String role,
-        List<String> permissions
+        List<String> permissions,
+        boolean attendsPatients
     ) {}
 }

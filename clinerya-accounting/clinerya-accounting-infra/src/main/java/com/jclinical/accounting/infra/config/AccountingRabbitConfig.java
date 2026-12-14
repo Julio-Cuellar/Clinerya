@@ -22,7 +22,9 @@ public class AccountingRabbitConfig {
     public static final String SUPPLY_WASTED_QUEUE = "are.supply.wasted";
     public static final String CASH_EXPENSE_REGISTERED_QUEUE = "are.cash.expense.registered";
     public static final String CASH_EXPENSE_VOIDED_QUEUE = "are.cash.expense.voided";
+    public static final String TICKET_VOIDED_QUEUE = "are.ticket.voided";
     public static final String PURCHASE_ORDER_CREATED_QUEUE = "are.purchase.order.created";
+    public static final String BILLING_INVOICE_PAID_QUEUE = "are.billing.invoice.paid";
     public static final String DEAD_LETTER_QUEUE = "are.dlq";
 
     @Bean
@@ -62,6 +64,14 @@ public class AccountingRabbitConfig {
         return QueueBuilder.durable(CASH_EXPENSE_VOIDED_QUEUE)
                 .withArgument("x-dead-letter-exchange", DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE)
                 .withArgument("x-dead-letter-routing-key", DomainEventRoutingKeys.CASH_EXPENSE_VOIDED)
+                .build();
+    }
+
+    @Bean
+    public Queue ticketVoidedQueue() {
+        return QueueBuilder.durable(TICKET_VOIDED_QUEUE)
+                .withArgument("x-dead-letter-exchange", DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", DomainEventRoutingKeys.TICKET_VOIDED)
                 .build();
     }
 
@@ -149,6 +159,20 @@ public class AccountingRabbitConfig {
     }
 
     @Bean
+    public Binding ticketVoidedBinding(Queue ticketVoidedQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(ticketVoidedQueue)
+                .to(domainEventsExchange)
+                .with(DomainEventRoutingKeys.TICKET_VOIDED);
+    }
+
+    @Bean
+    public Binding areDeadLetterTicketVoidedBinding(Queue areDeadLetterQueue, DirectExchange domainEventsDeadLetterExchange) {
+        return BindingBuilder.bind(areDeadLetterQueue)
+                .to(domainEventsDeadLetterExchange)
+                .with(DomainEventRoutingKeys.TICKET_VOIDED);
+    }
+
+    @Bean
     public Binding purchaseOrderCreatedBinding(Queue purchaseOrderCreatedQueue, TopicExchange domainEventsExchange) {
         return BindingBuilder.bind(purchaseOrderCreatedQueue)
                 .to(domainEventsExchange)
@@ -160,5 +184,28 @@ public class AccountingRabbitConfig {
         return BindingBuilder.bind(areDeadLetterQueue)
                 .to(domainEventsDeadLetterExchange)
                 .with(DomainEventRoutingKeys.PURCHASE_ORDER_CREATED);
+    }
+
+    /** Facturas de suscripción pagadas en Stripe (CLINYA-30): alimentan el libro de plataforma. */
+    @Bean
+    public Queue billingInvoicePaidQueue() {
+        return QueueBuilder.durable(BILLING_INVOICE_PAID_QUEUE)
+                .withArgument("x-dead-letter-exchange", DomainEventRoutingKeys.DEAD_LETTER_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", DomainEventRoutingKeys.BILLING_INVOICE_PAID)
+                .build();
+    }
+
+    @Bean
+    public Binding billingInvoicePaidBinding(Queue billingInvoicePaidQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(billingInvoicePaidQueue)
+                .to(domainEventsExchange)
+                .with(DomainEventRoutingKeys.BILLING_INVOICE_PAID);
+    }
+
+    @Bean
+    public Binding areDeadLetterBillingInvoicePaidBinding(Queue areDeadLetterQueue, DirectExchange domainEventsDeadLetterExchange) {
+        return BindingBuilder.bind(areDeadLetterQueue)
+                .to(domainEventsDeadLetterExchange)
+                .with(DomainEventRoutingKeys.BILLING_INVOICE_PAID);
     }
 }

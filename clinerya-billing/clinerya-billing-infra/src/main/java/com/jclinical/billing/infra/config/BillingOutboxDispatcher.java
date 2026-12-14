@@ -47,6 +47,10 @@ public class BillingOutboxDispatcher {
 
     @Scheduled(fixedDelayString = "${app.billing.outbox.dispatch-delay-ms:2000}",
             initialDelayString = "${app.billing.outbox.initial-delay-ms:5000}")
+    /**
+     * Publica un lote de eventos pendientes de la bandeja. Un fallo no se pierde: el evento se reintenta con
+     * espera creciente, y un error del lote completo solo se registra para el siguiente ciclo.
+     */
     public void run() {
         try {
             int published = transactions.inTransaction(this::dispatchBatch);
@@ -59,6 +63,7 @@ public class BillingOutboxDispatcher {
     }
 
     @Scheduled(cron = "${app.billing.outbox.purge-cron:0 30 3 * * *}")
+    /** Borra los eventos ya publicados que superaron el periodo de retención. */
     public void purge() {
         try {
             int removed = store.purgePublishedBefore(clock.instant().minus(RETENTION));

@@ -17,7 +17,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
 });
 vi.mock("@app/AppShell", () => ({ AppShell: () => <div>Authenticated app shell</div> }));
 vi.mock("@modules/auth/screens/AuthScreen", () => ({ AuthScreen: ({ onAuthenticated, onVerifiedAndAuthenticated }: any) => <div>Login screen<button onClick={() => onAuthenticated(profile)}>Login as user</button><button onClick={() => onVerifiedAndAuthenticated(profile)}>Verify account</button></div> }));
-vi.mock("@modules/billing/screens/PlanChoiceScreen", () => ({ PlanChoiceScreen: () => <div>Plan choice</div> }));
+vi.mock("@modules/billing/screens/PlanChoiceScreen", () => ({ PlanChoiceScreen: ({ autoPlan }: any) => <div>Plan choice {autoPlan ?? "sin plan"}</div> }));
 vi.mock("@modules/clinics/screens/ClinicSetupScreen", () => ({ ClinicSetupScreen: ({ onDone }: any) => <div>Clinic setup<button onClick={() => onDone(profile)}>Finish setup</button></div> }));
 vi.mock("@modules/auth/screens/ConfirmStaffScreen", () => ({ ConfirmStaffScreen: () => <div>Confirm staff route</div> }));
 vi.mock("@modules/auth/screens/PasswordResetScreen", () => ({ PasswordResetScreen: () => <div>Password reset route</div> }));
@@ -47,12 +47,30 @@ describe("App route and session orchestration", () => {
   });
   afterEach(cleanup);
 
+  const withoutPlan = () => vi.mocked(planApi.clinicPlan).mockResolvedValue({ ...activePlan, hasPlan: false, planCode: null, planName: null, status: null });
+
   it("asks a verified owner without a plan to choose one before anything else", async () => {
-    vi.mocked(planApi.clinicPlan).mockResolvedValue({ ...activePlan, hasPlan: false, planCode: null, planName: null, status: null });
+    withoutPlan();
     render(<App />);
     await userEvent.click(screen.getByRole("button", { name: "Verify account" }));
-    expect(await screen.findByText("Plan choice")).toBeTruthy();
+    expect(await screen.findByText("Plan choice sin plan")).toBeTruthy();
     expect(screen.queryByText("Clinic setup")).toBeNull();
+  });
+
+  it("remembers the plan from the registration link and sends the verified owner straight to it", async () => {
+    withoutPlan();
+    window.history.replaceState({}, "", "/?register=true&plan=PRO");
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Verify account" }));
+    expect(await screen.findByText("Plan choice PRO")).toBeTruthy();
+  });
+
+  it("ignores an unknown plan in the link", async () => {
+    withoutPlan();
+    window.history.replaceState({}, "", "/?register=true&plan=GOLD");
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Verify account" }));
+    expect(await screen.findByText("Plan choice sin plan")).toBeTruthy();
   });
 
   it("authenticates, handles first-time clinic setup and persists appearance", async () => {

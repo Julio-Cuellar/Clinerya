@@ -14,14 +14,17 @@ public class PlanLimitExceededException extends RuntimeException {
         this.current = current;
     }
 
+    /** Recurso cuyo tope se alcanzó. */
     public PlanLimitType limitType() {
         return limitType;
     }
 
+    /** Tope que permite el plan. */
     public long limit() {
         return limit;
     }
 
+    /** Uso actual del recurso cuando se rechazó la operación. */
     public long current() {
         return current;
     }

@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Getter
-@Builder
+@Builder(toBuilder = true)
 @ToString
 public class Patient {
     private final UUID id;
@@ -28,6 +28,8 @@ public class Patient {
     private final BloodType bloodType;
     private final Address address;
     private final EmergencyContact emergencyContact;
+    @Builder.Default
+    private final ContactConsent contactConsent = ContactConsent.notRecorded();
     private final LocalDateTime createdAt;
     private final LocalDateTime updatedAt;
 }

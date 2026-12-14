@@ -1,13 +1,17 @@
 package com.jclinical.auth.domain.service;
 
+import com.jclinical.auth.domain.model.RefreshTokenResult;
 import com.jclinical.auth.domain.ports.out.TokenProviderPort;
 import com.jclinical.auth.domain.ports.out.TokenRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,10 +66,12 @@ class TokenTypeAndBlacklistTest {
     void acceptsRefreshTokenAndMintsAnAccessToken() {
         String refreshToken = tokenProvider.createRefreshToken(userId, "doctora@clinica.mx");
 
-        String issued = refreshService.refresh(refreshToken);
+        RefreshTokenResult result = refreshService.refresh(refreshToken);
+        String issued = result.accessToken();
 
         assertTrue(tokenProvider.validateAccessToken(issued));
         assertFalse(tokenProvider.validateRefreshToken(issued));
+        assertTrue(tokenProvider.validateRefreshToken(result.refreshToken()));
     }
 
     @Test
@@ -103,6 +109,8 @@ class TokenTypeAndBlacklistTest {
     private static final class FakeTokenProvider implements TokenProviderPort {
         private final Map<String, String> types = new HashMap<>();
         private final Map<String, Long> ttls = new HashMap<>();
+        private final Map<String, UUID> families = new HashMap<>();
+        private final Map<String, UUID> tokenIds = new HashMap<>();
 
         @Override
         public String createToken(UUID id, String email) {
@@ -111,7 +119,15 @@ class TokenTypeAndBlacklistTest {
 
         @Override
         public String createRefreshToken(UUID id, String email) {
-            return register("refresh-" + UUID.randomUUID(), "REFRESH", REFRESH_TTL);
+            return createRefreshToken(id, email, UUID.randomUUID());
+        }
+
+        @Override
+        public String createRefreshToken(UUID id, String email, UUID familyId) {
+            String token = register("refresh-" + UUID.randomUUID(), "REFRESH", REFRESH_TTL);
+            families.put(token, familyId);
+            tokenIds.put(token, UUID.randomUUID());
+            return token;
         }
 
         private String register(String token, String type, long ttl) {
@@ -144,10 +160,17 @@ class TokenTypeAndBlacklistTest {
         public long millisUntilExpiry(String token) {
             return ttls.getOrDefault(token, 0L);
         }
+
+        @Override public UUID getRefreshFamilyId(String token) { return families.get(token); }
+        @Override public UUID getTokenIdFromToken(String token) { return tokenIds.get(token); }
+        @Override public long refreshTokenLifetimeMillis() { return REFRESH_TTL; }
     }
 
     private static final class FakeTokenRepository implements TokenRepositoryPort {
         private final Map<String, Long> retentions = new HashMap<>();
+        private final Set<String> used = new HashSet<>();
+        private final Map<String, Instant> usedAt = new HashMap<>();
+        private final Set<UUID> revokedFamilies = new HashSet<>();
 
         @Override
         public void blacklistToken(String token, long expirationTimeMs) {
@@ -157,6 +180,21 @@ class TokenTypeAndBlacklistTest {
         @Override
         public boolean isBlacklisted(String token) {
             return retentions.containsKey(token);
+        }
+
+        @Override
+        public boolean markUsed(String token, long expirationTimeMs) {
+            if (!used.add(token)) {
+                return false;
+            }
+            usedAt.put(token, Instant.now());
+            return true;
+        }
+
+        @Override public Instant usedAt(String token) { return usedAt.get(token); }
+        @Override public boolean isRefreshFamilyRevoked(UUID familyId) { return revokedFamilies.contains(familyId); }
+        @Override public void revokeRefreshFamily(UUID familyId, long expirationTimeMs) {
+            revokedFamilies.add(familyId);
         }
 
         long retentionOf(String token) {

@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -25,6 +26,12 @@ public class Appointment {
     private UUID quotationItemId;
     @Builder.Default
     private List<UUID> quotationItemIds = List.of();
+    /** Servicio del catalogo (opcional). Nombre, tipo y precio son copias del momento de agendar. */
+    private UUID serviceId;
+    private String serviceName;
+    private ServicePricing servicePricing;
+    /** Solo si el precio es fijo; con precio variable queda por definir (null). */
+    private BigDecimal servicePrice;
     private UUID seriesId;
     private LocalDateTime scheduledStart;
     private LocalDateTime scheduledEnd;
@@ -63,8 +70,15 @@ public class Appointment {
     }
 
     public void transitionTo(AppointmentStatus target) {
-        if (status == AppointmentStatus.COMPLETED || status == AppointmentStatus.CANCELLED || status == AppointmentStatus.NO_SHOW) {
+        if (target == null) {
+            throw new IllegalArgumentException("El estado destino de la cita es obligatorio.");
+        }
+        if (status.isTerminal()) {
             throw new IllegalStateException("No se puede cambiar el estado de una cita en estado terminal (" + status + ").");
+        }
+        if (!status.canTransitionTo(target)) {
+            throw new IllegalStateException("No se puede pasar una cita de «" + status.label() + "» a «" + target.label()
+                    + "». Desde «" + status.label() + "» solo se puede pasar a: " + status.allowedTargetsLabels() + ".");
         }
         this.status = target;
         this.updatedAt = LocalDateTime.now();

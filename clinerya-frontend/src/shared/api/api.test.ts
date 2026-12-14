@@ -139,4 +139,51 @@ describe("sessionStore and shared request handling", () => {
     expect(methodCount).toBeGreaterThan(100);
     expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(methodCount);
   });
+
+  it("uses the clinic-scoped Pey settings contract for each request", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => response(200, {}));
+    vi.stubGlobal("fetch", fetchMock);
+    const clinicId = "clinic-test";
+    const base = "/api/v1/clinics/clinic-test/payments/pey/settings";
+    const credentials = { webhookSecret: "whsec_dGVzdA==" };
+    const account = { cashBankAccountId: "00000000-0000-4000-8000-000000000001", active: false };
+    await api.peySettingsApi.get(clinicId);
+    await api.peySettingsApi.updateCredentials(clinicId, credentials);
+    await api.peySettingsApi.updateAccount(clinicId, account);
+    await api.peySettingsApi.removeSecret(clinicId, "WEBHOOK_SECRET");
+    await api.peySettingsApi.rotateWebhookKey(clinicId);
+    await api.peySettingsApi.testConnection(clinicId);
+    await api.peySettingsApi.listBankAccounts(clinicId);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method ?? "GET", init.body])).toEqual([
+      [base, "GET", undefined],
+      [`${base}/credentials`, "PUT", JSON.stringify(credentials)],
+      [`${base}/account`, "PUT", JSON.stringify(account)],
+      [`${base}/secrets/WEBHOOK_SECRET`, "DELETE", undefined],
+      [`${base}/webhook-key`, "POST", undefined],
+      [`${base}/test-connection`, "POST", undefined],
+      [`${base}/bank-accounts`, "GET", undefined]
+    ]);
+  });
+
+  it("sends resend requests with their idempotency key and reads the action status", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(202, { actionId: "action-1", status: "REQUESTED" }))
+      .mockResolvedValueOnce(response(200, {
+        actionId: "action-1", kind: "RESEND_QR", status: "COMPLETED", outcomeCode: "ENQUEUED",
+        createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:00:05Z"
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.digitalPaymentsApi.resendQr("clinic/1", "intent 1", { confirmedAmountCents: 12550 }, "key-test-1"))
+      .resolves.toMatchObject({ actionId: "action-1", status: "REQUESTED" });
+    await expect(api.digitalPaymentsApi.actionStatus("clinic/1", "intent 1", "action/1"))
+      .resolves.toMatchObject({ actionId: "action-1", outcomeCode: "ENQUEUED" });
+
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? "GET"])).toEqual([
+      ["/api/v1/clinics/clinic%2F1/payments/digital/intent%201/actions/resend-qr", "POST"],
+      ["/api/v1/clinics/clinic%2F1/payments/digital/intent%201/actions/action%2F1", "GET"]
+    ]);
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Idempotency-Key")).toBe("key-test-1");
+    expect(fetchMock.mock.calls[0][1]?.body).toBe(JSON.stringify({ confirmedAmountCents: 12550 }));
+  });
 });

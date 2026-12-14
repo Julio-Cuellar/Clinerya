@@ -4,6 +4,7 @@ import { clearPendingClinicSetup, isClinicSetupPending } from "@modules/clinics/
 import type { UserProfile } from "@modules/auth/types";
 import { planApi } from "@shared/api/api";
 import { billingReturnState } from "../billingReturn";
+import { clearPendingPlan, pendingPlanFor } from "../pendingPlan";
 import { readOnlyNotice, resolveOnboardingStage } from "../onboarding";
 import type { ClinicPlan } from "../types";
 import { PaymentReturnScreen } from "./PaymentReturnScreen";
@@ -53,9 +54,16 @@ export function OnboardingGate({
   }, [loadPlan]);
 
   useEffect(() => {
-    if (!clinicId || !isOwner) return;
-    planApi.manualAssignmentAvailable(clinicId).then(() => setCanAssign(true)).catch(() => setCanAssign(false));
-  }, [clinicId, isOwner]);
+    if (!clinicId || !isOwner || user.platformAdmin !== true) {
+      setCanAssign(false);
+      return;
+    }
+    let cancelled = false;
+    planApi.manualAssignmentAvailable(clinicId)
+      .then(() => { if (!cancelled) setCanAssign(true); })
+      .catch(() => { if (!cancelled) setCanAssign(false); });
+    return () => { cancelled = true; };
+  }, [clinicId, isOwner, user.platformAdmin]);
 
   const stage = !clinicId || !loaded
     ? "app"
@@ -94,6 +102,8 @@ export function OnboardingGate({
       <PlanChoiceScreen
         clinicId={clinicId}
         returnState={returnState}
+        autoPlan={pendingPlanFor(user.id) ?? undefined}
+        onAutoStart={() => clearPendingPlan(user.id)}
         testTools={canAssign ? <PlanAdminSelector clinicId={clinicId} current={plan} onChanged={() => window.location.reload()} /> : undefined}
       />
     );

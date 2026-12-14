@@ -47,6 +47,17 @@ public class SecurityConfig {
                     // Webhook de Stripe: sin sesion, lo protege la firma sobre el cuerpo crudo.
                     "/api/v1/billing/webhook",
                     "/api/v1/integrations/google-calendar/callback",
+                    // Webhook de WhatsApp: Meta no manda JWT; lo protege la firma HMAC de cada clinica.
+                    "/api/v1/public/whatsapp/**",
+                    // Webhook de Pey (cobros CoDi): sin sesion, lo protege la firma Standard Webhooks.
+                    "/api/v1/public/payments/pey/webhook",
+                    // Webhook de Pey por clinica: la clave de la URL ubica la clinica y la firma con su secreto autentica.
+                    "/api/v1/public/payments/pey/webhook/*",
+                    // Webhook de Telegram por clave opaca de clínica; la aplicación valida secreto y clave.
+                    "/api/v1/public/telegram/webhook/*",
+                    // Handshake del WebSocket: el JWT se valida en el CONNECT de STOMP (StompAuthInterceptor).
+                    "/ws",
+                    "/ws/**",
                     "/api/v1/info",
                     "/actuator/health",
                     "/actuator/health/**"

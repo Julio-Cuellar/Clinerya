@@ -35,6 +35,14 @@ public class StripeReconciliationService {
         this.transactions = transactions;
     }
 
+    /**
+     * Compara cada suscripción conocida con el estado real en Stripe y corrige las que quedaron desfasadas
+     * (por ejemplo, un webhook perdido). Cada suscripción va en su propia transacción: si una falla, las
+     * demás se siguen revisando.
+     *
+     * @param now instante de referencia para las gracias y los vencimientos
+     * @return cuántas se revisaron, cuántas se corrigieron y cuántas fallaron
+     */
     public ReconcileResult reconcile(Instant now) {
         int checked = 0;
         int corrected = 0;

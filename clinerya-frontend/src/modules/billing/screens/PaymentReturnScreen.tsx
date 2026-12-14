@@ -38,8 +38,7 @@ export function PaymentReturnScreen({
       </svg>
       <h1>¡Pago realizado!</h1>
       <p className="description">
-        Tu plan {plan?.planName ?? ""} ya está activo
-        {plan?.status === "ACTIVE" ? ". Disfruta tus 14 días de prueba." : "."}
+        Tu plan {plan?.planName ?? ""} ya está activo.
       </p>
       <InvoiceHistory clinicId={clinicId} />
       <button

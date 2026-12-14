@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/** Fila de {@code billing.clinic_entitlements}: el plan vigente de una clínica. */
 @Entity
 @Table(name = "clinic_entitlements", schema = "billing")
 @Getter

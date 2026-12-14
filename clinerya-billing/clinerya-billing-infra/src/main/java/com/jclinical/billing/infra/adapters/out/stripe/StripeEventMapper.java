@@ -26,6 +26,11 @@ public class StripeEventMapper {
 
     private final ObjectMapper json = new ObjectMapper();
 
+    /**
+     * Lee el cuerpo del webhook y comprueba que sea un evento con {@code id}, {@code type} y {@code created}.
+     *
+     * @throws IllegalArgumentException si no es JSON válido o le faltan esos campos
+     */
     public JsonNode parse(String payload) {
         try {
             JsonNode root = json.readTree(payload);
@@ -39,10 +44,12 @@ public class StripeEventMapper {
         }
     }
 
+    /** Igual que {@link #map(JsonNode)} partiendo del cuerpo sin leer. */
     public Optional<BillingEvent> map(String payload) {
         return map(parse(payload));
     }
 
+    /** Normaliza un evento de Stripe; devuelve vacío para los tipos que el sistema no usa. */
     public Optional<BillingEvent> map(JsonNode root) {
         BillingEventType type = TYPES.get(text(root, "type"));
         if (type == null) {

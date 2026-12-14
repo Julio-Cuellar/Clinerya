@@ -63,6 +63,69 @@ app:
       enabled: ${APP_BILLING_STRIPE_ENABLED:false}
       secret-key: ${STRIPE_SECRET_KEY:}
       webhook-secret: ${STRIPE_WEBHOOK_SECRET:}
+    # Libro de plataforma (CLINYA-30): clinica interna de Clinerya donde se asienta el ingreso por
+    # suscripciones. Sin id, las facturas con cobro quedan en la cola de errores hasta configurarlo.
+    platform:
+      clinic-id: ${APP_BILLING_PLATFORM_CLINIC_ID:}
+      vat-rate: ${APP_BILLING_PLATFORM_VAT_RATE:0.16}
+  payments:
+    codi:
+      # Limite de un cobro CoDi en centavos de MXN (B2). Default 100 000 000 (1 000 000 MXN): cota tecnica holgada;
+      # el limite regulatorio vigente (Q-L3) se fija por entorno. Debe ser > 0.
+      max-charge-cents: ${APP_PAYMENTS_CODI_MAX_CHARGE_CENTS:100000000}
+      # B6/B6b: emision del CoDi al llegar request.resolved / payment.retry.requested. APAGADA por defecto: al
+      # encenderla se llama a Pey (exige clave de Pey, cuenta por clinica y secreto del seudonimo antifraude).
+      issuance-enabled: ${APP_PAYMENTS_CODI_ISSUANCE_ENABLED:false}
+      # Canal: QR (por defecto) o PUSH (exige telefono del paciente).
+      channel: ${APP_PAYMENTS_CODI_CHANNEL:QR}
+      max-reissues: ${APP_PAYMENTS_CODI_MAX_REISSUES:2}
+      # Margen del hold sobre la vigencia del QR (ISO-8601).
+      hold-margin: ${APP_PAYMENTS_CODI_HOLD_MARGIN:PT10M}
+      # Concepto visible para el pagador (max. 40 caracteres, sin datos personales).
+      concept: ${APP_PAYMENTS_CODI_CONCEPT:Anticipo de cita}
+    antifraud:
+      # Llave del seudonimo del paciente (HMAC). SIN valor por defecto: solo variable de entorno; con la emision
+      # encendida y sin llave el arranque falla.
+      patient-hmac-secret: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_SECRET:}
+      patient-hmac-kid: ${APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_KID:v1}
+    jobs:
+      # B12: jobs de expiracion y conciliacion (huerfanos ASSESSING/ISSUING, RISK_PENDING sin completed, ISSUED vencido,
+      # cierre de EXPIRED/CANCELLED, UNKNOWN sin webhook) y sus metricas. APAGADOS por defecto: al encenderlos se
+      # consulta a Pey (solo getCharge, nunca se emite) y exigen la clave de Pey. Duraciones ISO-8601.
+      enabled: ${APP_PAYMENTS_JOBS_ENABLED:false}
+      interval-ms: ${APP_PAYMENTS_JOBS_INTERVAL_MS:60000}
+      initial-delay-ms: ${APP_PAYMENTS_JOBS_INITIAL_DELAY_MS:30000}
+      # Intents por etapa y por ejecucion / consultas getCharge por etapa y por ejecucion (limita la carga sobre Pey).
+      batch-size: ${APP_PAYMENTS_JOBS_BATCH_SIZE:50}
+      lookup-batch-size: ${APP_PAYMENTS_JOBS_LOOKUP_BATCH_SIZE:20}
+      # N de F-05: debe superar el timeout de renewHold + el timeout total de PeyClient + un margen (el arranque lo valida).
+      orphan-after: ${APP_PAYMENTS_JOBS_ORPHAN_AFTER:PT3M}
+      # Gracia sobre expires_at antes de expirar un ISSUED (I12): margen operativo; la autoridad temporal es paidAt.
+      expiry-grace: ${APP_PAYMENTS_JOBS_EXPIRY_GRACE:PT120S}
+      # Espera desde EXPIRED/CANCELLED antes de cerrar (un webhook retrasado aun puede llevar EXPIRED a RISK_PENDING).
+      close-after: ${APP_PAYMENTS_JOBS_CLOSE_AFTER:PT5M}
+      # Si el cierre no se puede probar en este tiempo pasa a revision manual (§4).
+      close-give-up-after: ${APP_PAYMENTS_JOBS_CLOSE_GIVE_UP_AFTER:PT24H}
+      risk-pending:
+        # D-7: alerta si RISK_PENDING lleva mas de 5 min; R-04c: FRAUD_TIMEOUT pasado este plazo.
+        alert-after: ${APP_PAYMENTS_JOBS_RISK_ALERT_AFTER:PT5M}
+        timeout-after: ${APP_PAYMENTS_JOBS_RISK_TIMEOUT_AFTER:PT15M}
+      unknown:
+        alert-after: ${APP_PAYMENTS_JOBS_UNKNOWN_ALERT_AFTER:PT10M}
+        # Sin webhook en este plazo => revision manual. No puede ser menor que la vigencia maxima del QR (se valida).
+        review-after: ${APP_PAYMENTS_JOBS_UNKNOWN_REVIEW_AFTER:PT1H}
+      reconcile:
+        # Tipos de evento de la bandeja con los que se registra un pago que getCharge encontro y el webhook no trajo.
+        event-type-qr: ${APP_PAYMENTS_JOBS_EVENT_TYPE_QR:codi.qr.payment_received}
+        event-type-push: ${APP_PAYMENTS_JOBS_EVENT_TYPE_PUSH:codi.pn.payment_received}
+    pey:
+      # Vigencia maxima de un QR en Pey, en segundos (B2). Default 3600; debe ser >= 360 (minimo de Pey).
+      max-qr-ttl-seconds: ${APP_PAYMENTS_PEY_MAX_QR_TTL_SECONDS:3600}
+      # Webhook publico de Pey (Standard Webhooks). Sin secreto se rechaza toda notificacion (503).
+      # El secreto sale solo de variables de entorno (formato whsec_<base64>).
+      webhook:
+        secret: ${PEY_WEBHOOK_SECRET:}
+        tolerance-seconds: ${PEY_WEBHOOK_TOLERANCE_SECONDS:300}
   frontend-base-url: ${APP_FRONTEND_BASE_URL:http://localhost:5173}
   email:
     from: ${APP_EMAIL_FROM:no-reply@clinerya.local}
@@ -96,6 +159,32 @@ app:
       health:
         max-pending: ${APP_AUDIT_OUTBOX_MAX_PENDING:5000}
         max-oldest-age-seconds: ${APP_AUDIT_OUTBOX_MAX_AGE_SECONDS:300}
+  automation:
+    agents:
+      gemini:
+        default-model: gemini-4-hydrogen
+        requires-data-notice: false
+        models:
+          - {id: gemini-4-hydrogen, name: "Gemini 4 Hydrogen"}
+          - {id: gemini-4-neon, name: "Gemini 4 Neon"}
+          - {id: gemini-4-carbon, name: "Gemini 4 Carbon"}
+          - {id: gemini-3.8-flash, name: "Gemini 3.8 Flash"}
+          - {id: gemini-3.5-flash-lite, name: "Gemini 3.5 Flash-Lite"}
+      deepseek:
+        default-model: deepseek-flash
+        requires-data-notice: true
+        models:
+          - {id: deepseek-flash, name: "DeepSeek Flash"}
+          - {id: deepseek-v4-pro, name: "DeepSeek V4 Pro"}
+      openrouter:
+        default-model: deepseek/deepseek-v4.1-flash
+        requires-data-notice: true
+        models:
+          - {id: "~deepseek/deepseek-flash-latest", name: "DeepSeek Flash Latest"}
+          - {id: deepseek/deepseek-v4.1-flash, name: "DeepSeek V4.1 Flash"}
+          - {id: "~deepseek/deepseek-pro-latest", name: "DeepSeek Pro Latest"}
+          - {id: meta-llama/llama-3.1-8b-instruct, name: "Llama 3.1 8B Instruct"}
+          - {id: openai/gpt-4.1-nano, name: "OpenAI GPT-4.1 Nano"}
 
 server:
   port: 8082
@@ -113,6 +202,12 @@ management:
         order: down,out-of-service,degraded,unknown,up
         http-mapping:
           degraded: 200
+  health:
+    # El indicador de correo marca DOWN todo el /actuator/health cuando no hay SMTP alcanzable
+    # (p. ej. en desarrollo, localhost:25), aunque la API este sana: liveness y readiness ya
+    # reflejan el estado real. Se activa con MANAGEMENT_HEALTH_MAIL_ENABLED=true si se quiere vigilar el SMTP.
+    mail:
+      enabled: ${MANAGEMENT_HEALTH_MAIL_ENABLED:false}
 
 logging:
   level:
@@ -123,6 +218,10 @@ medicloud:
   security:
     # Proxies que anaden su salto a X-Forwarded-For (Caddy o nginx delante del backend).
     # Lo usa RateLimitingFilter para saber que entrada de la cabecera es de fiar.
+    # IMPORTANTE: con la API expuesta SIN proxy delante hay que fijar APP_TRUSTED_PROXY_COUNT=0;
+    # con el valor por defecto (1) cualquiera puede falsificar X-Forwarded-For y obtener un
+    # cubo de limite de peticiones nuevo en cada intento. Con Caddy/nginx delante el valor es 1.
+    # (El limite de intentos fallidos de login por cuenta no depende de este valor.)
     trusted-proxy-count: ${APP_TRUSTED_PROXY_COUNT:1}
     # Sin fallback a proposito: si falta la variable, la aplicacion NO debe arrancar.
     # Un default aqui significaria cifrar datos clinicos con una llave publicada en el

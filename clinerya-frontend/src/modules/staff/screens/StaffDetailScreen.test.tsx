@@ -23,7 +23,7 @@ vi.mock("@modules/staff/screens/StaffPermissionsScreen", () => ({
   </div>
 }));
 
-const staff = [{ staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Elena Ruiz" }];
+const staff = [{ staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Elena Ruiz", attendsPatients: false, practitioner: false }];
 const permissions = { staffId: "staff-1", role: "DOCTOR", permissions: [
   { permission: "VIEW_AGENDA", enabled: true }, { permission: "MANAGE_AGENDA", enabled: false }
 ] };
@@ -58,7 +58,7 @@ describe("StaffDetailScreen", () => {
   afterEach(() => cleanup());
 
   it("loads and sorts the operational summary and filters payroll to the employee", async () => {
-    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} onBack={vi.fn()} />);
+    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} canManagePermissions onStaffChanged={vi.fn()} onBack={vi.fn()} />);
 
     expect(await screen.findByRole("heading", { name: "Elena Ruiz" })).toBeTruthy();
     expect(api.staffApi.getPermissions).toHaveBeenCalledWith("clinic-1", "staff-1");
@@ -73,7 +73,7 @@ describe("StaffDetailScreen", () => {
   });
 
   it("supports opening permissions by keyboard and returning to the detail", async () => {
-    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} onBack={vi.fn()} />);
+    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} canManagePermissions onStaffChanged={vi.fn()} onBack={vi.fn()} />);
     const accessCard = await screen.findByRole("button", { name: /Accesos efectivos/ });
     fireEvent.keyDown(accessCard, { key: "Enter" });
     expect(await screen.findByRole("heading", { name: "Permisos del empleado" })).toBeTruthy();
@@ -85,17 +85,17 @@ describe("StaffDetailScreen", () => {
 
   it("shows the loading and missing employee states with a back action", async () => {
     const onBack = vi.fn();
-    const { rerender } = render(<StaffDetailScreen clinicId="clinic-1" staff={[]} staffId="staff-1" staffLoading onBack={onBack} />);
+    const { rerender } = render(<StaffDetailScreen clinicId="clinic-1" staff={[]} staffId="staff-1" staffLoading canManagePermissions onStaffChanged={vi.fn()} onBack={onBack} />);
     expect(screen.getByRole("heading", { name: "Cargando empleado..." })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Volver al directorio" }));
     expect(onBack).toHaveBeenCalledTimes(1);
-    rerender(<StaffDetailScreen clinicId="clinic-1" staff={[]} staffId="staff-1" staffLoading={false} onBack={onBack} />);
+    rerender(<StaffDetailScreen clinicId="clinic-1" staff={[]} staffId="staff-1" staffLoading={false} canManagePermissions onStaffChanged={vi.fn()} onBack={onBack} />);
     expect(screen.getByRole("heading", { name: "Empleado no encontrado" })).toBeTruthy();
   });
 
   it("reports a backend read failure and renders the empty-state summaries", async () => {
     vi.mocked(api.staffApi.listAttendance).mockRejectedValue(new Error("sin conexión"));
-    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} onBack={vi.fn()} />);
+    render(<StaffDetailScreen clinicId="clinic-1" staff={staff} staffId="staff-1" staffLoading={false} canManagePermissions onStaffChanged={vi.fn()} onBack={vi.fn()} />);
     expect(await screen.findByText("Ocurrió un error inesperado.")).toBeTruthy();
     expect(screen.getByText("No tiene accesos habilitados.")).toBeTruthy();
     expect(screen.getByText("Aun no hay una linea de nomina para este empleado.")).toBeTruthy();

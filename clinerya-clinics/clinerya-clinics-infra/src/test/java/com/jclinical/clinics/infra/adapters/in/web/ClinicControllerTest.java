@@ -35,11 +35,12 @@ class ClinicControllerTest {
     void createsClinicAndProvisionsDefaultPettyCash() {
         when(currentUser.getCurrentUserId()).thenReturn(owner);
         when(manage.createClinic(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any())).thenReturn(clinic());
+                any(), any(), any())).thenReturn(clinic());
 
         var response = controller.createClinic(new CreateClinicRequest("Clínica Norte", "norte@example.test",
                 "America/Mexico_City", "Clínica Norte SA", "ABC010101AAA", "601", "Reforma 1", "Centro",
-                "Monterrey", "Nuevo León", "64000", "8112345678", "COFEPRIS-1", "Dra. Pérez", "1234567"));
+                "Monterrey", "Nuevo León", "64000", "8112345678", "COFEPRIS-1", "Dra. Pérez", "1234567",
+                true, null, null));
 
         assertEquals(201, response.getStatusCode().value());
         assertEquals(clinicId, response.getBody().id());

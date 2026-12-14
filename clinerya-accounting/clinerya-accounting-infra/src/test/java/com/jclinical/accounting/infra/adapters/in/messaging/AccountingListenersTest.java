@@ -2,6 +2,8 @@ package com.jclinical.accounting.infra.adapters.in.messaging;
 
 import com.jclinical.accounting.domain.model.JournalEntry;
 import com.jclinical.accounting.domain.ports.in.ManageJournalUseCase;
+import com.jclinical.accounting.infra.config.AccountingRabbitConfig;
+import com.jclinical.core.events.TicketVoidedEvent;
 import com.jclinical.core.events.CashExpenseRegisteredEvent;
 import com.jclinical.core.events.CashExpenseVoidedEvent;
 import com.jclinical.core.events.ConsumoConciliadoEvent;
@@ -11,12 +13,15 @@ import com.jclinical.core.events.PurchaseOrderCreatedEvent;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import org.springframework.amqp.rabbit.annotation.RabbitListener;
 
 class AccountingListenersTest {
 
@@ -92,5 +97,22 @@ class AccountingListenersTest {
         verify(journal).recordPaymentRegistered(payment);
         verify(journal).recordPurchaseOrderCreated(purchaseOrder);
         verify(journal).recordSupplyWasted(waste);
+    }
+
+    @Test
+    void ticketVoidedListenerIsBoundToItsQueueAndDelegatesTheReversal() throws NoSuchMethodException {
+        TicketVoidedEvent event = new TicketVoidedEvent(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), java.math.BigDecimal.TEN, java.math.BigDecimal.ZERO, List.of(), true, LocalDateTime.now());
+        ManageJournalUseCase journalUseCase = org.mockito.Mockito.mock(ManageJournalUseCase.class);
+        org.mockito.Mockito.when(journalUseCase.recordTicketVoided(event)).thenReturn(Optional.empty());
+        TicketVoidedListener listener = new TicketVoidedListener(journalUseCase);
+
+        RabbitListener annotation = TicketVoidedListener.class
+                .getMethod("onTicketVoided", TicketVoidedEvent.class).getAnnotation(RabbitListener.class);
+        assertNotNull(annotation);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(
+                new String[] {AccountingRabbitConfig.TICKET_VOIDED_QUEUE}, annotation.queues());
+        listener.onTicketVoided(event);
+        org.mockito.Mockito.verify(journalUseCase).recordTicketVoided(event);
     }
 }

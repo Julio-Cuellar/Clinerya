@@ -32,6 +32,8 @@ const STATUS_LABELS: Record<string, string> = {
 
 const moduleSummary: Record<Exclude<ModuleKey, "dashboard">, string> = {
   agenda: "Agenda diaria, doctores y citas por confirmar.",
+  solicitudes: "Citas que los pacientes pidieron por WhatsApp.",
+  chats: "Conversaciones del asistente de WhatsApp.",
   consultorios: "Espacios de atención, estado y disponibilidad de la clínica.",
   atencion: "Atención médica, notas SOAP, recetas y consumos.",
   pacientes: "Directorio clínico y datos administrativos.",
@@ -337,16 +339,6 @@ export function DashboardScreen({
           </small>
         </div>
         <div className="dashboard-quick-actions">
-          <button
-            className="icon-btn"
-            type="button"
-            title="Actualizar dashboard"
-            aria-label="Actualizar dashboard"
-            disabled={dashboardLoading}
-            onClick={() => setRefreshVersion((version) => version + 1)}
-          >
-            <IconRefresh className={dashboardLoading ? "is-spinning" : ""} size={18} />
-          </button>
           {allowedModules.has("agenda") && canWriteModule(userPermissions, "agenda") && (
             <button className="btn primary" type="button" onClick={() => onNavigateModule("agenda")}>
               <IconCalendar size={18} /> Nueva cita

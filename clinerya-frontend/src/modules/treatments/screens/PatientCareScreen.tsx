@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { priceLabel } from "../logic/catalogRules";
 import {
   IconAlertCircle,
   IconArrowLeft,
@@ -339,7 +340,7 @@ export function PatientCareScreen({
       if (existing) {
         return prev.map((item) => (item.catalogItemId === catalogItemId ? { ...item, quantity: item.quantity + quantity } : item));
       }
-      return [...prev, { catalogItemId, name: serviceObj.name, price: serviceObj.defaultPrice, quantity }];
+      return [...prev, { catalogItemId, name: serviceObj.name, price: serviceObj.defaultPrice ?? 0, quantity }];
     });
 
     setAdditionalPlannedMaterials((previous) => {
@@ -1077,7 +1078,7 @@ export function PatientCareScreen({
                           <IconClipboardCheck size={20} style={{ color: "var(--color-primary)" }} /> Tratamiento programado para esta consulta
                         </h3>
                         <span style={{ fontSize: "12px", color: "var(--color-text-2)" }}>
-                          Verifica lo estimado en la cotizaciÃ³n contra lo utilizado durante la atenciÃ³n.
+                          Verifica lo estimado en la cotización contra lo utilizado durante la atención.
                         </span>
                       </div>
                       <span className={`badge ${plannedQuotationItem.progressStatus === "COMPLETED" ? "success" : "neutral"}`}>
@@ -1158,7 +1159,7 @@ export function PatientCareScreen({
                         <option value="">Seleccionar servicio del catálogo...</option>
                         {catalogServices.map((service) => (
                           <option key={service.id} value={service.id}>
-                            {service.name} - ${service.defaultPrice} {service.category ? `(${service.category})` : ""}
+                            {service.name} - {priceLabel(service)} {service.category ? `(${service.category})` : ""}
                           </option>
                         ))}
                       </select>

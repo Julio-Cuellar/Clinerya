@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+/** Cableado de los servicios de plan de billing y de su bandeja de salida de eventos. */
 @Configuration
 public class BillingDomainConfig {
 

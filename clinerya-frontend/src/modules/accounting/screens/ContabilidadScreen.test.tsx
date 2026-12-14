@@ -14,7 +14,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     getTrialBalance: empty(), getWasteReport: empty(), getIncomeStatement: empty(), listBankAccountMovements: empty(),
     createJournalEntry: empty(), createOpeningBalances: empty(), createBankAccount: empty(), updateBankAccount: empty(),
     transferFunds: empty(), correctBankAccountBalance: empty(), deactivateBankAccount: empty()
-  } };
+  }, digitalPaymentsApi: { list: empty(), summary: empty(), detail: empty() } };
 });
 
 const report = {
@@ -63,6 +63,36 @@ describe("ContabilidadScreen reports and navigation", () => {
     }
     const dates = screen.getAllByDisplayValue(/2025|20\d\d/);
     expect(dates.length).toBeGreaterThan(0);
+  });
+
+  it("navigates to the read-only digital payments route", async () => {
+    vi.mocked(api.digitalPaymentsApi.list).mockResolvedValue({ rows: [], total: 0, page: 0, size: 20 } as never);
+    vi.mocked(api.digitalPaymentsApi.summary).mockResolvedValue({ byStatus: {}, readyJobs: 0, inFlightJobs: 0, oldestReadyAgeSeconds: 0, openCases: 0 } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic permissions={["VIEW_ACCOUNTING"]} />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Pagos digitales" }));
+    expect(window.location.pathname).toBe("/contabilidad/pagos-digitales");
+    expect(await screen.findByRole("heading", { name: "Pagos digitales" })).toBeTruthy();
+  });
+
+  it("reads an intent id from the digital payment detail route", async () => {
+    window.history.replaceState({}, "", "/contabilidad/pagos-digitales/intent-42");
+    const row = {
+      intentId: "intent-42", requestId: "request-42", patientId: "patient-42", status: "ISSUED", attemptNumber: 1,
+      amountCents: 5000, channel: "CODI", failureReason: null, lastCauseCode: null, lastHttpStatus: null, jobState: "DONE",
+      createdAt: "2026-12-13T10:00:00Z", updatedAt: "2026-12-13T10:01:00Z", expiresAt: null
+    };
+    vi.mocked(api.digitalPaymentsApi.list).mockResolvedValue({ rows: [], total: 0, page: 0, size: 20 } as never);
+    vi.mocked(api.digitalPaymentsApi.summary).mockResolvedValue({ byStatus: {}, readyJobs: 0, inFlightJobs: 0, oldestReadyAgeSeconds: 0, openCases: 0 } as never);
+    vi.mocked(api.digitalPaymentsApi.detail).mockResolvedValue({ row, maskedChargeRef: "••••ab12", errorSummary: null, messagesAvailable: false, timeline: [], allowedActions: [] } as never);
+    render(<ContabilidadScreen clinicId="c1" hasClinic permissions={["VIEW_ACCOUNTING"]} />);
+    expect(await screen.findByRole("heading", { name: "intent-42" })).toBeTruthy();
+    expect(api.digitalPaymentsApi.detail).toHaveBeenCalledWith("c1", "intent-42");
+  });
+
+  it("hides the digital payments tab without VIEW_ACCOUNTING", async () => {
+    render(<ContabilidadScreen clinicId="c1" hasClinic permissions={[]} />);
+    await screen.findByRole("tab", { name: "Resumen" });
+    expect(screen.queryByRole("tab", { name: "Pagos digitales" })).toBeNull();
   });
 
   it("renders an empty state without clinic and avoids backend calls", () => {

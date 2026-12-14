@@ -43,9 +43,12 @@ class ExternalCalendarEventHandlingTest {
         UUID eventId = UUID.randomUUID();
         LocalDateTime start = LocalDateTime.now();
         LocalDateTime end = start.plusHours(1);
-        listener.onAppointmentScheduled(new AppointmentScheduledEvent(eventId, clinicId, appointmentId, staffId, start, end, start));
-        listener.onAppointmentRescheduled(new AppointmentRescheduledEvent(eventId, clinicId, appointmentId, start, end, start));
-        listener.onAppointmentCancelled(new AppointmentCancelledEvent(eventId, clinicId, appointmentId, start));
+        listener.onAppointmentScheduled(new AppointmentScheduledEvent(eventId, clinicId, appointmentId, staffId, start, end, start,
+                null, null, null, null, null));
+        listener.onAppointmentRescheduled(new AppointmentRescheduledEvent(eventId, clinicId, appointmentId, start, end, start,
+                null, null, null, null));
+        listener.onAppointmentCancelled(new AppointmentCancelledEvent(eventId, clinicId, appointmentId, start,
+                null, null, null, null));
         listener.onAppointmentDeleted(new AppointmentDeletedEvent(eventId, clinicId, appointmentId, staffId, "google-1", start));
 
         verify(syncOrchestrator).onAppointmentScheduled(clinicId, appointmentId, staffId, start, end);

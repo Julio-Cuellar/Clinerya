@@ -10,7 +10,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
   return { ...actual, staffApi: { ...actual.staffApi, getPermissions: vi.fn(), updatePermissions: vi.fn() } };
 });
 
-const employee = { staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Elena Ruiz" };
+const employee = { staffId: "staff-1", clinicId: "clinic-1", userId: "user-1", role: "DOCTOR", fullName: "Elena Ruiz", attendsPatients: false, practitioner: false };
 const summary = { staffId: "staff-1", role: "DOCTOR", permissions: [
   { permission: "VIEW_DASHBOARD", overrideState: "INHERIT", enabled: true },
   { permission: "MANAGE_AGENDA", overrideState: "INHERIT", enabled: false },

@@ -15,4 +15,7 @@ public interface MaterialRepositoryPort {
     Optional<Material> findByIdAndClinicIdForUpdate(UUID materialId, UUID clinicId);
 
     List<Material> findByClinicId(UUID clinicId, boolean includeInactive);
+
+    boolean existsByClinicIdAndInternalCodeExcludingMaterialId(
+            UUID clinicId, String internalCode, UUID excludedMaterialId);
 }

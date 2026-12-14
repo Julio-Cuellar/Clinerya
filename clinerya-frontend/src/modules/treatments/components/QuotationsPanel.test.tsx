@@ -47,8 +47,8 @@ const draft = {
   grandTotal: 900, createdAt: "2026-01-10T00:00:00", updatedAt: "2026-01-10T00:00:00", items: []
 } as QuotationResponse;
 const accepted = { ...draft, id: "q-accepted", status: "ACCEPTED" as const, grandTotal: 1200 };
-const activeCatalog = { id: "s1", clinicId: "c1", name: "Limpieza", defaultPrice: 500, active: true, materials: [], createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00" } as TreatmentCatalogItemResponse;
-const inactiveCatalog = { id: "s2", clinicId: "c1", name: "Archivado", defaultPrice: 400, active: false, materials: [], createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00" } as TreatmentCatalogItemResponse;
+const activeCatalog = { id: "s1", clinicId: "c1", name: "Limpieza", defaultPrice: 500, active: true, materials: [], pricingType: "FIXED" as const, availableInAssistant: false, createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00" } as TreatmentCatalogItemResponse;
+const inactiveCatalog = { id: "s2", clinicId: "c1", name: "Archivado", defaultPrice: 400, active: false, materials: [], pricingType: "FIXED" as const, availableInAssistant: false, createdAt: "2026-01-01T00:00:00", updatedAt: "2026-01-01T00:00:00" } as TreatmentCatalogItemResponse;
 
 describe("QuotationsPanel", () => {
   beforeEach(() => {

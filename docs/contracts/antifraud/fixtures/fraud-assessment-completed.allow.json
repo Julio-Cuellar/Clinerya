@@ -1,0 +1,13 @@
+{
+    "schemaVersion": "1.0",
+    "eventId": "c8c0483e-8775-5925-a85e-93745ae7a490",
+    "correlationEventId": "aaaa1111-1111-4111-8111-111111111101",
+    "paymentIntentId": "7f3c9d10-2222-4444-8888-1234567890cd",
+    "clinicId": "2c8e1a40-1111-4444-8888-1234567890ab",
+    "stage": "POST_WEBHOOK",
+    "decision": "ALLOW",
+    "score": 0,
+    "policyVersion": "v1.0.0",
+    "reasonCodes": [],
+    "evaluatedAt": "2026-12-09T15:35:10.085Z"
+}

@@ -3,6 +3,7 @@ package com.jclinical.billing.infra.adapters.in.web;
 import com.jclinical.billing.domain.stripe.SubscriptionRecord;
 import com.jclinical.billing.domain.stripe.SubscriptionRepositoryPort;
 import com.jclinical.billing.infra.adapters.in.web.dto.CheckoutRequestBody;
+import com.jclinical.billing.infra.adapters.in.web.dto.TrialResponse;
 import com.jclinical.billing.infra.adapters.in.web.dto.UrlResponse;
 import com.jclinical.billing.infra.adapters.out.stripe.CheckoutCommand;
 import com.jclinical.billing.infra.adapters.out.stripe.InvoiceSummary;
@@ -54,17 +55,43 @@ public class BillingController {
         this.frontendBaseUrl = frontendBaseUrl;
     }
 
+    /**
+     * Crea la sesión de Stripe Checkout del plan elegido (solo el titular). La prueba de 14 días se incluye
+     * únicamente si la clínica nunca tuvo una suscripción. El plan no se activa aquí: lo hace el webhook
+     * {@code invoice.paid}.
+     *
+     * @param idempotencyKey clave opcional para que un reintento no cree otra sesión; se genera una si falta
+     * @return la URL de Stripe a la que se redirige al titular
+     */
     @PostMapping("/checkout")
     public ResponseEntity<UrlResponse> checkout(
             @PathVariable UUID clinicId,
             @RequestBody CheckoutRequestBody body,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         requireOwner(clinicId);
-        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers(), body.storageGib());
+        CheckoutCommand command = new CheckoutCommand(clinicId, ClinicPlanCode.fromText(body.planCode()), body.extraUsers(), body.storageGib(),
+                trialAvailable(clinicId));
         String key = idempotencyKey == null || idempotencyKey.isBlank() ? UUID.randomUUID().toString() : idempotencyKey.trim();
         return ResponseEntity.ok(new UrlResponse(gateway.createCheckoutUrl(command, key)));
     }
 
+    /** Si el próximo Checkout incluye la prueba de 14 días: solo antes de la primera suscripción de la clínica. */
+    @GetMapping("/trial")
+    public ResponseEntity<TrialResponse> trial(@PathVariable UUID clinicId) {
+        requireOwner(clinicId);
+        return ResponseEntity.ok(new TrialResponse(trialAvailable(clinicId)));
+    }
+
+    private boolean trialAvailable(UUID clinicId) {
+        return subscriptions.findByClinicId(clinicId).isEmpty();
+    }
+
+    /**
+     * Abre el portal de facturación de Stripe (solo el titular) para cambiar de plan, actualizar la tarjeta
+     * o cancelar. Los cambios llegan después por webhook.
+     *
+     * @throws IllegalStateException si la clínica todavía no tiene una suscripción en Stripe
+     */
     @PostMapping("/portal")
     public ResponseEntity<UrlResponse> portal(@PathVariable UUID clinicId) {
         requireOwner(clinicId);

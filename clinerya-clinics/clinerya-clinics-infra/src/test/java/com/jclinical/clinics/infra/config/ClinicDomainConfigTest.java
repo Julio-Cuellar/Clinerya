@@ -39,7 +39,8 @@ class ClinicDomainConfigTest {
         var assignments = mock(ClinicRoomStaffAssignmentRepositoryPort.class);
         var permission = mock(StaffPermissionCheckerPort.class);
         var onboard = config.onboardClinicUseCase(clinicRepo, staffRepo, doctorRepo);
-        var manage = config.manageClinicUseCase(clinicRepo, staffRepo, doctorRepo, permission);
+        var manage = config.manageClinicUseCase(clinicRepo, staffRepo, doctorRepo, permission,
+                mock(com.jclinical.staff.domain.ports.in.ManageClinicStaffUseCase.class));
 
         assertNotNull(onboard);
         assertSame(manage, config.getClinicSettingsUseCase(manage));

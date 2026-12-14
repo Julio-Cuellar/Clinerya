@@ -8,14 +8,28 @@ import type {
   UserProfile
 } from "@modules/auth/types";
 import type {
+  DigitalPaymentDetail,
+  DigitalPaymentsPage,
+  DigitalPaymentsSummary,
+  PaymentStaffActionResponse,
+  PaymentStaffActionView
+} from "@modules/accounting/digital-payments/types";
+import type {
   ClinicResponse,
   ClinicRoomStaffAssignmentResponse,
+  CompleteClinicSetupRequest,
   CreateClinicRequest,
   UpdateClinicRequest,
   UpdateClinicSpecialtyRequest
 } from "@modules/clinics/types";
 import type { AssignPlanRequest, ClinicPlan, InvoiceSummary, PlanCatalog, PlanUsage } from "@modules/billing/types";
-import type { PatientResponse, RegisterPatientRequest, UpdatePatientRequest } from "@modules/patients/types";
+import type {
+  ContactConsentRequest,
+  ContactConsentTextResponse,
+  PatientResponse,
+  RegisterPatientRequest,
+  UpdatePatientRequest
+} from "@modules/patients/types";
 import type {
   AttachmentMeta,
   ClinicalNoteResponse,
@@ -108,11 +122,40 @@ import type {
   VoidTicketRequest
 } from "@modules/cash/types";
 import type {
+  AgentProvider,
+  AppointmentRequestView,
+  ChannelSettingsView,
+  ChatAccess,
+  ChatAttention,
+  ChatContact,
+  ChatMessage,
+  ChatSummary,
+  ConnectionTestResult,
+  DoctorChannelUpdate,
+  DoctorChannelView,
+  OnlineBookingSettings,
+  PromptMode,
+  SecretKind,
+  Slot,
+  TelegramConnectionTestResult,
+  TelegramSettingsView
+} from "@modules/automation/types";
+import type {
   ExternalAccessGrantResponse,
   InviteExternalAccessRequest,
   TemporaryShareView
 } from "@modules/collaboration/types";
 import type { NotificationListResponse } from "@modules/notifications/types";
+import type {
+  PeyAccountUpdate,
+  PeyBankAccount,
+  PeyConnectionTestResult,
+  PeyCredentialsUpdate,
+  PeySecretKind,
+  PeySettingsView,
+  DepositPolicyUpdate,
+  DepositPolicyView
+} from "@modules/payments/types";
 import type {
   BankAccountMovementResponse,
   BankAccountResponse,
@@ -136,6 +179,7 @@ import type {
   CalendarConnectionStatusResponse,
   ExternalCalendarEventResponse
 } from "@modules/agenda/integrationsTypes";
+import { createSessionRefresher, shouldRefresh } from "./sessionRefresh";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "/api";
 const ACCESS_TOKEN_KEY = "clinicloud.access_token";
@@ -172,8 +216,30 @@ export const sessionStore = {
   clear: () => {
     localStorage.removeItem(ACCESS_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+  },
+  /** Avisa cuando la sesion vence sin poder renovarse, para volver al login. Devuelve la baja. */
+  onSessionExpired: (listener: () => void) => {
+    expiryListeners.add(listener);
+    return () => {
+      expiryListeners.delete(listener);
+    };
   }
 };
+
+const expiryListeners = new Set<() => void>();
+
+/** Renovacion compartida: la usan request(), los fetch de archivos y el chat en vivo. */
+export const refreshSession = createSessionRefresher(
+  async () => {
+    const refreshed = await authApi.refresh();
+    sessionStore.setTokens(refreshed);
+    return refreshed.token;
+  },
+  () => {
+    sessionStore.clear();
+    expiryListeners.forEach((listener) => listener());
+  }
+);
 
 async function request<T>(path: string, options: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(options.headers);
@@ -201,15 +267,18 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
 
   if (!response.ok) {
     // Ya no se puede saber desde JS si hay un refresh token (vive en una cookie
-    // HttpOnly): se intenta siempre y, si no hay cookie valida, el backend responde
-    // 400 y el catch limpia la sesion.
-    if (response.status === 401 && retry && path !== "/v1/auth/refresh") {
+    // HttpOnly): se intenta siempre y, si no hay cookie valida, refreshSession avisa
+    // que la sesion vencio y la app vuelve al login.
+    if (retry && shouldRefresh(path, response.status)) {
+      let renewed = false;
       try {
-        const refreshed = await authApi.refresh();
-        sessionStore.setTokens(refreshed);
-        return request<T>(path, options, false);
+        await refreshSession();
+        renewed = true;
       } catch {
-        sessionStore.clear();
+        // Sesion vencida: ya se aviso; se lanza el error original abajo.
+      }
+      if (renewed) {
+        return request<T>(path, options, false);
       }
     }
     const apiError = payload as (ApiErrorBody & { code?: string }) | null;
@@ -222,6 +291,26 @@ async function request<T>(path: string, options: RequestInit = {}, retry = true)
   }
 
   return payload as T;
+}
+
+/**
+ * Para respuestas que no son JSON (subidas multipart, descargas de archivos): pone el token,
+ * y ante un 401 renueva con la misma renovacion compartida y reintenta una vez.
+ */
+async function authorizedFetch(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = sessionStore.getAccessToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers, credentials: "include" });
+  if (!retry || !shouldRefresh(path, response.status)) {
+    return response;
+  }
+  try {
+    await refreshSession();
+  } catch {
+    return response;
+  }
+  return authorizedFetch(path, init, false);
 }
 
 export const authApi = {
@@ -265,6 +354,8 @@ export const clinicsApi = {
     request<ClinicResponse>("/v1/clinics", { method: "POST", body: JSON.stringify(body) }),
   update: (clinicId: string, body: UpdateClinicRequest) =>
     request<ClinicResponse>(`/v1/clinics/${clinicId}`, { method: "PUT", body: JSON.stringify(body) }),
+  completeSetup: (clinicId: string, body: CompleteClinicSetupRequest) =>
+    request<ClinicResponse>(`/v1/clinics/${clinicId}/setup`, { method: "PUT", body: JSON.stringify(body) }),
   updateSpecialty: (clinicId: string, body: UpdateClinicSpecialtyRequest) =>
     request<ClinicResponse>(`/v1/clinics/${clinicId}/specialty`, {
       method: "PUT",
@@ -288,6 +379,8 @@ export const planApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(body)
     }),
+  // La prueba de 14 días solo aplica a la primera suscripción de la clínica (solo titular).
+  trialAvailability: (clinicId: string) => request<{ available: boolean }>(`/v1/clinics/${clinicId}/billing/trial`),
   invoices: (clinicId: string) => request<InvoiceSummary[]>(`/v1/clinics/${clinicId}/billing/invoices`),
   openBillingPortal: (clinicId: string) =>
     request<{ url: string }>(`/v1/clinics/${clinicId}/billing/portal`, { method: "POST" }),
@@ -303,7 +396,10 @@ export const patientsApi = {
     request<PatientResponse>("/v1/patients", { method: "POST", body: JSON.stringify(body) }),
   update: (patientId: string, body: UpdatePatientRequest) =>
     request<PatientResponse>(`/v1/patients/${patientId}`, { method: "PUT", body: JSON.stringify(body) }),
-  remove: (patientId: string) => request<void>(`/v1/patients/${patientId}`, { method: "DELETE" })
+  remove: (patientId: string) => request<void>(`/v1/patients/${patientId}`, { method: "DELETE" }),
+  contactConsentText: () => request<ContactConsentTextResponse>("/v1/patients/contact-consent-text"),
+  recordContactConsent: (patientId: string, body: ContactConsentRequest) =>
+    request<PatientResponse>(`/v1/patients/${patientId}/contact-consent`, { method: "PUT", body: JSON.stringify(body) })
 };
 
 export const historyTemplatesApi = {
@@ -839,12 +935,9 @@ export const attachmentsApi = {
   upload: async (patientId: string, clinicId: string, elementId: string, file: File): Promise<AttachmentMeta> => {
     const formData = new FormData();
     formData.append("file", file);
-    const headers = new Headers();
-    const token = sessionStore.getAccessToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(
-      `${API_BASE_URL}/v1/patients/${patientId}/attachments?clinicId=${encodeURIComponent(clinicId)}&elementId=${encodeURIComponent(elementId)}`,
-      { method: "POST", headers, body: formData }
+    const response = await authorizedFetch(
+      `/v1/patients/${patientId}/attachments?clinicId=${encodeURIComponent(clinicId)}&elementId=${encodeURIComponent(elementId)}`,
+      { method: "POST", body: formData }
     );
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
@@ -856,10 +949,7 @@ export const attachmentsApi = {
   remove: (patientId: string, attachmentId: string) =>
     request<void>(`/v1/patients/${patientId}/attachments/${attachmentId}`, { method: "DELETE" }),
   downloadBlob: async (patientId: string, attachmentId: string): Promise<Blob> => {
-    const headers = new Headers();
-    const token = sessionStore.getAccessToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(`${API_BASE_URL}/v1/patients/${patientId}/attachments/${attachmentId}/content`, { headers });
+    const response = await authorizedFetch(`/v1/patients/${patientId}/attachments/${attachmentId}/content`);
     if (!response.ok) throw new ApiClientError("No se pudo descargar el archivo.", response.status);
     return response.blob();
   }
@@ -958,6 +1048,17 @@ export const staffApi = {
       method: "PUT",
       body: JSON.stringify({ permissions })
     }),
+  getClinicalPractice: (clinicId: string, staffId: string) =>
+    request<ClinicalPracticeResponse>(`/v1/clinics/${clinicId}/staff/${staffId}/clinical-practice`),
+  updateClinicalPractice: (
+    clinicId: string,
+    staffId: string,
+    body: { attendsPatients: boolean; cedulaProfesional?: string }
+  ) =>
+    request<ClinicalPracticeResponse>(`/v1/clinics/${clinicId}/staff/${staffId}/clinical-practice`, {
+      method: "PUT",
+      body: JSON.stringify(body)
+    }),
   remove: (clinicId: string, staffId: string) =>
     request<void>(`/v1/clinics/${clinicId}/staff/${staffId}`, {
       method: "DELETE"
@@ -1054,6 +1155,19 @@ export interface ClinicStaffResponse {
   userId: string;
   role: string;
   fullName: string;
+  /** Solo significa algo para roles administrativos; un DOCTOR atiende pacientes por su rol. */
+  attendsPatients: boolean;
+  /** Atiende pacientes (DOCTOR, o administrador con la bandera): agenda, consultorios y expediente. */
+  practitioner: boolean;
+}
+
+export interface ClinicalPracticeResponse {
+  staffId: string;
+  role: string;
+  attendsPatients: boolean;
+  practitioner: boolean;
+  cedulaProfesional?: string | null;
+  credentialStatus?: string | null;
 }
 
 export type StaffPermission =
@@ -1133,6 +1247,8 @@ export interface StaffPermissionItem {
   enabled: boolean;
   /** Falso cuando el plan de la clinica no incluye el permiso (no se puede conceder). */
   includedInPlan?: boolean;
+  /** No admite ajuste manual: superadministrador, o permiso clínico de un administrador. */
+  locked: boolean;
 }
 
 export interface StaffPermissionSummary {
@@ -1428,16 +1544,171 @@ export const systemConfigsApi = {
       body: JSON.stringify({ value, description })
     }),
   downloadBackup: async (): Promise<Blob> => {
-    const headers = new Headers();
-    const token = sessionStore.getAccessToken();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(`${API_BASE_URL}/v1/system-configs/backups/trigger`, { method: "POST", headers });
+    const response = await authorizedFetch("/v1/system-configs/backups/trigger", { method: "POST" });
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
       throw new ApiClientError(payload?.message ?? "No se pudo descargar el respaldo.", response.status);
     }
     return response.blob();
   }
+};
+
+const putJson = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+const postJson = (body?: unknown): RequestInit => ({ method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+const peySettingsBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/pey/settings`;
+
+export const peySettingsApi = {
+  get: (clinicId: string) => request<PeySettingsView>(peySettingsBase(clinicId)),
+  updateCredentials: (clinicId: string, body: PeyCredentialsUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/credentials`, putJson(body)),
+  updateAccount: (clinicId: string, body: PeyAccountUpdate) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/account`, putJson(body)),
+  removeSecret: (clinicId: string, kind: PeySecretKind) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/secrets/${kind}`, { method: "DELETE" }),
+  rotateWebhookKey: (clinicId: string) =>
+    request<PeySettingsView>(`${peySettingsBase(clinicId)}/webhook-key`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<PeyConnectionTestResult>(`${peySettingsBase(clinicId)}/test-connection`, postJson()),
+  listBankAccounts: (clinicId: string) =>
+    request<PeyBankAccount[]>(`${peySettingsBase(clinicId)}/bank-accounts`)
+};
+
+const depositPolicyBase = (clinicId: string) => `/v1/clinics/${clinicId}/payments/settings/deposit-policy`;
+export const depositPolicyApi = {
+  get: (clinicId: string) => request<DepositPolicyView>(depositPolicyBase(clinicId)),
+  save: (clinicId: string, body: DepositPolicyUpdate) =>
+    request<DepositPolicyView>(depositPolicyBase(clinicId), putJson(body))
+};
+
+const digitalPaymentsBase = (clinicId: string) => `/v1/clinics/${encodeURIComponent(clinicId)}/payments/digital`;
+export const digitalPaymentsApi = {
+  list: (clinicId: string, query: URLSearchParams) =>
+    request<DigitalPaymentsPage>(`${digitalPaymentsBase(clinicId)}?${query.toString()}`),
+  summary: (clinicId: string) =>
+    request<DigitalPaymentsSummary>(`${digitalPaymentsBase(clinicId)}/summary`),
+  detail: (clinicId: string, intentId: string) =>
+    request<DigitalPaymentDetail>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}`),
+  resendQr: (clinicId: string, intentId: string, body: { confirmedAmountCents: number; note?: string }, idempotencyKey: string) =>
+    request<PaymentStaffActionResponse>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}/actions/resend-qr`, {
+      ...postJson(body), headers: { "Idempotency-Key": idempotencyKey }
+    }),
+  actionStatus: (clinicId: string, intentId: string, actionId: string) =>
+    request<PaymentStaffActionView>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}/actions/${encodeURIComponent(actionId)}`)
+};
+
+// ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------
+
+const automationBase = (clinicId: string) => `/v1/clinics/${clinicId}/automation`;
+
+/** Ajustes del asistente (nombre, preguntas frecuentes, compartir precios) y si esta encendido. */
+export interface AssistantProfileBody {
+  assistantName: string | null;
+  faq: string | null;
+  showPrices: boolean;
+  remindersEnabled: boolean;
+  reminderHoursBefore: number;
+  reminderTemplateName: string | null;
+}
+
+export const assistantProfileApi = {
+  get: (clinicId: string) => request<AssistantProfileBody>(`${automationBase(clinicId)}/assistant-profile`),
+  update: (clinicId: string, body: AssistantProfileBody) =>
+    request<AssistantProfileBody>(`${automationBase(clinicId)}/assistant-profile`, putJson(body)),
+  status: (clinicId: string) => request<{ enabled: boolean }>(`${automationBase(clinicId)}/assistant-status`)
+};
+
+export const whatsAppSettingsApi = {
+  get: (clinicId: string) => request<ChannelSettingsView>(`${automationBase(clinicId)}/settings`),
+  updateWhatsApp: (
+    clinicId: string,
+    body: { phoneNumberId: string; businessAccountId: string; accessToken: string; appSecret: string }
+  ) => request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/whatsapp`, putJson(body)),
+  updateAgent: (clinicId: string, body: { provider: AgentProvider; model: string; apiKey?: string; acceptDataNotice?: boolean }) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/agent`, putJson(body)),
+  updateAssistant: (clinicId: string, body: { promptMode: PromptMode; customPrompt: string; chatRetentionMonths: number }) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/assistant`, putJson(body)),
+  updateTemplates: (clinicId: string, body: { patientTemplateName: string; doctorTemplateName: string; languageCode: string }) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/templates`, putJson(body)),
+  setEnabled: (clinicId: string, enabled: boolean) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/enabled`, putJson({ enabled })),
+  removeSecret: (clinicId: string, kind: SecretKind) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/secrets/${kind}`, { method: "DELETE" }),
+  regenerateVerifyToken: (clinicId: string) =>
+    request<ChannelSettingsView>(`${automationBase(clinicId)}/settings/verify-token`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<ConnectionTestResult>(`${automationBase(clinicId)}/settings/test-connection`, postJson())
+};
+
+export const telegramSettingsApi = {
+  get: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`),
+  updateCredentials: (clinicId: string, body: { botToken: string }) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/credentials`, putJson(body)),
+  connect: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/connect`, postJson()),
+  testConnection: (clinicId: string) =>
+    request<TelegramConnectionTestResult>(`${automationBase(clinicId)}/settings/telegram/test-connection`, postJson()),
+  rotateWebhookKey: (clinicId: string) =>
+    request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram/webhook-key`, postJson()),
+  remove: (clinicId: string) => request<TelegramSettingsView>(`${automationBase(clinicId)}/settings/telegram`, { method: "DELETE" })
+};
+
+export const doctorChannelsApi = {
+  getMine: (clinicId: string) => request<DoctorChannelView>(`${automationBase(clinicId)}/doctor-channels/me`),
+  updateMine: (clinicId: string, body: DoctorChannelUpdate) =>
+    request<DoctorChannelView>(`${automationBase(clinicId)}/doctor-channels/me`, putJson(body)),
+  get: (clinicId: string, staffId: string) =>
+    request<DoctorChannelView>(`${automationBase(clinicId)}/doctor-channels/${staffId}`),
+  update: (clinicId: string, staffId: string, body: DoctorChannelUpdate) =>
+    request<DoctorChannelView>(`${automationBase(clinicId)}/doctor-channels/${staffId}`, putJson(body))
+};
+
+export const appointmentRequestsApi = {
+  listPending: (clinicId: string) => request<AppointmentRequestView[]>(`/v1/clinics/${clinicId}/appointment-requests`),
+  proposableSlots: (clinicId: string, requestId: string) =>
+    request<Slot[]>(`/v1/clinics/${clinicId}/appointment-requests/${requestId}/proposable-slots`),
+  accept: (clinicId: string, requestId: string) =>
+    request<AppointmentRequestView>(`/v1/clinics/${clinicId}/appointment-requests/${requestId}/accept`, postJson()),
+  reject: (clinicId: string, requestId: string, reason: string) =>
+    request<AppointmentRequestView>(`/v1/clinics/${clinicId}/appointment-requests/${requestId}/reject`, postJson({ reason })),
+  propose: (clinicId: string, requestId: string, options: Slot[]) =>
+    request<AppointmentRequestView>(`/v1/clinics/${clinicId}/appointment-requests/${requestId}/propose`, postJson({ options }))
+};
+
+export const whatsAppChatsApi = {
+  list: (clinicId: string) => request<ChatSummary[]>(`${automationBase(clinicId)}/chats`),
+  /** Sin opciones: la ultima pagina. {before}: mensajes anteriores. {after}: los que llegaron despues (chat abierto). */
+  messages: (clinicId: string, phone: string, page: { before?: string; after?: string } = {}) => {
+    const query = page.after ? `?after=${encodeURIComponent(page.after)}` : page.before ? `?before=${encodeURIComponent(page.before)}` : "";
+    return request<ChatMessage[]>(`${automationBase(clinicId)}/chats/${encodeURIComponent(phone)}/messages${query}`);
+  },
+  accessLog: (clinicId: string, filters: { phone?: string; userId?: string; from?: string; to?: string }) => {
+    const query = new URLSearchParams(
+      Object.entries(filters).filter((entry): entry is [string, string] => Boolean(entry[1]))
+    ).toString();
+    return request<ChatAccess[]>(`${automationBase(clinicId)}/chat-access-log${query ? `?${query}` : ""}`);
+  },
+  /** Quien atiende el chat y hasta cuando WhatsApp permite escribirle. */
+  attention: (clinicId: string, phone: string) =>
+    request<ChatAttention>(`${automationBase(clinicId)}/chats/${encodeURIComponent(phone)}/attention`),
+  /** true: lo toma una persona (el agente calla); false: lo regresa al agente. */
+  setAttention: (clinicId: string, phone: string, human: boolean) =>
+    request<ChatAttention>(`${automationBase(clinicId)}/chats/${encodeURIComponent(phone)}/attention`, putJson({ human })),
+  /** Ficha breve de quien escribe (paciente registrado o numero desconocido). */
+  contact: (clinicId: string, phone: string) =>
+    request<ChatContact>(`${automationBase(clinicId)}/chats/${encodeURIComponent(phone)}/contact`),
+  sendMessage: (clinicId: string, phone: string, text: string) =>
+    request<void>(`${automationBase(clinicId)}/chats/${encodeURIComponent(phone)}/messages`, postJson({ text }))
+};
+
+export const onlineBookingSettingsApi = {
+  get: (clinicId: string) => request<OnlineBookingSettings>(`/v1/clinics/${clinicId}/online-booking/settings`),
+  updateSlotMinutes: (clinicId: string, minutes: number) =>
+    request<OnlineBookingSettings>(`/v1/clinics/${clinicId}/online-booking/settings/slot-minutes`, putJson({ minutes })),
+  updateDoctorLeadMinutes: (clinicId: string, doctorStaffId: string, minutes: number) =>
+    request<OnlineBookingSettings>(
+      `/v1/clinics/${clinicId}/online-booking/settings/doctors/${doctorStaffId}/lead-minutes`,
+      putJson({ minutes })
+    )
 };
 
 export function getFriendlyError(error: unknown) {

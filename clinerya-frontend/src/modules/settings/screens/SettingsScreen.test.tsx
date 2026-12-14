@@ -6,6 +6,15 @@ import * as api from "@shared/api/api";
 import type { UserProfile } from "@modules/auth/types";
 import { SettingsScreen } from "./SettingsScreen";
 
+const peyCard = vi.hoisted(() => vi.fn());
+
+vi.mock("@modules/payments/components/PeyPaymentsCard", () => ({
+  PeyPaymentsCard: (props: { clinicId: string; canManage: boolean }) => {
+    peyCard(props);
+    return <div>Cobros con Pey (CoDi)</div>;
+  }
+}));
+
 vi.mock("@shared/api/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@shared/api/api")>();
   return {
@@ -30,10 +39,10 @@ const user = {
   clinics: [{ id: "c1", name: "Clínica Central" }]
 } as UserProfile;
 
-function renderSettings() {
+function renderSettings(profile = user) {
   const setTheme = vi.fn();
   const setColorPalette = vi.fn();
-  render(<SettingsScreen clinicId="c1" userId="u1" user={user} theme="light" setTheme={setTheme} colorPalette="default" setColorPalette={setColorPalette} />);
+  render(<SettingsScreen clinicId="c1" userId="u1" user={profile} theme="light" setTheme={setTheme} colorPalette="default" setColorPalette={setColorPalette} />);
   return { setTheme, setColorPalette };
 }
 
@@ -114,13 +123,24 @@ describe("SettingsScreen workflows", () => {
     expect(await screen.findByText("Vincula tu agenda médica de la clínica con tu cuenta de Google Calendar.")).toBeTruthy();
   });
 
+  it.each([true, false])("mounts Pey in clinic integrations with MANAGE_INTEGRATIONS = %s", async (canManage) => {
+    const permissions = canManage ? ["MANAGE_INTEGRATIONS"] : ["MANAGE_AGENDA"];
+    renderSettings({ ...user, clinics: [{ ...user.clinics[0], permissions }] });
+    expect(peyCard).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
+    expect(screen.getByText("Cobros con Pey (CoDi)")).toBeTruthy();
+    expect(peyCard).toHaveBeenLastCalledWith({ clinicId: "c1", canManage });
+  });
+
   it("offers Google Calendar connection options and displays authorization errors", async () => {
     vi.mocked(api.integrationsApi.getGoogleCalendarAuthorizationUrl).mockRejectedValue(new Error("oauth unavailable"));
     renderSettings();
     await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
     await userEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     await userEvent.click(screen.getByRole("button", { name: /Solo citas próximas/ }));
-    expect(await screen.findByText("Ocurrió un error inesperado.")).toBeTruthy();
+    // El panel de WhatsApp (sin mocks aqui) tambien muestra el mensaje generico: se busca la alerta de Google.
+    const messages = await screen.findAllByText("Ocurrió un error inesperado.");
+    expect(messages.some((node) => node.classList.contains("alert"))).toBe(true);
     expect(api.integrationsApi.getGoogleCalendarAuthorizationUrl).toHaveBeenCalledWith("c1", "s1", false);
   });
 });

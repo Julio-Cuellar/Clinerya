@@ -10,7 +10,7 @@ class AppInfoControllerTest {
     void exposesServiceIdentityAndHealth() {
         AppInfoController.AppInfoResponse response = new AppInfoController().getInfo();
         assertEquals("Clinerya API", response.name());
-        assertEquals("0.9.0-beta.2", response.version());
+        assertEquals("0.10.0-beta.1", response.version());
         assertEquals("beta", response.environment());
         assertEquals("UP", response.status());
     }

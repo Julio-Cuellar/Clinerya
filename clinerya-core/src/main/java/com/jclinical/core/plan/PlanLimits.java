@@ -9,10 +9,12 @@ package com.jclinical.core.plan;
  */
 public record PlanLimits(Integer includedUsers, Integer maxRooms, Long includedStorageBytes) {
 
+    /** Verdadero si el plan no limita los consultorios. */
     public boolean unlimitedRooms() {
         return maxRooms == null;
     }
 
+    /** Verdadero si el plan no limita el almacenamiento. */
     public boolean unlimitedStorage() {
         return includedStorageBytes == null;
     }

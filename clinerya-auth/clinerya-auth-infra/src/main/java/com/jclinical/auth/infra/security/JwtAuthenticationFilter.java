@@ -30,11 +30,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         this.validateTokenUseCase = validateTokenUseCase;
     }
 
+    private static final String PEY_WEBHOOK_PREFIX = "/api/v1/public/payments/pey/webhook/";
+    private static final String TELEGRAM_WEBHOOK_PREFIX = "/api/v1/public/telegram/webhook/";
+
+    /** Oculta la clave de la URL del webhook de Pey: identifica a una clinica y no debe quedar en los logs. */
+    static String loggablePath(String uri) {
+        if (uri != null && uri.startsWith(PEY_WEBHOOK_PREFIX)) {
+            return PEY_WEBHOOK_PREFIX + "{clave}";
+        }
+        if (uri != null && uri.startsWith(TELEGRAM_WEBHOOK_PREFIX)) {
+            return TELEGRAM_WEBHOOK_PREFIX + "{clave}";
+        }
+        return uri;
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        String path = request.getRequestURI();
+        String path = loggablePath(request.getRequestURI());
         String method = request.getMethod();
         log.debug("JwtAuthenticationFilter interceptando petición: {} {}", method, path);
 

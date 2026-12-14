@@ -92,6 +92,7 @@ class AppointmentPermissionAuthorizationTest {
                 () -> service.transitionStatus(actingUserId, appointmentId, clinicId, AppointmentStatus.CANCELLED, "motivo", null));
 
         verify(appointmentRepository, never()).findByIdAndClinicId(any(), any());
+        verify(appointmentRepository, never()).findByIdAndClinicIdForUpdate(any(), any());
     }
 
     @Test

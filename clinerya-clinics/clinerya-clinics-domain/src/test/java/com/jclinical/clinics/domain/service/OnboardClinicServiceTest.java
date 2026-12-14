@@ -4,8 +4,6 @@ import com.jclinical.clinics.domain.model.Clinic;
 import com.jclinical.clinics.domain.ports.out.ClinicRepositoryPort;
 import com.jclinical.core.domain.ClinicSpecialty;
 import com.jclinical.staff.domain.model.ClinicStaff;
-import com.jclinical.staff.domain.model.DoctorCredentialStatus;
-import com.jclinical.staff.domain.model.DoctorProfile;
 import com.jclinical.staff.domain.model.StaffRole;
 import com.jclinical.staff.domain.ports.out.ClinicStaffRepositoryPort;
 import com.jclinical.staff.domain.ports.out.DoctorProfileRepositoryPort;
@@ -46,18 +44,15 @@ class OnboardClinicServiceTest {
     private final UUID ownerId = UUID.randomUUID();
 
     @Test
-    void createPendingClinicBuildsInactiveClinicStaffAndDoctorProfile() {
+    void createPendingClinicBuildsInactiveClinicAndStaffWithoutDoctorProfile() {
         service.createPendingClinic(ownerId, "ana@clinerya.test", "Ana Perez", "Clinica Sol");
 
         ArgumentCaptor<Clinic> clinicCaptor = ArgumentCaptor.forClass(Clinic.class);
         ArgumentCaptor<ClinicStaff> staffCaptor = ArgumentCaptor.forClass(ClinicStaff.class);
-        ArgumentCaptor<DoctorProfile> profileCaptor = ArgumentCaptor.forClass(DoctorProfile.class);
         verify(clinicRepository).save(clinicCaptor.capture());
         verify(clinicStaffRepository).save(staffCaptor.capture());
-        verify(doctorProfileRepository).save(profileCaptor.capture());
         Clinic clinic = clinicCaptor.getValue();
         ClinicStaff staff = staffCaptor.getValue();
-        DoctorProfile profile = profileCaptor.getValue();
 
         assertEquals(ownerId, clinic.getOwnerUserId());
         assertEquals("Clinica Sol", clinic.getName());
@@ -72,9 +67,8 @@ class OnboardClinicServiceTest {
         assertFalse(staff.isActive());
         assertNotNull(staff.getHireDate());
 
-        assertEquals(clinic.getId(), profile.getClinicId());
-        assertEquals(staff.getId(), profile.getClinicStaffId());
-        assertEquals(DoctorCredentialStatus.EN_TRAMITE, profile.getCredentialStatus());
+        // El titular nace solo administrando: el perfil medico se crea si indica que atiende pacientes.
+        verify(doctorProfileRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

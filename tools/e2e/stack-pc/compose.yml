@@ -1,0 +1,96 @@
+name: clinerya-impl
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_DB: clinerya_pc_e2e, POSTGRES_USER: postgres, POSTGRES_PASSWORD: root}
+    ports: ["55432:5432"]
+    volumes: ["pc_pg:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U postgres"], interval: 5s, timeout: 5s, retries: 20}
+  rabbitmq:
+    image: rabbitmq:management
+    ports: ["55672:5672","15673:15672"]
+    healthcheck: {test: ["CMD","rabbitmq-diagnostics","-q","ping"], interval: 10s, timeout: 10s, retries: 20}
+  antifraud:
+    build:
+      context: ${CLINERYA_PC_SOURCE:?Indica el worktree integrado}
+      dockerfile: clinerya-antifraud/antifraud.Dockerfile
+    environment:
+      ANTIFRAUD_SERVICE_TOKEN: test-antifraud-token-local-only
+    expose: ["8000"]
+  antifraud-worker:
+    build:
+      context: ${CLINERYA_PC_SOURCE:?Indica el worktree integrado}
+      dockerfile: clinerya-antifraud/antifraud.Dockerfile
+    command: ["python", "-m", "antifraud.worker"]
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ANTIFRAUD_EXCHANGE: jclinical.domain.events
+    restart: unless-stopped
+  backend:
+    build:
+      context: ${CLINERYA_PC_SOURCE:?Indica el worktree integrado}
+      dockerfile: /home/julio_jcode/Documentos/Clinerya-1/Dockerfile.backend
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      antifraud: {condition: service_started}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      MEDICLOUD_DB_URL: jdbc:postgresql://postgres:5432/clinerya_pc_e2e
+      MEDICLOUD_DB_USERNAME: postgres
+      MEDICLOUD_DB_PASSWORD: root
+      SPRING_RABBITMQ_HOST: rabbitmq
+      APP_DEV_SEED_ENABLED: "true"
+      APP_SHOWCASE_SEED_ENABLED: "false"
+      APP_EMAIL_VERIFICATION_ENABLED: "false"
+      LOGGING_LEVEL_COM_JCLINICAL_APP_DEV: WARN
+      GOOGLE_OAUTH_CLIENT_ID: dev-google-client-id
+      GOOGLE_OAUTH_CLIENT_SECRET: dev-google-client-secret
+      JAVA_TOOL_OPTIONS: -Xmx600m
+      APP_PAYMENTS_PEY_BASE_URL: http://127.0.0.1:18090
+      MEDICLOUD_SECURITY_ENCRYPTION_KEY: test-field-cipher-local-only-stack-pc
+      MEDICLOUD_SECURITY_KEY_STORE_DIR: /app/secrets
+      CLINERYA_ANTIFRAUD_BASE_URL: http://antifraud:8000
+      CLINERYA_ANTIFRAUD_SERVICE_TOKEN: test-antifraud-token-local-only
+      APP_PAYMENTS_CODI_ISSUANCE_ENABLED: "true"
+      APP_PAYMENTS_JOBS_ENABLED: "true"
+      APP_PAYMENTS_ANTIFRAUD_PATIENT_HMAC_SECRET: test-hmac-secret-local-only-0123456789
+      DEEPSEEK_BASE_URL: http://127.0.0.1:18091
+      OPENROUTER_BASE_URL: http://127.0.0.1:18091/api/v1
+      GEMINI_BASE_URL: http://127.0.0.1:18091
+      TELEGRAM_BASE_URL: http://127.0.0.1:18091
+      APP_PUBLIC_BASE_URL: https://clinerya-e2e.example.test
+    ports: ["18082:8082","15173:5173"]
+    volumes: ["pc_keys:/app/secrets"]
+  fakepey:
+    image: clinerya-impl-antifraud
+    command: ["python", "/fake/fake_pey.py", "/fake/fake_pey.log"]
+    environment:
+      FAKE_PEY_KEYS: pey_test_clinic_a_A001,pey_test_clinic_b_B002
+    network_mode: "service:backend"
+    volumes: ["./:/fake"]
+    depends_on: [backend]
+  fakeai:
+    image: clinerya-impl-antifraud
+    command: ["python", "/fake/fake_ai.py", "/fake/fake_ai.log"]
+    environment:
+      FAKE_DEEPSEEK_KEYS: deepseek_test_clinic_a,deepseek_test_clinic_b
+      FAKE_GEMINI_KEYS: gemini_test_clinic_a
+      FAKE_OPENROUTER_KEYS: openrouter_test_clinic_a
+      OPENROUTER_BASE_URL: http://127.0.0.1:18091/api/v1
+      FAKE_TELEGRAM_TOKENS: "123456:TEST-clinic-a,654321:TEST-clinic-b"
+    network_mode: "service:backend"
+    volumes: ["./:/fake"]
+    depends_on: [backend]
+  frontend:
+    build:
+      context: ${CLINERYA_PC_SOURCE:?Indica el worktree integrado}
+      dockerfile: /home/julio_jcode/Documentos/Clinerya-1/Dockerfile.frontend
+    network_mode: "service:backend"
+    depends_on: [backend]
+volumes:
+  pc_pg:
+  pc_keys:

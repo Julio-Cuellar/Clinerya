@@ -3,6 +3,7 @@ package com.jclinical.billing.infra.adapters.out.persistence;
 import com.jclinical.billing.domain.stripe.AppliedInvoicePort;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/** Registro de facturas ya aplicadas ({@code billing.stripe_applied_invoices}); evita conceder un pago dos veces. */
 public class JdbcAppliedInvoiceRepository implements AppliedInvoicePort {
 
     private final JdbcTemplate jdbc;

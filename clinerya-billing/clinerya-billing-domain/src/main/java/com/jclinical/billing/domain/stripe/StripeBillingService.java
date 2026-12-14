@@ -42,6 +42,14 @@ public class StripeBillingService {
         this.transactions = transactions;
     }
 
+    /**
+     * Procesa un evento de facturación ya verificado y no repetido. Solo {@code invoice.paid} concede el plan;
+     * el pago fallido abre la gracia de {@link #GRACE_PERIOD}, la cancelación deja el plan vencido y los demás
+     * eventos únicamente enlazan la suscripción con su clínica.
+     *
+     * @param event evento normalizado de Stripe
+     * @return qué se hizo con el evento (aplicado, enlazado, factura repetida, obsoleto o ignorado)
+     */
     public HandleOutcome handle(BillingEvent event) {
         return switch (event.type()) {
             case CHECKOUT_COMPLETED, SUBSCRIPTION_UPDATED -> link(event);

@@ -142,7 +142,7 @@ class TreatmentCatalogServiceAuthorizationTest {
         assertEquals("Guantes", created.getMaterials().getFirst().getMaterialName());
         assertEquals(new BigDecimal("2"), created.getMaterials().getFirst().getTypicalQuantity());
         assertTrue(service.createCatalogItem(actingUserId, clinicId,
-                new CreateCatalogItemCommand("Consulta", "GENERAL", null, BigDecimal.ZERO, null, null)).getMaterials().isEmpty());
+                new CreateCatalogItemCommand("Consulta", "GENERAL", null, BigDecimal.ZERO, 30, null)).getMaterials().isEmpty());
         assertThrows(IllegalArgumentException.class, () -> service.createCatalogItem(actingUserId, clinicId,
                 new CreateCatalogItemCommand(" ", "GENERAL", null, BigDecimal.ZERO, null, List.of())));
         assertThrows(IllegalArgumentException.class, () -> service.createCatalogItem(actingUserId, clinicId,
