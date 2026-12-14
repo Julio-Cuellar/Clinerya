@@ -149,6 +149,12 @@ public class JdbcIssuanceJobStore implements IssuanceJobStore {
                 (rs, row) -> rs.getObject(1, UUID.class), Timestamp.from(now), limit);
     }
 
+    @Override public boolean closeExpiredBeforeStart(UUID intentId, Instant now) {
+        return jdbc.update("UPDATE payments.payment_issuance_jobs SET state='DONE', safe_error_code='ACCEPTANCE_DEADLINE_EXPIRED', "
+                + "updated_at=? WHERE intent_id=? AND state='READY' AND acceptance_deadline<=?",
+                Timestamp.from(now), intentId, Timestamp.from(now)) == 1;
+    }
+
     @Override public JobQueueStats stats(Instant now) {
         return jdbc.queryForObject("""
                 SELECT count(*) FILTER (WHERE state='READY') AS ready,

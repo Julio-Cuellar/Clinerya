@@ -70,6 +70,25 @@ class JdbcAsyncIssuanceStoresIT {
                 .orElseThrow().leaseGeneration());
     }
 
+    @Test void closesOnlyReadyJobsWhoseAcceptanceDeadlinePassed() {
+        IssuanceJob ready = seed(UUID.randomUUID(), CLINIC);
+        IssuanceJob leased = seed(UUID.randomUUID(), UUID.fromString("20000000-0000-0000-0000-000000000002"));
+        jobs.insertIfCapacity(ready, 4, 10);
+        jobs.insertIfCapacity(leased, 4, 10);
+        assertEquals(java.util.List.of(), jobs.findExpiredBeforeStart(now.plusSeconds(479), 10));
+        assertFalse(jobs.closeExpiredBeforeStart(ready.intentId(), now.plusSeconds(479)), "antes del plazo no cierra");
+        Instant late = now.plusSeconds(481);
+        var taken = jobs.claimNext("worker-a", late.minusSeconds(1), Duration.ofSeconds(60), 4, 1).orElseThrow();
+        UUID takenId = taken.job().intentId();
+        UUID other = takenId.equals(ready.intentId()) ? leased.intentId() : ready.intentId();
+        assertFalse(jobs.closeExpiredBeforeStart(takenId, late), "un trabajo con lease no se cierra");
+        assertEquals(java.util.List.of(other), jobs.findExpiredBeforeStart(late, 10));
+        assertTrue(jobs.closeExpiredBeforeStart(other, late));
+        assertFalse(jobs.closeExpiredBeforeStart(other, late), "segundo cierre: ya no es READY");
+        assertEquals("DONE", jdbc.queryForObject("SELECT state FROM payments.payment_issuance_jobs WHERE intent_id=?",
+                String.class, other));
+    }
+
     @Test void receiptIsImmutableAndSameHashIsIdempotent() {
         IssuanceJob job = seed(UUID.randomUUID(), CLINIC);
         jobs.insertIfCapacity(job, 4, 10);
