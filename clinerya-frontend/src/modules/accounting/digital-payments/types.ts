@@ -16,6 +16,12 @@ export interface PaymentTimelineEntry {
   at: string; source: TimelineSource | string; code: string; severity: TimelineSeverity | string; title: string; detail: string | null;
 }
 export interface AllowedAction { kind: string; enabled: boolean; reason: string }
+export type PaymentStaffActionStatus = "REQUESTED" | "COMPLETED" | "REJECTED";
+export interface PaymentStaffActionResponse { actionId: string; status: PaymentStaffActionStatus }
+export interface PaymentStaffActionView {
+  actionId: string; kind: string; status: PaymentStaffActionStatus; outcomeCode: string | null;
+  createdAt: string; updatedAt: string;
+}
 export interface DigitalPaymentDetail {
   row: DigitalPaymentRow; maskedChargeRef: string | null; errorSummary: string | null; messagesAvailable: boolean;
   timeline: PaymentTimelineEntry[]; allowedActions: AllowedAction[];

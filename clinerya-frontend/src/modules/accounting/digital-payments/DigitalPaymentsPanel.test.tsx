@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DigitalPaymentsPanel } from "./DigitalPaymentsPanel";
@@ -47,9 +47,25 @@ describe("DigitalPaymentsPanel", () => {
     view.rerender(<DigitalPaymentsPanel clinicId="clinic-1" intentId="intent-1" onOpenIntent={onOpenIntent} />);
     expect(await screen.findByText("••••ab12")).toBeTruthy();
     expect(screen.getByText("Pey limitó las solicitudes (HTTP 429)")).toBeTruthy();
-    expect(screen.getByText(/Acciones disponibles en otra fase/)).toBeTruthy();
+    expect(screen.getByText("Esta acción aún no está disponible.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /reenviar|reem/i })).toBeNull();
     expect(document.body.textContent).not.toContain("QR_SECRET_DO_NOT_RENDER");
+  });
+
+  it("muestra la acción habilitada y abre el diálogo de confirmación", async () => {
+    vi.mocked(digitalPaymentsApi.list).mockResolvedValue({ rows: [row], total: 1, page: 0, size: 20 } as never);
+    vi.mocked(digitalPaymentsApi.summary).mockResolvedValue({ byStatus: {}, readyJobs: 0, inFlightJobs: 0, oldestReadyAgeSeconds: 0, openCases: 0 } as never);
+    vi.mocked(digitalPaymentsApi.detail).mockResolvedValue({
+      ...detail,
+      allowedActions: [{ kind: "RESEND_QR", enabled: true, reason: "" }]
+    } as never);
+    const onOpenIntent = vi.fn();
+    const view = render(<DigitalPaymentsPanel clinicId="clinic-1" intentId={null} onOpenIntent={onOpenIntent} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Ver detalle/ }));
+    view.rerender(<DigitalPaymentsPanel clinicId="clinic-1" intentId="intent-1" onOpenIntent={onOpenIntent} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Reenviar QR" }));
+    expect(screen.getByRole("dialog", { name: "Reenviar QR vigente" })).toBeTruthy();
+    expect(within(screen.getByRole("dialog")).getByText("$125.50")).toBeTruthy();
   });
 
   it("shows an empty state and an API error", async () => {

@@ -10,7 +10,9 @@ import type {
 import type {
   DigitalPaymentDetail,
   DigitalPaymentsPage,
-  DigitalPaymentsSummary
+  DigitalPaymentsSummary,
+  PaymentStaffActionResponse,
+  PaymentStaffActionView
 } from "@modules/accounting/digital-payments/types";
 import type {
   ClinicResponse,
@@ -1586,7 +1588,13 @@ export const digitalPaymentsApi = {
   summary: (clinicId: string) =>
     request<DigitalPaymentsSummary>(`${digitalPaymentsBase(clinicId)}/summary`),
   detail: (clinicId: string, intentId: string) =>
-    request<DigitalPaymentDetail>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}`)
+    request<DigitalPaymentDetail>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}`),
+  resendQr: (clinicId: string, intentId: string, body: { confirmedAmountCents: number; note?: string }, idempotencyKey: string) =>
+    request<PaymentStaffActionResponse>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}/actions/resend-qr`, {
+      ...postJson(body), headers: { "Idempotency-Key": idempotencyKey }
+    }),
+  actionStatus: (clinicId: string, intentId: string, actionId: string) =>
+    request<PaymentStaffActionView>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}/actions/${encodeURIComponent(actionId)}`)
 };
 
 // ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------
