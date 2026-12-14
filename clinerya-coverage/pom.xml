@@ -21,6 +21,8 @@
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-agenda-domain</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-agenda-infra</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-app</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-automation-domain</artifactId></dependency>
+        <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-automation-infra</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-attachments</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-billing-domain</artifactId></dependency>
         <dependency><groupId>com.jclinical</groupId><artifactId>clinerya-billing-infra</artifactId></dependency>
