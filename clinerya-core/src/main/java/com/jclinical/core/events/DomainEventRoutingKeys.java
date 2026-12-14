@@ -29,6 +29,8 @@ public final class DomainEventRoutingKeys {
     public static final String WHATSAPP_MESSAGE_RECEIVED = "whatsapp.message.received";
 
     // Plan de pagos CLINYA-2 (A4/A5): eventos de Payments hacia Automation y comandos/eventos de vuelta.
+    /** H3: Payments acepto la orden de emision y la encolo (aun no hay QR). Consumidor: Automation (progreso al paciente). */
+    public static final String PAYMENT_CODI_QUEUED = "payment.codi.queued";
     public static final String PAYMENT_CODI_ISSUED = "payment.codi.issued";
     public static final String PAYMENT_CODI_SUSPENDED = "payment.codi.suspended";
     public static final String PAYMENT_CODI_CONFIRMED = "payment.codi.confirmed";

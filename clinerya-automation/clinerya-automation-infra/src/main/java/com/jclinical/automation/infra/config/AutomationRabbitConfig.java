@@ -27,6 +27,8 @@ public class AutomationRabbitConfig {
     public static final String REMINDER_DELETED_QUEUE = "automation.reminders.appointment.deleted";
     public static final String PAYMENT_ISSUED_QUEUE = "automation.payment.codi.issued";
     public static final String PAYMENT_SUSPENDED_QUEUE = "automation.payment.codi.suspended";
+    /** H3: aviso de progreso «generando tu QR». La cola existe desde el esqueleto; el listener lo agrega el frente D. */
+    public static final String PAYMENT_QUEUED_QUEUE = "automation.payment.codi.queued";
     public static final String PAYMENT_FAILED_QUEUE = "automation.payment.codi.failed";
     public static final String PAYMENT_RETRY_REJECTED_QUEUE = "automation.payment.retry.rejected";
     public static final String PAYMENT_CONFIRMED_QUEUE = "automation.payment.codi.confirmed";
@@ -188,6 +190,17 @@ public class AutomationRabbitConfig {
     public Binding automationPaymentIssuedBinding(Queue automationPaymentIssuedQueue, TopicExchange domainEventsExchange) {
         return EventQueues.bindToDomainEvents(automationPaymentIssuedQueue, domainEventsExchange,
                 DomainEventRoutingKeys.PAYMENT_CODI_ISSUED);
+    }
+
+    @Bean
+    public Queue automationPaymentQueuedQueue() {
+        return EventQueues.consumerQueue(PAYMENT_QUEUED_QUEUE, DomainEventRoutingKeys.PAYMENT_CODI_QUEUED);
+    }
+
+    @Bean
+    public Binding automationPaymentQueuedBinding(Queue automationPaymentQueuedQueue, TopicExchange domainEventsExchange) {
+        return EventQueues.bindToDomainEvents(automationPaymentQueuedQueue, domainEventsExchange,
+                DomainEventRoutingKeys.PAYMENT_CODI_QUEUED);
     }
 
     @Bean

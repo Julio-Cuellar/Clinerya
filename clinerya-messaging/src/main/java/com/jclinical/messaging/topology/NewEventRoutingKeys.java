@@ -20,6 +20,7 @@ public final class NewEventRoutingKeys {
 
     /** Eventos y comandos {@code payment.*}, {@code payment.codi.*}, {@code payment.retry.*}. */
     public static final Set<String> PAYMENTS = Set.of(
+            "payment.codi.queued",
             "payment.codi.issued",
             "payment.codi.suspended",
             "payment.codi.confirmed",

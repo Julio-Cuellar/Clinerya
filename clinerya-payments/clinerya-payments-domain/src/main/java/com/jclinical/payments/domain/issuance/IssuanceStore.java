@@ -78,4 +78,23 @@ public interface IssuanceStore {
 
     /** Registra la evaluacion PRE_QR en {@code fraud_reviews} (idempotente por {@code request_id}). */
     void recordPreQrReview(UUID intentId, UUID clinicId, UUID requestId, PreQrResponse response);
+
+    // ---------------------------------------------------------------- H3 (emision asincrona)
+    // Metodos por defecto para no romper dobles de prueba existentes; JdbcIssuanceStore (frente A) los implementa.
+
+    /** @return el intent por id con su estado actual (lectura simple, sin bloqueo); lo usa el worker de H3 */
+    default Optional<IssuanceIntent> findById(UUID intentId) {
+        throw new UnsupportedOperationException("H3: lo implementa JdbcIssuanceStore");
+    }
+
+    /**
+     * CAS {@code UNKNOWN → ISSUED} para una respuesta 201 tardia completa (H3): persiste cobro, texto e imagen del QR.
+     * Solo se invoca cuando el recibo durable ya se guardo y las guardas de elegibilidad pasaron.
+     *
+     * @return {@code true} si el intent estaba en {@code UNKNOWN} y se actualizo exactamente 1 fila
+     */
+    default boolean markIssuedFromUnknown(UUID intentId, String chargeId, Instant expiresAt, String qrPayload,
+                                          byte[] qrImagePng) {
+        throw new UnsupportedOperationException("H3: lo implementa JdbcIssuanceStore");
+    }
 }

@@ -40,6 +40,8 @@ public final class PaymentIntentTransitions {
         for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
             table.put(status, EnumSet.noneOf(PaymentIntentStatus.class));
         }
+        // H3: QUEUED es previo a ASSESSING; no hay ambiguedad de Pey antes de la barrera, asi que nunca va a UNKNOWN.
+        allow(table, QUEUED, ASSESSING, ISSUE_FAILED);
         allow(table, ASSESSING, ISSUING, ISSUE_FAILED);
         // ISSUING -> CANCELLED: Pey creó un cargo que no sirve (su vigencia excede el hold renovado).
         // ASSESSING e ISSUING no pasan a REVIEW_REQUIRED: aún no hay un cobro que pagar y un webhook
@@ -54,7 +56,7 @@ public final class PaymentIntentTransitions {
         allow(table, CANCELLED, CLOSED, REVIEW_REQUIRED);
         // «Cualquier estado vivo con un pago posible → REVIEW_REQUIRED»: SLOT_LOST, AMOUNT_MISMATCH, pago tardío.
         for (PaymentIntentStatus status : PaymentIntentStatus.values()) {
-            if (status.isLive() && status != REVIEW_REQUIRED && status != ASSESSING && status != ISSUING) {
+            if (status.isLive() && status != REVIEW_REQUIRED && status != QUEUED && status != ASSESSING && status != ISSUING) {
                 table.get(status).add(REVIEW_REQUIRED);
             }
         }

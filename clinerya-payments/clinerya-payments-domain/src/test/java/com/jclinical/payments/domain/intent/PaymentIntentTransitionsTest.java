@@ -26,6 +26,7 @@ class PaymentIntentTransitionsTest {
      * se queda {@code RECEIVED} hasta {@code ISSUED} (F-04). Decisión de B14 sobre la duda de la ola 1.
      */
     private static final Map<PaymentIntentStatus, Set<PaymentIntentStatus>> EXPECTED = Map.ofEntries(
+            Map.entry(QUEUED, EnumSet.of(ASSESSING, ISSUE_FAILED)),
             Map.entry(ASSESSING, EnumSet.of(ISSUING, ISSUE_FAILED)),
             Map.entry(ISSUING, EnumSet.of(ISSUED, ISSUE_FAILED, UNKNOWN, CANCELLED)),
             Map.entry(ISSUED, EnumSet.of(RISK_PENDING, EXPIRED, CANCELLED, REVIEW_REQUIRED)),
@@ -41,7 +42,7 @@ class PaymentIntentTransitionsTest {
     @Test
     void theStateSetIsExactlyTheOneOfSection4() {
         assertEquals(
-                Set.of("ASSESSING", "ISSUING", "ISSUED", "ISSUE_FAILED", "UNKNOWN", "RISK_PENDING",
+                Set.of("QUEUED", "ASSESSING", "ISSUING", "ISSUED", "ISSUE_FAILED", "UNKNOWN", "RISK_PENDING",
                         "PAID", "REVIEW_REQUIRED", "EXPIRED", "CANCELLED", "CLOSED"),
                 java.util.Arrays.stream(values()).map(Enum::name).collect(java.util.stream.Collectors.toSet()));
     }

@@ -12,6 +12,8 @@ import java.util.Objects;
  * parcial {@code ux_payment_intents_live_request}.
  */
 public enum PaymentIntentStatus {
+    /** H3: orden aceptada y encolada; aun no se evalua ni se llama a nadie. Nunca se llama a Pey desde aqui. */
+    QUEUED,
     /** Intent creado; espera la evaluación PRE_QR del antifraude. */
     ASSESSING,
     /** PRE_QR permitió emitir; se renueva el hold y se llama a Pey. */
