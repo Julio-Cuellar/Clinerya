@@ -247,14 +247,14 @@ class CodiIssuanceServiceTest {
     }
 
     @Test
-    void thePeyRequestCarriesTheExactDepositTheQrChannelTheAccountAndNoPersonalData() {
+    void thePeyRequestUsesTheApiKeyAccountAndCarriesNoPersonalData() {
         service.handle(resolved());
 
         PeyChargeRequest sent = peyRequests.get(0);
         assertEquals(DEPOSIT, sent.amountCents());
         assertEquals(PeyChargeMode.QR, sent.mode());
         assertEquals(derivedIntent(), sent.intentId());
-        assertEquals("01ACCOUNTULID", sent.bankAccountId());
+        assertNull(sent.bankAccountId());
         assertEquals("Anticipo de cita", sent.concept());
         assertTrue(sent.concept().length() <= 40);
         assertNull(sent.phoneNumber());

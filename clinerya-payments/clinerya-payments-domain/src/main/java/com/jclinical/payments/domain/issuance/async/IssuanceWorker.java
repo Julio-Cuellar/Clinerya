@@ -157,7 +157,7 @@ public final class IssuanceWorker {
         PeyChargeRequest chargeRequest;
         try {
             chargeRequest = new PeyChargeRequest(job.intentId(), job.amountCents(), channel,
-                    account.get().peyAccountRef(), settings.concept(), Math.toIntExact(expirationSeconds), null);
+                    null, settings.concept(), Math.toIntExact(expirationSeconds), null);
         } catch (RuntimeException ex) { fail(lease, intent, IssuanceReasons.INVALID_CHARGE_REQUEST); return; }
 
         try {

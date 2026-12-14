@@ -288,7 +288,7 @@ public class CodiIssuanceService {
         PeyChargeRequest charge;
         try {
             charge = new PeyChargeRequest(intent.id(), intent.amountCents(), intent.channel(),
-                    account.get().peyAccountRef(), settings.concept(), (int) expirationSeconds,
+                    null, settings.concept(), (int) expirationSeconds,
                     intent.channel() == PeyChargeMode.PUSH ? phone : null);
         } catch (IllegalArgumentException invalid) {
             return failIssuing(command, intent, IssuanceReasons.INVALID_CHARGE_REQUEST);
