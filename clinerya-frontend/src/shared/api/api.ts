@@ -8,6 +8,11 @@ import type {
   UserProfile
 } from "@modules/auth/types";
 import type {
+  DigitalPaymentDetail,
+  DigitalPaymentsPage,
+  DigitalPaymentsSummary
+} from "@modules/accounting/digital-payments/types";
+import type {
   ClinicResponse,
   ClinicRoomStaffAssignmentResponse,
   CompleteClinicSetupRequest,
@@ -1572,6 +1577,16 @@ export const depositPolicyApi = {
   get: (clinicId: string) => request<DepositPolicyView>(depositPolicyBase(clinicId)),
   save: (clinicId: string, body: DepositPolicyUpdate) =>
     request<DepositPolicyView>(depositPolicyBase(clinicId), putJson(body))
+};
+
+const digitalPaymentsBase = (clinicId: string) => `/v1/clinics/${encodeURIComponent(clinicId)}/payments/digital`;
+export const digitalPaymentsApi = {
+  list: (clinicId: string, query: URLSearchParams) =>
+    request<DigitalPaymentsPage>(`${digitalPaymentsBase(clinicId)}?${query.toString()}`),
+  summary: (clinicId: string) =>
+    request<DigitalPaymentsSummary>(`${digitalPaymentsBase(clinicId)}/summary`),
+  detail: (clinicId: string, intentId: string) =>
+    request<DigitalPaymentDetail>(`${digitalPaymentsBase(clinicId)}/${encodeURIComponent(intentId)}`)
 };
 
 // ---- Asistente de WhatsApp (modulo de automatizacion) -----------------------------------------

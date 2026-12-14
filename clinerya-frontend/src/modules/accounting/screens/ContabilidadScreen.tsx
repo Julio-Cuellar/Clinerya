@@ -22,6 +22,7 @@ import {
 } from "@tabler/icons-react";
 import { moduleOnboardingCopy } from "@app/constants/moduleOnboarding";
 import { accountingApi, getFriendlyError } from "@shared/api/api";
+import { DigitalPaymentsPanel } from "@modules/accounting/digital-payments/DigitalPaymentsPanel";
 import type {
   BankAccountMovementResponse,
   BankAccountResponse,
@@ -104,7 +105,7 @@ const TYPICAL_ACCOUNTS: Array<{
   { code: "CUSTOM", name: "Otro (Especificar)", category: "CUSTOM" }
 ];
 
-type Tab = "reportes" | "saldos" | "diario" | "bancos" | "balanza" | "resultados" | "mermas";
+type Tab = "reportes" | "saldos" | "diario" | "bancos" | "balanza" | "resultados" | "mermas" | "pagos-digitales";
 
 const accountingTabs: Array<{ key: Tab; label: string }> = [
   { key: "reportes", label: "Resumen" },
@@ -113,7 +114,8 @@ const accountingTabs: Array<{ key: Tab; label: string }> = [
   { key: "mermas", label: "Mermas" },
   { key: "bancos", label: "Cuentas operativas" },
   { key: "balanza", label: "Balanza de Comprobación" },
-  { key: "resultados", label: "Estado de Resultados" }
+  { key: "resultados", label: "Estado de Resultados" },
+  { key: "pagos-digitales", label: "Pagos digitales" }
 ];
 
 type OpeningBankDraft = {
@@ -176,7 +178,8 @@ const accountingPathByTab: Record<Tab, string> = {
   bancos: "cuentas-bancarias",
   balanza: "balanza",
   resultados: "resultados",
-  mermas: "mermas"
+  mermas: "mermas",
+  "pagos-digitales": "pagos-digitales"
 };
 
 const accountingTabByPath: Record<string, Tab> = {
@@ -189,27 +192,32 @@ const accountingTabByPath: Record<string, Tab> = {
   bancos: "bancos",
   balanza: "balanza",
   resultados: "resultados",
-  mermas: "mermas"
+  mermas: "mermas",
+  "pagos-digitales": "pagos-digitales"
 };
 
-const readAccountingRoute = (): { tab: Tab; bankAccountId: string | null } => {
+const readAccountingRoute = (): { tab: Tab; bankAccountId: string | null; digitalPaymentIntentId: string | null } => {
   const segments = window.location.pathname.split("/").filter(Boolean);
   if (segments[0] !== "contabilidad") {
-    return { tab: "reportes", bankAccountId: null };
+    return { tab: "reportes", bankAccountId: null, digitalPaymentIntentId: null };
   }
   const tab = accountingTabByPath[segments[1] ?? "reportes-generales"] ?? "reportes";
   return {
     tab,
-    bankAccountId: tab === "bancos" ? segments[2] ?? null : null
+    bankAccountId: tab === "bancos" ? segments[2] ?? null : null,
+    digitalPaymentIntentId: tab === "pagos-digitales" ? segments[2] ?? null : null
   };
 };
 
-const buildAccountingPath = (tab: Tab, bankAccountId?: string | null) => {
+const buildAccountingPath = (tab: Tab, bankAccountId?: string | null, intentId?: string | null) => {
   const base = `/contabilidad/${accountingPathByTab[tab]}`;
-  return tab === "bancos" && bankAccountId ? `${base}/${bankAccountId}` : base;
+  if (tab === "bancos" && bankAccountId) return `${base}/${bankAccountId}`;
+  if (tab === "pagos-digitales" && intentId) return `${base}/${encodeURIComponent(intentId)}`;
+  return base;
 };
 
-export function ContabilidadScreen({ clinicId, hasClinic }: { clinicId?: string; hasClinic: boolean }) {
+export function ContabilidadScreen({ clinicId, hasClinic, permissions }: { clinicId?: string; hasClinic: boolean; permissions?: string[] }) {
+  const canViewDigitalPayments = !permissions || permissions.includes("VIEW_ACCOUNTING");
   const [entries, setEntries] = useState<JournalEntryResponse[]>([]);
   const [journalQuery, setJournalQuery] = useState<JournalQueryResponse | null>(null);
   const [journalQueryLoading, setJournalQueryLoading] = useState(false);
@@ -270,6 +278,7 @@ export function ContabilidadScreen({ clinicId, hasClinic }: { clinicId?: string;
   const [openingNotes, setOpeningNotes] = useState("");
   const [openingBanks, setOpeningBanks] = useState<OpeningBankDraft[]>([blankOpeningBank()]);
   const [selectedBankAccountId, setSelectedBankAccountId] = useState<string | null>(() => readAccountingRoute().bankAccountId);
+  const [digitalPaymentIntentId, setDigitalPaymentIntentId] = useState<string | null>(() => readAccountingRoute().digitalPaymentIntentId);
   const [bankMovements, setBankMovements] = useState<BankAccountMovementResponse[]>([]);
   const [bankMovementsLoading, setBankMovementsLoading] = useState(false);
   const [transferAmount, setTransferAmount] = useState("");
@@ -323,21 +332,23 @@ export function ContabilidadScreen({ clinicId, hasClinic }: { clinicId?: string;
     const route = readAccountingRoute();
     setTab(route.tab);
     setSelectedBankAccountId(route.bankAccountId);
+    setDigitalPaymentIntentId(route.digitalPaymentIntentId);
     setShowBankForm(false);
     setShowBankEditForm(false);
   };
 
-  const navigateAccounting = (nextTab: Tab, bankAccountId: string | null = null, replace = false) => {
-    const targetPath = buildAccountingPath(nextTab, bankAccountId);
+  const navigateAccounting = (nextTab: Tab, bankAccountId: string | null = null, replace = false, intentId: string | null = null) => {
+    const targetPath = buildAccountingPath(nextTab, bankAccountId, intentId);
     if (window.location.pathname !== targetPath) {
       if (replace) {
-        window.history.replaceState({ module: "contabilidad", tab: nextTab, bankAccountId }, "", targetPath);
+        window.history.replaceState({ module: "contabilidad", tab: nextTab, bankAccountId, intentId }, "", targetPath);
       } else {
-        window.history.pushState({ module: "contabilidad", tab: nextTab, bankAccountId }, "", targetPath);
+        window.history.pushState({ module: "contabilidad", tab: nextTab, bankAccountId, intentId }, "", targetPath);
       }
     }
     setTab(nextTab);
     setSelectedBankAccountId(nextTab === "bancos" ? bankAccountId : null);
+    setDigitalPaymentIntentId(nextTab === "pagos-digitales" ? intentId : null);
     setShowBankForm(false);
     setShowBankEditForm(false);
   };
@@ -1470,7 +1481,7 @@ export function ContabilidadScreen({ clinicId, hasClinic }: { clinicId?: string;
   const renderAccountingTopMenu = () => (
     <section className="accounting-top-menu" aria-label="Menú de contabilidad">
       <div className="accounting-top-tabs" role="tablist" aria-label="Vistas de contabilidad">
-        {accountingTabs.map((item) => (
+        {accountingTabs.filter((item) => item.key !== "pagos-digitales" || canViewDigitalPayments).map((item) => (
           <button
             key={item.key}
             className={tab === item.key ? "active" : ""}
@@ -1577,6 +1588,16 @@ export function ContabilidadScreen({ clinicId, hasClinic }: { clinicId?: string;
       {renderAccountingTopMenu()}
 
       <div className="accounting-active-view">
+      {tab === "pagos-digitales" && canViewDigitalPayments && (
+        <DigitalPaymentsPanel
+          clinicId={clinicId}
+          intentId={digitalPaymentIntentId}
+          onOpenIntent={(intentId) => navigateAccounting("pagos-digitales", null, false, intentId)}
+        />
+      )}
+      {tab === "pagos-digitales" && !canViewDigitalPayments && (
+        <p role="alert">No tienes permiso para consultar pagos digitales.</p>
+      )}
       {/* VISTA DE REPORTES GENERALES */}
       {tab === "reportes" && (
       <section className="accounting-overview-section" aria-label="Resumen contable del periodo">

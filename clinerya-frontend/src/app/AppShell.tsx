@@ -495,7 +495,7 @@ export function AppShell({
         ) : active === "inventario" ? (
           <InventarioScreen clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} />
         ) : active === "contabilidad" ? (
-          <ContabilidadScreen clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} />
+          <ContabilidadScreen clinicId={activeClinicId} hasClinic={Boolean(activeClinicId)} permissions={userPermissions} />
         ) : active === "personal" ? (
           <PersonalScreen
             userId={user.id}
