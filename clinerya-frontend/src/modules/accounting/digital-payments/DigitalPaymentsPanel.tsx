@@ -56,7 +56,7 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
   if (intentId) {
     if (detailLoading) return <section className="digital-payments-panel" aria-busy="true"><p role="status">Cargando detalle del pago…</p></section>;
     if (error && !detail) return <section className="digital-payments-panel"><div className="digital-api-error" role="alert">{error}</div><button className="btn ghost" onClick={() => onOpenIntent(null)} type="button">Volver a pagos</button></section>;
-    if (detail) return <DigitalPaymentDetail detail={detail} onBack={() => onOpenIntent(null)} />;
+    if (detail) return <DigitalPaymentDetail detail={detail} clinicId={clinicId ?? ""} onBack={() => onOpenIntent(null)} />;
   }
 
   return (
