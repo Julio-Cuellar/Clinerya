@@ -10,6 +10,7 @@ import com.jclinical.automation.domain.service.PaymentEventService;
 import com.jclinical.core.events.DomainEventRoutingKeys;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
+import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.core.events.PaymentRetryRequestedEvent;
@@ -52,6 +53,36 @@ class PaymentEventConsumersTest {
     private PaymentCodiIssuedEvent issued(UUID intentId, int attempt) {
         return new PaymentCodiIssuedEvent(UUID.randomUUID(), w.clinicId, request.id(), intentId, attempt,
                 w.clock.instant().plus(Duration.ofMinutes(20)), w.clock.instant());
+    }
+
+    private PaymentCodiQueuedEvent queued(UUID intentId, int attempt) {
+        return new PaymentCodiQueuedEvent(UUID.randomUUID(), w.clinicId, request.id(), intentId, attempt,
+                w.clock.instant().plus(Duration.ofMinutes(5)), w.clock.instant());
+    }
+
+    @Test
+    void queuedNotifiesOnceAndAnIssuedPhaseSuppressesLateQueuedDelivery() {
+        service.onQueued(queued(intent1, 1));
+        assertEquals(1, w.outbound.sent.size());
+        assertEquals("Estamos generando tu QR de anticipo. Te avisaremos por aquí cuando esté listo.",
+                w.outbound.sent.getFirst().reply().text());
+        assertEquals(intent1, w.outbound.sent.getFirst().paymentIntentId());
+        assertEquals(w.clock.instant().plus(Duration.ofMinutes(5)), w.outbound.sent.getFirst().expiresAt());
+
+        service.onIssued(issued(intent1, 1));
+        service.onQueued(queued(intent1, 1));
+
+        assertEquals(1, w.outbound.sent.size(), "queued tardío no crea progreso luego de issued");
+    }
+
+    @Test
+    void issuedArrivingBeforeQueuedCreatesTerminalPhaseAndSuppressesProgress() {
+        service.onIssued(issued(intent1, 1));
+        service.onQueued(queued(intent1, 1));
+
+        assertTrue(w.outbound.sent.isEmpty());
+        assertEquals(com.jclinical.automation.domain.model.PaymentProgressPhase.ISSUED,
+                w.progress.phases.get(intent1 + ":1"));
     }
 
     private PaymentCodiSuspendedEvent suspended(UUID intentId, int attempt) {

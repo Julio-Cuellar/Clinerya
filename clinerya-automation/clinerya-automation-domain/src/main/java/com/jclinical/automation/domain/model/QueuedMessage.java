@@ -3,6 +3,7 @@ package com.jclinical.automation.domain.model;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
 
 /**
  * Mensaje en la cola de salida. {@code templateParameters} son los valores que llenan la plantilla
@@ -18,7 +19,11 @@ public record QueuedMessage(
         List<String> templateParameters,
         int attempts,
         LocalDateTime createdAt,
-        String templateName
+        String templateName,
+        UUID paymentIntentId,
+        Integer paymentAttempt,
+        Instant expiresAt,
+        boolean queuedProgress
 ) {
 
     public enum Audience {
@@ -32,6 +37,11 @@ public record QueuedMessage(
 
     public QueuedMessage(UUID id, UUID clinicId, String phone, Audience audience, OutboundReply reply,
                          List<String> templateParameters, int attempts, LocalDateTime createdAt) {
-        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, null);
+        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, null, null, null, null, false);
+    }
+
+    public QueuedMessage(UUID id, UUID clinicId, String phone, Audience audience, OutboundReply reply,
+                         List<String> templateParameters, int attempts, LocalDateTime createdAt, String templateName) {
+        this(id, clinicId, phone, audience, reply, templateParameters, attempts, createdAt, templateName, null, null, null, false);
     }
 }

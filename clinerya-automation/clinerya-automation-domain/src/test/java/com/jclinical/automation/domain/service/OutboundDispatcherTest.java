@@ -61,6 +61,20 @@ class OutboundDispatcherTest {
     }
 
     @Test
+    void staleQueuedProgressIsFailedWithoutSending() {
+        queue.progressCurrent = false;
+        queue.due.add(new QueuedMessage(UUID.randomUUID(), clinicId, PHONE, Audience.PATIENT,
+                OutboundReply.text("Estamos generando tu QR de anticipo."), List.of(), 0, NOW.minusMinutes(1),
+                null, UUID.randomUUID(), 1, NOW.plusMinutes(2).toInstant(ZoneOffset.UTC), true));
+
+        assertTrue(dispatcher.dispatchNext());
+
+        assertTrue(sender.calls.isEmpty());
+        assertEquals(1, queue.outcomes.size());
+        assertTrue(queue.outcomes.getFirst().startsWith("failed:0:"));
+    }
+
+    @Test
     void insideTheWindowTheReplyGoesAsFreeTextWithItsOptions() {
         OutboundReply reply = new OutboundReply("¿Qué deseas hacer?", List.of(new ConversationOption("action:book", "Agendar una cita")));
         queue.due.add(message(Audience.PATIENT, reply, 0));
@@ -248,11 +262,14 @@ class OutboundDispatcherTest {
     static final class FakeQueue implements OutboundDispatchRepositoryPort {
         final Deque<QueuedMessage> due = new ArrayDeque<>();
         final List<String> outcomes = new ArrayList<>();
+        boolean progressCurrent = true;
 
         @Override
         public Optional<QueuedMessage> lockNextDue(LocalDateTime now) {
             return Optional.ofNullable(due.poll());
         }
+
+        @Override public boolean isProgressCurrent(QueuedMessage message, LocalDateTime now) { return progressCurrent; }
 
         @Override
         public void markSent(UUID id, String waMessageId, boolean viaTemplate, LocalDateTime at) {

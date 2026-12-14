@@ -14,6 +14,9 @@ public interface OutboundDispatchRepositoryPort {
 
     Optional<QueuedMessage> lockNextDue(LocalDateTime now);
 
+    /** Revalida el estado durable del progreso justo antes del envío. */
+    default boolean isProgressCurrent(QueuedMessage message, LocalDateTime now) { return true; }
+
     void markSent(UUID id, String waMessageId, boolean viaTemplate, LocalDateTime at);
 
     void scheduleRetry(UUID id, int attempts, LocalDateTime nextAttemptAt, String error);

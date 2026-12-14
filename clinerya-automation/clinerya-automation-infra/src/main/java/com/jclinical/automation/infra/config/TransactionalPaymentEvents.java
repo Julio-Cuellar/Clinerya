@@ -6,6 +6,7 @@ import com.jclinical.automation.domain.service.PaymentEventService;
 import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
+import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,12 @@ import java.util.UUID;
 public class TransactionalPaymentEvents implements HandlePaymentEventsUseCase, RetryPaymentUseCase {
 
     private final PaymentEventService payments;
+
+    @Override
+    @Transactional
+    public void onQueued(PaymentCodiQueuedEvent event) {
+        payments.onQueued(event);
+    }
 
     @Override
     @Transactional

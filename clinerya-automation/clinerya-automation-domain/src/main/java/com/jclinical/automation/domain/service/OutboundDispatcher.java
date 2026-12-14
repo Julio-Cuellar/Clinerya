@@ -11,6 +11,7 @@ import com.jclinical.automation.domain.ports.out.OutboundDispatchRepositoryPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.Credentials;
 import com.jclinical.automation.domain.ports.out.WhatsAppSenderPort.SendResult;
+import com.jclinical.automation.domain.ports.out.PaymentEventAlertsPort;
 import com.jclinical.automation.domain.ports.out.ChannelSenderPort;
 import com.jclinical.automation.domain.telegram.TelegramLinksPort;
 import com.jclinical.automation.domain.telegram.TelegramOutboundPort;
@@ -42,6 +43,7 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
     private final TelegramOutboundPort telegramSender;
     private final List<ChannelSenderPort> channelSenders;
     private final Clock clock;
+    private final PaymentEventAlertsPort paymentAlerts;
 
     public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
                               CustomerServiceWindowPort window, WhatsAppSenderPort sender, Clock clock) {
@@ -53,6 +55,7 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
         this.telegramSender = null;
         this.channelSenders = List.of();
         this.clock = clock;
+        this.paymentAlerts = null;
     }
 
     public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
@@ -73,6 +76,15 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
         this.queue = queue; this.settings = settings; this.window = window; this.sender = sender;
         this.telegramLinks = telegramLinks; this.telegramSender = telegramSender;
         this.channelSenders = List.copyOf(channelSenders); this.clock = clock;
+        this.paymentAlerts = null;
+    }
+
+    public OutboundDispatcher(OutboundDispatchRepositoryPort queue, ChannelSettingsRepositoryPort settings,
+            CustomerServiceWindowPort window, WhatsAppSenderPort sender, TelegramLinksPort telegramLinks,
+            List<ChannelSenderPort> channelSenders, Clock clock, PaymentEventAlertsPort paymentAlerts) {
+        this.queue = queue; this.settings = settings; this.window = window; this.sender = sender;
+        this.telegramLinks = telegramLinks; this.telegramSender = null; this.channelSenders = List.copyOf(channelSenders);
+        this.clock = clock; this.paymentAlerts = paymentAlerts;
     }
 
     @Override
@@ -83,6 +95,11 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
             return false;
         }
         QueuedMessage message = next.get();
+        if (!queue.isProgressCurrent(message, now)) {
+            queue.markFailed(message.id(), message.attempts(), "El progreso de emisión ya no está vigente.", now);
+            if (!message.queuedProgress()) alertPaymentMessage(message, "QR_EXPIRING");
+            return true;
+        }
         Optional<ChannelSettings> clinic = settings.findByClinicId(message.clinicId()).filter(ChannelSettings::enabled);
         if (clinic.isEmpty()) {
             queue.markFailed(message.id(), message.attempts() + 1,
@@ -117,6 +134,7 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
             queue.markFailed(message.id(), message.attempts() + 1,
                     "Pasaron más de 24 h desde el último mensaje de ese número y la clínica no tiene una plantilla aprobada configurada.",
                     now);
+            alertPaymentMessage(message, "APPROVED_TEMPLATE_MISSING");
             return true;
         }
         SendResult result = ownTemplate
@@ -126,6 +144,11 @@ public class OutboundDispatcher implements DispatchOutboundMessagesUseCase {
                         message.templateParameters());
         record(message, result, true, now);
         return true;
+    }
+
+    private void alertPaymentMessage(QueuedMessage message, String reason) {
+        if (paymentAlerts != null && message.paymentIntentId() != null && message.paymentAttempt() != null)
+            paymentAlerts.paymentMessageNotDelivered(message.clinicId(), message.paymentIntentId(), message.paymentAttempt(), reason);
     }
 
     /**
