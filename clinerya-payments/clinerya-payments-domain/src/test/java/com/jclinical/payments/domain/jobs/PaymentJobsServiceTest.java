@@ -92,6 +92,17 @@ class PaymentJobsServiceTest {
     }
 
     @Test
+    void orphanClosureCarriesTheCutoffAndClockToTheAtomicStoreOperation() {
+        JobIntent orphan = w.intent(ASSESSING, s.orphanAfter().plus(SECOND), null, null);
+
+        assertEquals(1, service.failOrphanAssessing());
+
+        assertEquals(new JobsWorld.OrphanClosure(orphan.id(), ASSESSING, ISSUE_FAILED,
+                JobReasons.ASSESSING_ORPHANED, JobsWorld.NOW.minus(s.orphanAfter()), JobsWorld.NOW),
+                w.store.lastOrphanClosure);
+    }
+
+    @Test
     void anAssessingIntentExactlyNOldIsStillAliveAndOneMillisecondMoreIsNot() {
         JobIntent boundary = w.intent(ASSESSING, s.orphanAfter(), null, null);
         assertEquals(0, service.failOrphanAssessing());

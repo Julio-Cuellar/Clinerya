@@ -85,6 +85,7 @@ final class JobsWorld {
         /** Intents cuyo CAS pierde (otra instancia o B8/B9 ganaron). */
         final List<UUID> casLost = new ArrayList<>();
         final Map<PaymentIntentStatus, StatusStat> stats = new EnumMap<>(PaymentIntentStatus.class);
+        OrphanClosure lastOrphanClosure;
         RuntimeException failOnFind;
 
         @Override
@@ -117,6 +118,13 @@ final class JobsWorld {
         }
 
         @Override
+        public boolean closeOrphan(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next, String reason,
+                                   Instant staleBefore, Instant now) {
+            lastOrphanClosure = new OrphanClosure(intentId, expected, next, reason, staleBefore, now);
+            return transition(intentId, expected, next, reason);
+        }
+
+        @Override
         public boolean hasUnresolvedInbox(UUID intentId, String chargeId) {
             return blocked.contains(intentId);
         }
@@ -145,6 +153,9 @@ final class JobsWorld {
             intents.putAll(copy);
         }
     }
+
+    record OrphanClosure(UUID intentId, PaymentIntentStatus expected, PaymentIntentStatus next, String reason,
+                         Instant staleBefore, Instant now) {}
 
     static final class FakePey implements PeyClient {
         final Map<String, PeyChargeLookupResult> results = new HashMap<>();

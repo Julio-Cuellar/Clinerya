@@ -38,7 +38,7 @@ public class JdbcIssuanceStore implements IssuanceStore {
             INSERT INTO payments.payment_intents (id, clinic_id, doctor_staff_id, appointment_request_id, hold_id,
                 patient_id, patient_hmac, patient_hmac_kid, channel, status, amount_cents, attempt_number,
                 max_reissues, source_event_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ASSESSING', ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING
             """;
 
@@ -55,6 +55,12 @@ public class JdbcIssuanceStore implements IssuanceStore {
             SELECT id, clinic_id, doctor_staff_id, appointment_request_id, hold_id, attempt_number, amount_cents,
                    channel, max_reissues, patient_hmac, patient_hmac_kid, status
               FROM payments.payment_intents WHERE source_event_id = ?
+            """;
+
+    private static final String BY_ID = """
+            SELECT id, clinic_id, doctor_staff_id, appointment_request_id, hold_id, attempt_number, amount_cents,
+                   channel, max_reissues, patient_hmac, patient_hmac_kid, status
+              FROM payments.payment_intents WHERE id = ?
             """;
 
     private static final String CAS = """
@@ -80,6 +86,13 @@ public class JdbcIssuanceStore implements IssuanceStore {
     private static final String ATTACH_TO_UNKNOWN = """
             UPDATE payments.payment_intents
                SET pey_charge_id = ?, expires_at = ?, qr_payload = ?, updated_at = now(), version = version + 1
+             WHERE id = ? AND status = 'UNKNOWN'
+            """;
+
+    private static final String ISSUED_FROM_UNKNOWN = """
+            UPDATE payments.payment_intents
+               SET status = 'ISSUED', pey_charge_id = ?, expires_at = ?, qr_payload = ?, qr_image = ?, failure_reason = NULL,
+                   updated_at = now(), version = version + 1
              WHERE id = ? AND status = 'UNKNOWN'
             """;
 
@@ -122,7 +135,7 @@ public class JdbcIssuanceStore implements IssuanceStore {
     public CreateOutcome createIntent(IssuanceIntent intent, UUID patientId, UUID sourceEventId) {
         int rows = jdbc.update(INSERT_INTENT, intent.id(), intent.clinicId(), intent.doctorStaffId(),
                 intent.requestId(), intent.holdId(), patientId, intent.patientHmac(), intent.patientHmacKid(),
-                intent.channel().name(), intent.amountCents(), intent.attemptNumber(), intent.maxReissues(),
+                intent.channel().name(), intent.status().name(), intent.amountCents(), intent.attemptNumber(), intent.maxReissues(),
                 sourceEventId);
         if (rows == 1) {
             return CreateOutcome.CREATED;
@@ -145,13 +158,12 @@ public class JdbcIssuanceStore implements IssuanceStore {
 
     @Override
     public Optional<IssuanceIntent> findBySourceEvent(UUID sourceEventId) {
-        return jdbc.query(BY_SOURCE_EVENT, (rs, row) -> new IssuanceIntent(
-                rs.getObject("id", UUID.class), rs.getObject("clinic_id", UUID.class),
-                rs.getObject("doctor_staff_id", UUID.class), rs.getObject("appointment_request_id", UUID.class),
-                rs.getObject("hold_id", UUID.class), rs.getInt("attempt_number"), rs.getLong("amount_cents"),
-                PeyChargeMode.valueOf(rs.getString("channel")), rs.getInt("max_reissues"),
-                rs.getString("patient_hmac").strip(), rs.getString("patient_hmac_kid"),
-                PaymentIntentStatus.fromDatabase(rs.getString("status"))), sourceEventId).stream().findFirst();
+        return jdbc.query(BY_SOURCE_EVENT, JdbcIssuanceStore::mapIntent, sourceEventId).stream().findFirst();
+    }
+
+    @Override
+    public Optional<IssuanceIntent> findById(UUID intentId) {
+        return jdbc.query(BY_ID, JdbcIssuanceStore::mapIntent, intentId).stream().findFirst();
     }
 
     @Override
@@ -178,6 +190,12 @@ public class JdbcIssuanceStore implements IssuanceStore {
     }
 
     @Override
+    public boolean markIssuedFromUnknown(UUID intentId, String chargeId, Instant expiresAt, String qrPayload,
+                                         byte[] qrImagePng) {
+        return jdbc.update(ISSUED_FROM_UNKNOWN, chargeId, Timestamp.from(expiresAt), qrPayload, qrImagePng, intentId) == 1;
+    }
+
+    @Override
     public void recordPreQrReview(UUID intentId, UUID clinicId, UUID requestId, PreQrResponse response) {
         jdbc.update(RECORD_REVIEW, response.assessmentId(), intentId, clinicId, requestId, response.decision().name(),
                 response.score(), textArray(response.reasonCodes()), response.policyVersion(), response.schemaVersion(),
@@ -187,5 +205,14 @@ public class JdbcIssuanceStore implements IssuanceStore {
     /** Literal de arreglo de PostgreSQL con los codigos del contrato (enumeracion cerrada: sin comillas ni comas). */
     private static String textArray(List<PreQrReason> reasons) {
         return reasons.stream().map(Enum::name).collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private static IssuanceIntent mapIntent(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new IssuanceIntent(rs.getObject("id", UUID.class), rs.getObject("clinic_id", UUID.class),
+                rs.getObject("doctor_staff_id", UUID.class), rs.getObject("appointment_request_id", UUID.class),
+                rs.getObject("hold_id", UUID.class), rs.getInt("attempt_number"), rs.getLong("amount_cents"),
+                PeyChargeMode.valueOf(rs.getString("channel")), rs.getInt("max_reissues"),
+                rs.getString("patient_hmac").strip(), rs.getString("patient_hmac_kid"),
+                PaymentIntentStatus.fromDatabase(rs.getString("status")));
     }
 }
