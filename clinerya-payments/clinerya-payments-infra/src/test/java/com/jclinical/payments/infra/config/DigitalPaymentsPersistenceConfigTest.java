@@ -1,23 +1,22 @@
 package com.jclinical.payments.infra.config;
 
-import com.jclinical.payments.domain.digital.DigitalPaymentsReadPort;
-import com.jclinical.payments.domain.pey.PeyCallEvidencePort;
-import com.jclinical.payments.infra.adapters.out.persistence.JdbcDigitalPaymentsReader;
-import com.jclinical.payments.infra.adapters.out.persistence.JdbcPeyCallEvidence;
+import com.jclinical.payments.domain.digital.PaymentStaffActionStore;
+import com.jclinical.payments.domain.digital.ResendFactsPort;
+import com.jclinical.payments.infra.adapters.out.persistence.JdbcPaymentStaffActions;
+import com.jclinical.payments.infra.adapters.out.persistence.JdbcResendFacts;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
-import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.mockito.Mockito.mock;
 
 class DigitalPaymentsPersistenceConfigTest {
-    @Test void exposesTheTwoDigitalPaymentsReadAndEvidencePorts() {
+    @Test void registersJdbcActionAndResendAdapters() {
         var config = new DigitalPaymentsPersistenceConfig();
-        PeyCallEvidencePort evidence = config.peyCallEvidencePort(mock(DataSource.class));
-        DigitalPaymentsReadPort reader = config.digitalPaymentsReadPort(mock(JdbcTemplate.class));
-        assertInstanceOf(JdbcPeyCallEvidence.class, evidence);
-        assertInstanceOf(JdbcDigitalPaymentsReader.class, reader);
+        var jdbc = new JdbcTemplate(new DriverManagerDataSource());
+        PaymentStaffActionStore actions = config.paymentStaffActionStore(jdbc);
+        ResendFactsPort facts = config.resendFactsPort(jdbc);
+        assertInstanceOf(JdbcPaymentStaffActions.class, actions);
+        assertInstanceOf(JdbcResendFacts.class, facts);
     }
 }

@@ -145,6 +145,21 @@ public final class JdbcDigitalPaymentsReader implements DigitalPaymentsReadPort 
                 (RowCallbackHandler) rs -> result.add(new TimelineEntry(instant(rs.getTimestamp("created_at")), "CASE", rs.getString("action"),
                         "INFO", "Actividad del caso", Objects.toString(rs.getString("from_status"), "") + " → " +
                         Objects.toString(rs.getString("to_status"), ""))), intentId, clinicId);
+        jdbc.query("SELECT kind, status, outcome_code, created_at, updated_at FROM payments.payment_staff_actions " +
+                        "WHERE intent_id=? AND clinic_id=? ORDER BY created_at,id",
+                (RowCallbackHandler) rs -> {
+                    String kind = rs.getString("kind");
+                    String status = rs.getString("status");
+                    result.add(new TimelineEntry(instant(rs.getTimestamp("created_at")), "ACTION", kind, "INFO",
+                            "Acción solicitada: " + kind, "Solicitud registrada."));
+                    if (!"REQUESTED".equals(status)) {
+                        String outcome = rs.getString("outcome_code");
+                        result.add(new TimelineEntry(instant(rs.getTimestamp("updated_at")), "ACTION",
+                                outcome == null ? status : outcome, "COMPLETED".equals(status) ? "INFO" : "WARN",
+                                "Acción " + ("COMPLETED".equals(status) ? "completada" : "rechazada"),
+                                outcome == null ? "Acción procesada." : outcome));
+                    }
+                }, intentId, clinicId);
         jdbc.query("SELECT paid_at, transaction_class, source FROM payments.payment_transactions WHERE intent_id=? AND clinic_id=? ORDER BY paid_at,transaction_id",
                 (RowCallbackHandler) rs -> result.add(new TimelineEntry(instant(rs.getTimestamp("paid_at")), "LEDGER", rs.getString("transaction_class"),
                         "INFO", "Movimiento de pago", rs.getString("source"))), intentId, clinicId);

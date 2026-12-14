@@ -93,6 +93,15 @@ class JdbcDigitalPaymentsReaderIT {
         jdbc.update("INSERT INTO payments.payment_transactions (transaction_id, intent_id, clinic_id, charge_id, amount_cents, currency, paid_at, transaction_class, source) " +
                         "VALUES ('tx-ledger', ?, ?, 'IDC-FULL-SECRET', 2000, 'MXN', ?, 'PRIMARY', 'WEBHOOK')",
                 unknown, CLINIC_A, Timestamp.from(CREATED.plusSeconds(5)));
+        jdbc.update("INSERT INTO payments.payment_staff_actions (id, clinic_id, intent_id, kind, idempotency_key, request_hash, actor_user_id, " +
+                        "confirmed_amount_cents, risk_acknowledged, status, outcome_code, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, 'RESEND_QR', 'timeline-key', ?, ?, 2000, false, 'COMPLETED', 'ENQUEUED', ?, ?)",
+                UUID.randomUUID(), CLINIC_A, unknown, "b".repeat(64), UUID.randomUUID(),
+                Timestamp.from(CREATED.plusSeconds(6)), Timestamp.from(CREATED.plusSeconds(7)));
+        jdbc.update("INSERT INTO payments.payment_staff_actions (id, clinic_id, intent_id, kind, idempotency_key, request_hash, actor_user_id, " +
+                        "risk_acknowledged, status, created_at, updated_at) VALUES (?, ?, ?, 'RESEND_QR', 'timeline-pending', ?, ?, false, 'REQUESTED', ?, ?)",
+                UUID.randomUUID(), CLINIC_A, unknown, "c".repeat(64), UUID.randomUUID(),
+                Timestamp.from(CREATED.plusSeconds(8)), Timestamp.from(CREATED.plusSeconds(8)));
 
         var summary = reader.summary(CLINIC_A);
         assertEquals(1, summary.readyJobs());
@@ -102,7 +111,9 @@ class JdbcDigitalPaymentsReaderIT {
 
         var detail = reader.detail(CLINIC_A, unknown).orElseThrow();
         var sources = detail.timeline().stream().map(e -> e.source()).collect(java.util.stream.Collectors.toSet());
-        assertTrue(sources.containsAll(Set.of("STATUS", "JOB", "PEY_CALL", "RECEIPT", "WEBHOOK", "FRAUD", "CASE", "LEDGER")), sources.toString());
+        assertTrue(sources.containsAll(Set.of("STATUS", "JOB", "PEY_CALL", "RECEIPT", "WEBHOOK", "FRAUD", "CASE", "LEDGER", "ACTION")), sources.toString());
+        assertTrue(detail.timeline().stream().anyMatch(e -> e.source().equals("ACTION") && e.code().equals("ENQUEUED")));
+        assertTrue(detail.timeline().stream().anyMatch(e -> e.source().equals("ACTION") && e.detail().equals("Solicitud registrada.")));
         String rendered = detail.toString() + detail.timeline();
         for (String forbidden : List.of("qrString-secret", "raw_body-secret", "IDC-FULL-SECRET", "5512345678", "test@example.com")) {
             assertFalse(rendered.contains(forbidden), forbidden);
