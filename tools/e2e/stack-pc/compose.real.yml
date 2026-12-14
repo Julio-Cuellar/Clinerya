@@ -8,3 +8,7 @@ services:
       APP_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Indica la URL https pública (ngrok) del backend}
       # Pey real (solo produccion): la prueba de conexion es una lectura, pero emitir un QR cobra de verdad.
       APP_PAYMENTS_PEY_BASE_URL: https://api.pey.mx
+      # No borrar la base al reiniciar: conserva las claves y cuentas capturadas en pantalla.
+      APP_FLYWAY_RESET_ON_STARTUP: "false"
+      # H3: emision asincrona del QR de anticipo (aceptacion durable + worker). Quitar esta linea vuelve al flujo sincrono.
+      APP_PAYMENTS_CODI_ASYNC_ISSUANCE_ENABLED: "true"
