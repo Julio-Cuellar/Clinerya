@@ -29,14 +29,12 @@ import com.jclinical.core.events.PaymentCodiQueuedEvent;
 import com.jclinical.core.events.PaymentCodiSuspendedEvent;
 import com.jclinical.core.events.PaymentRetryRejectedEvent;
 import com.jclinical.core.events.PaymentRetryRequestedEvent;
-import com.jclinical.core.payments.PaymentQr;
 import com.jclinical.core.payments.PaymentQrPort;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -78,6 +76,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
     private final PaymentWindowPolicy paymentPolicy;
     private final Clock clock;
     private final PaymentProgressPort progress;
+    private final PaymentQrDelivery qrDelivery;
 
     public PaymentEventService(AppointmentRequestRepositoryPort requests, ConsumedEventsPort inbox, SlotBookingPort booking,
                                DomainEventPublisherPort events, OutboundMessageQueuePort outbound,
@@ -100,6 +99,7 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
         this.paymentPolicy = paymentPolicy;
         this.clock = clock;
         this.progress = progress;
+        this.qrDelivery = new PaymentQrDelivery(qrs, outbound, clock);
     }
 
     @Override
@@ -153,32 +153,19 @@ public class PaymentEventService implements HandlePaymentEventsUseCase, RetryPay
      * La vigencia se muestra en la zona del reloj de Automation, la misma con la que se expresan los horarios.
      */
     private void deliverQr(AppointmentRequest request, PaymentCodiIssuedEvent event) {
-        Optional<PaymentQr> found = qrs.findQr(request.clinicId(), event.intentId());
-        if (found.isEmpty()) {
-            qrNotDelivered(request, event, QrFailure.NOT_FOUND);
+        PaymentQrDelivery.Result result = qrDelivery.enqueue(request, event.intentId(), event.attemptNumber(),
+                event.expiresAt(), "QR");
+        if (result == PaymentQrDelivery.Result.ENQUEUED) {
+            LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
             return;
         }
-        PaymentQr qr = found.get();
-        if (qr.attemptNumber() != event.attemptNumber() || !qr.intentId().equals(event.intentId())) {
-            qrNotDelivered(request, event, QrFailure.ATTEMPT_MISMATCH);
-            return;
-        }
-        Instant validUntil = qr.expiresAt() != null ? qr.expiresAt() : event.expiresAt();
-        if (validUntil == null || !validUntil.isAfter(clock.instant().plusSeconds(120))) {
-            qrNotDelivered(request, event, QrFailure.EXPIRED);
-            return;
-        }
-        LocalDateTime localValidUntil = validUntil == null ? null : LocalDateTime.ofInstant(validUntil, clock.getZone());
-        String text = PaymentQrMessage.text(qr.amountCents(), localValidUntil, qr.qrPayload());
-        if (text.length() > PaymentQrMessage.MAX_TEXT_LENGTH) {
-            qrNotDelivered(request, event, QrFailure.TOO_LONG);
-            return;
-        }
-        OutboundReply reply = qr.qrImagePng() == null ? OutboundReply.text(text)
-                : OutboundReply.image(text, qr.qrImagePng(), PaymentQrMessage.caption(qr.amountCents(), localValidUntil));
-        outbound.enqueue(new PatientNotification(request.clinicId(), request.patientPhone(), reply, null, null,
-                List.of(PaymentQrMessage.singleLine(text)), event.intentId(), event.attemptNumber(), validUntil, false, "QR"));
-        LOG.log(System.Logger.Level.INFO, "QR de cobro encolado request={0} attempt={1}", request.id(), event.attemptNumber());
+        QrFailure failure = switch (result) {
+            case EXPIRING -> QrFailure.EXPIRED;
+            case ATTEMPT_MISMATCH -> QrFailure.ATTEMPT_MISMATCH;
+            case TOO_LONG -> QrFailure.TOO_LONG;
+            default -> QrFailure.NOT_FOUND;
+        };
+        qrNotDelivered(request, event, failure);
     }
 
     private void qrNotDelivered(AppointmentRequest request, PaymentCodiIssuedEvent event, QrFailure reason) {

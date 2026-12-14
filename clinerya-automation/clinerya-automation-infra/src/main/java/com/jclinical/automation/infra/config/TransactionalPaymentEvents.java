@@ -1,8 +1,11 @@
 package com.jclinical.automation.infra.config;
 
 import com.jclinical.automation.domain.ports.in.HandlePaymentEventsUseCase;
+import com.jclinical.automation.domain.ports.in.HandleStaffPaymentActionsUseCase;
 import com.jclinical.automation.domain.ports.in.RetryPaymentUseCase;
 import com.jclinical.automation.domain.service.PaymentEventService;
+import com.jclinical.automation.domain.service.StaffPaymentActionService;
+import com.jclinical.core.events.PaymentQrResendRequestedEvent;
 import com.jclinical.core.events.PaymentCodiConfirmedEvent;
 import com.jclinical.core.events.PaymentCodiFailedEvent;
 import com.jclinical.core.events.PaymentCodiIssuedEvent;
@@ -24,9 +27,16 @@ import java.util.UUID;
 @Service
 @Primary
 @RequiredArgsConstructor
-public class TransactionalPaymentEvents implements HandlePaymentEventsUseCase, RetryPaymentUseCase {
+public class TransactionalPaymentEvents implements HandlePaymentEventsUseCase, RetryPaymentUseCase, HandleStaffPaymentActionsUseCase {
 
     private final PaymentEventService payments;
+    private final StaffPaymentActionService staffActions;
+
+    @Override
+    @Transactional
+    public void handle(PaymentQrResendRequestedEvent event) {
+        staffActions.handle(event);
+    }
 
     @Override
     @Transactional
