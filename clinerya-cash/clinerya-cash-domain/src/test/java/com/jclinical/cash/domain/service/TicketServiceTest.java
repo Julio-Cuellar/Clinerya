@@ -544,6 +544,7 @@ class TicketServiceTest {
         givenValidContext();
         givenQuotation("500.00", true);
         when(ticketRepository.sumActiveAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("300.00"));
+        when(ticketRepository.sumActiveCollectedAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("300.00"));
         givenSaveAndFolio(3);
 
         service.registerTicket(actingUserId, clinicId,
@@ -562,6 +563,7 @@ class TicketServiceTest {
                 .thenReturn(Optional.of(new StaffSnapshot(authorizerId, "Dra. Autoriza")));
         givenQuotation("500.00", true);
         when(ticketRepository.sumActiveAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("400.00"));
+        when(ticketRepository.sumActiveCollectedAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("400.00"));
         givenSaveAndFolio(4);
 
         service.registerTicket(actingUserId, clinicId, command(staffId, quotationId,
@@ -778,7 +780,7 @@ class TicketServiceTest {
     void getQuotationBalanceComputesRemainingAmount() {
         allowPermission(StaffPermission.VIEW_CASH);
         givenQuotation("800.00", true);
-        when(ticketRepository.sumActiveAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("300.00"));
+        when(ticketRepository.sumActiveCollectedAmountByQuotation(quotationId, clinicId)).thenReturn(new BigDecimal("300.00"));
 
         QuotationBalance balance = service.getQuotationBalance(actingUserId, quotationId, patientId, clinicId);
 

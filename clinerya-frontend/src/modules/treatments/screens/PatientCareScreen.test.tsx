@@ -17,7 +17,7 @@ vi.mock("@shared/api/api", async (importOriginal) => {
     medicalHistoryApi: { ...actual.medicalHistoryApi, listByPatient: vi.fn() },
     patientsApi: { ...actual.patientsApi, register: vi.fn(), update: vi.fn() },
     quotationsApi: { ...actual.quotationsApi, listByPatient: vi.fn() },
-    ticketsApi: { ...actual.ticketsApi, register: vi.fn() },
+    ticketsApi: { ...actual.ticketsApi, register: vi.fn(), createPendingCharge: vi.fn() },
     treatmentCatalogApi: { ...actual.treatmentCatalogApi, list: vi.fn() },
     visitsApi: { ...actual.visitsApi, create: vi.fn(), createGeneral: vi.fn() }
   };
@@ -63,7 +63,7 @@ describe("PatientCareScreen workflows", () => {
 
   it("loads active consultation data and validates then saves a SOAP note", async () => {
     renderCare();
-    expect(await screen.findByText("Estación de Consulta: Ana Díaz Luna")).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ana Díaz Luna" })).toBeTruthy();
     expect(api.historyTemplatesApi.list).toHaveBeenCalledWith("c1", "p1");
     expect(api.medicalHistoryApi.listByPatient).toHaveBeenCalledWith("p1", "c1");
     await userEvent.click(screen.getByRole("button", { name: "Guardar Nota Clínica" }));
@@ -79,30 +79,30 @@ describe("PatientCareScreen workflows", () => {
 
   it("shows prescription, materials and patient history sections", async () => {
     renderCare();
-    await userEvent.click(await screen.findByRole("button", { name: /Recetas Médicas/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Recetas" }));
     expect(screen.getByText("Prescriptions section")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: /Materiales y Servicios/ }));
+    await userEvent.click(screen.getByRole("tab", { name: "Servicios e insumos" }));
     expect(screen.getByText("Insumos y Materiales Consumidos")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: /Historia Clínica del Paciente/ }));
+    await userEvent.click(screen.getByRole("tab", { name: "Historia clínica" }));
     expect(screen.getByText("Patient history section")).toBeTruthy();
   });
 
   it("toggles the quick SOAP note drawer and persists its contents", async () => {
     renderCare();
-    await userEvent.click((await screen.findAllByRole("button", { name: /Notas Rápidas SOAP/ })).at(-1)!);
+    await userEvent.click(await screen.findByRole("button", { name: "Notas rápidas" }));
     expect(screen.getByText("Notas Rápidas SOAP de Sesión")).toBeTruthy();
     await userEvent.type(screen.getAllByPlaceholderText("Anotación inmediata...")[0], "Paciente comenta molestia");
     await userEvent.click(screen.getByRole("button", { name: "Guardar Nota SOAP en Expediente" }));
     await waitFor(() => expect(api.clinicalNotesApi.create).toHaveBeenCalledWith("p1", expect.objectContaining({ subjective: "Paciente comenta molestia" })));
-    await userEvent.click(screen.getAllByRole("button", { name: "Cerrar Notas SOAP" }).at(-1)!);
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar notas" }));
     expect(screen.queryByText("Notas Rápidas SOAP de Sesión")).toBeNull();
   });
 
   it("completes a consultation without billable activity and exits the station", async () => {
     const { onBack } = renderCare();
-    await userEvent.click(await screen.findByRole("button", { name: "Finalizar Consulta" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Finalizar consulta" }));
     expect(screen.getByRole("heading", { name: "Finalizar Consulta Médica" })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar y cerrar consulta" }));
     await waitFor(() => expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "a1", "COMPLETED"));
     expect(onBack).toHaveBeenCalled();
   });
@@ -111,7 +111,7 @@ describe("PatientCareScreen workflows", () => {
     vi.mocked(api.materialsApi.list).mockResolvedValue([material] as never);
     vi.mocked(api.visitsApi.createGeneral).mockResolvedValue({} as never);
     renderCare();
-    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Servicios e insumos" }));
     await screen.findByRole("option", { name: "Resina (Stock: 20 g)" });
     fireEvent.change(document.getElementById("select-mat-input")!, { target: { value: "m1" } });
     fireEvent.change(document.getElementById("select-qty-input")!, { target: { value: "2.5" } });
@@ -127,36 +127,38 @@ describe("PatientCareScreen workflows", () => {
     expect(await screen.findByText("Procedimientos e insumos registrados exitosamente.")).toBeTruthy();
   });
 
-  it("creates a cash ticket for an applied catalog service before completing the visit", async () => {
+  it("sends a pending charge to Caja for an applied catalog service before completing the visit", async () => {
     vi.mocked(api.treatmentCatalogApi.list).mockResolvedValue([catalogService] as never);
-    vi.mocked(api.ticketsApi.register).mockResolvedValue({} as never);
+    vi.mocked(api.ticketsApi.createPendingCharge).mockResolvedValue({} as never);
     const { onBack } = renderCare();
-    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Servicios e insumos" }));
     await screen.findByRole("option", { name: "Pulido dental - $750" });
     fireEvent.change(document.getElementById("select-catalog-service-input")!, { target: { value: "s1" } });
     fireEvent.change(document.getElementById("select-service-qty-input")!, { target: { value: "2" } });
     await userEvent.click(screen.getByRole("button", { name: "+ Agregar" }));
     expect(screen.getByText("Total Servicios: $1500")).toBeTruthy();
 
-    await userEvent.click(screen.getByRole("button", { name: "Finalizar Consulta" }));
-    await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
-    await waitFor(() => expect(api.ticketsApi.register).toHaveBeenCalledWith("c1", expect.objectContaining({
-      patientId: "p1", createdByStaffId: "d1", paymentLines: [{ method: "CASH", amount: 1500 }]
-    })));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar consulta" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar y enviar cargo a Caja" }));
+    await waitFor(() => expect(api.ticketsApi.createPendingCharge).toHaveBeenCalledWith("c1", expect.objectContaining({
+      patientId: "p1", createdByStaffId: "d1", amount: 1500
+    }), expect.any(String)));
+    // El cobro lo completa Caja: desde la consulta no se registra ningún pago.
+    expect(api.ticketsApi.register).not.toHaveBeenCalled();
     expect(api.agendaApi.transitionStatus).toHaveBeenCalledWith("c1", "a1", "COMPLETED");
     expect(onBack).toHaveBeenCalled();
   });
 
-  it("keeps the consultation open when cash ticket creation fails", async () => {
+  it("keeps the consultation open when the pending charge cannot be created", async () => {
     vi.mocked(api.treatmentCatalogApi.list).mockResolvedValue([catalogService] as never);
-    vi.mocked(api.ticketsApi.register).mockRejectedValue(new Error("Caja no disponible"));
+    vi.mocked(api.ticketsApi.createPendingCharge).mockRejectedValue(new Error("Caja no disponible"));
     const { onBack } = renderCare();
-    await userEvent.click(await screen.findByRole("button", { name: /Materiales y Servicios/ }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Servicios e insumos" }));
     await screen.findByRole("option", { name: "Pulido dental - $750" });
     fireEvent.change(document.getElementById("select-catalog-service-input")!, { target: { value: "s1" } });
     await userEvent.click(screen.getByRole("button", { name: "+ Agregar" }));
-    await userEvent.click(screen.getByRole("button", { name: "Finalizar Consulta" }));
-    await userEvent.click(screen.getByRole("button", { name: "Finalizar y Cerrar Sesión" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar consulta" }));
+    await userEvent.click(screen.getByRole("button", { name: "Finalizar y enviar cargo a Caja" }));
 
     expect(await screen.findByText(/No se pudo enviar la consulta a Caja/)).toBeTruthy();
     expect(api.agendaApi.transitionStatus).not.toHaveBeenCalled();

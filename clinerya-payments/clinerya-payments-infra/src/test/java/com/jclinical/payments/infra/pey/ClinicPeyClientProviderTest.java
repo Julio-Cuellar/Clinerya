@@ -127,8 +127,9 @@ class ClinicPeyClientProviderTest {
     }
 
     @Test
-    void doesNotConfigureAnOutboundClientWithoutABaseUrl() {
-        runner.run(context -> assertThat(context).doesNotHaveBean(PeyClientProvider.class).doesNotHaveBean(PeyClient.class));
+    void failsToStartWithoutABaseUrlInsteadOfCallingAnUnknownHost() {
+        // application.yml siempre aporta app.payments.pey.base-url; sin ella no debe arrancar a medias.
+        runner.run(context -> assertThat(context).hasFailed());
     }
 
     private ApplicationContextRunner withBaseUrl() {

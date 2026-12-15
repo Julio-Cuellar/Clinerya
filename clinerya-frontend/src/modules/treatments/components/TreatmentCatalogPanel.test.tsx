@@ -38,14 +38,14 @@ describe("TreatmentCatalogPanel", () => {
     vi.mocked(api.treatmentCatalogApi.update).mockResolvedValue({ ...inactiveService, active: true });
     render(<TreatmentCatalogPanel clinicId="c1" hasClinic />);
     await screen.findByText("Profilaxis");
-    await userEvent.type(screen.getByPlaceholderText("Buscar por nombre o categoría"), "restaurativa");
-    expect(screen.getByText("Resina")).toBeTruthy();
-    expect(screen.queryByText("Profilaxis")).toBeNull();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Buscar servicios" }), "restaurativa");
+    expect(screen.getByRole("heading", { name: "Resina" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Profilaxis" })).toBeNull();
 
-    await userEvent.clear(screen.getByPlaceholderText("Buscar por nombre o categoría"));
+    await userEvent.clear(screen.getByRole("searchbox", { name: "Buscar servicios" }));
     await userEvent.click(screen.getAllByRole("button", { name: "Desactivar" })[0]);
     await waitFor(() => expect(api.treatmentCatalogApi.remove).toHaveBeenCalledWith("c1", service.id));
-    await userEvent.click(within(screen.getByText("Resina").closest("tr")!).getByRole("button", { name: "Activar" }));
+    await userEvent.click(within(screen.getByRole("heading", { name: "Resina" }).closest("article")!).getByRole("button", { name: "Activar" }));
     await waitFor(() => expect(api.treatmentCatalogApi.update).toHaveBeenCalledWith("c1", inactiveService.id, expect.objectContaining({ active: true, name: "Resina" })));
   });
 

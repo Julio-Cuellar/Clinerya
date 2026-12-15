@@ -1029,8 +1029,8 @@ public class ShowcaseDataSeeder implements ApplicationRunner {
     }
 
     private void logCredentials() {
-        log.info(">>>> [SHOWCASE-SEED] Acceso de muestra -> email: {} | password: {} | clinica: {}",
-                email, password, clinicName);
+        log.info(">>>> [SHOWCASE-SEED] Acceso de muestra -> email: {} | clinica: {}",
+                email, clinicName);
     }
 
     private record InventoryFixture(

@@ -99,8 +99,8 @@ public class DevDataSeeder implements ApplicationRunner {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalStateException("No se encontró el usuario recién verificado " + email));
 
-        log.info(">>>> [DEV-SEED] Usuario de prueba listo -> email: {} | password: {} | clinica: {}",
-                email, password, clinicName);
+        log.info(">>>> [DEV-SEED] Usuario de prueba listo -> email: {} | clinica: {}",
+                email, clinicName);
 
         List<Clinic> clinics = clinicUseCase.getClinicsByOwner(user.getId());
         if (clinics.isEmpty()) {

@@ -69,9 +69,7 @@ class SystemConfigControllerTest {
 
     @Test
     void streamsGzippedBackupFromConfiguredAbsoluteExecutable(@TempDir Path tempDir) throws Exception {
-        Path executable = tempDir.resolve("pg_dump");
-        Files.writeString(executable, "#!/bin/sh\nprintf 'database-backup'\n");
-        executable.toFile().setExecutable(true);
+        Path executable = fakePgDump(tempDir);
         ReflectionTestUtils.setField(controller, "dbUrl", "jdbc:postgresql://db.example:5440/clinic_db?ssl=true");
         ReflectionTestUtils.setField(controller, "dbUsername", "backup-user");
         ReflectionTestUtils.setField(controller, "dbPassword", "secret");
@@ -118,6 +116,17 @@ class SystemConfigControllerTest {
         assertEquals(500, response.getStatus());
         assertTrue(response.getContentAsString().contains("No se pudo ejecutar pg_dump"));
         assertTrue(!response.getContentAsString().contains("never-return-this"));
+    }
+
+    /** Ejecutable de prueba que escribe el respaldo en la salida estándar, en Linux y en Windows. */
+    private static Path fakePgDump(Path directory) throws Exception {
+        boolean windows = System.getProperty("os.name").startsWith("Windows");
+        Path executable = directory.resolve(windows ? "pg_dump.cmd" : "pg_dump");
+        Files.writeString(executable, windows
+                ? "@echo off\r\n<nul set /p \"=database-backup\"\r\nexit /b 0\r\n"
+                : "#!/bin/sh\nprintf 'database-backup'\n");
+        executable.toFile().setExecutable(true);
+        return executable;
     }
 
     private static User admin() {

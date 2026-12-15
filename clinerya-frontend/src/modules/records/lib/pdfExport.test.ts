@@ -14,6 +14,20 @@ import {
 import { parseSchema, type TemplateElement, type TemplateFieldType } from "../types";
 import { ODONTOLOGY_FIELD_IDS } from "../constants/nomOdontologyTemplate";
 
+// En Node jsPDF.save escribe en el directorio actual: se sustituye para no dejar un PDF en el repositorio.
+const savePdf = vi.hoisted(() => vi.fn());
+vi.mock("jspdf", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("jspdf")>();
+  return {
+    ...actual,
+    jsPDF: function (options?: ConstructorParameters<typeof actual.jsPDF>[0]) {
+      const doc = new actual.jsPDF(options);
+      doc.save = savePdf;
+      return doc;
+    }
+  };
+});
+
 function element(type: TemplateFieldType, overrides: Partial<TemplateElement> = {}): TemplateElement {
   return {
     id: `element-${type}`,
@@ -175,5 +189,6 @@ describe("odontology and browser PDF export paths", () => {
   it("saves a selected page range with a safe filename", async () => {
     const pages = [0, 1, 2].map((n) => ({ id: `p${n}`, canvasHeight: 100, elements: [element("text", { id: `field-${n}` })] }));
     await expect(exportPagesToPdf({ title: "  Evolución / 2025!  ", pages, canvasWidthPx: 760, range: { from: 2, to: 2 } })).resolves.toBeUndefined();
+    expect(savePdf).toHaveBeenCalledExactlyOnceWith("Evolución_2025.pdf");
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@shared/api/api";
@@ -74,7 +74,7 @@ describe("QuotationsPanel", () => {
     const onChangePatient = vi.fn();
     render(<QuotationsPanel clinicId="c1" patient={patient} onChangePatient={onChangePatient} />);
     await screen.findByText("Aceptada");
-    fireEvent.click(screen.getByText("$1,200.00").closest("tr")!);
+    await userEvent.click(within(screen.getByText("$1,200.00").closest("article")!).getByRole("button", { name: "Ver detalle" }));
     expect(screen.getByRole("dialog", { name: "Detalle de cotización" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Actualizar detalle" }));
     expect(screen.getByText("$1,250.00")).toBeTruthy();
@@ -93,10 +93,10 @@ describe("QuotationsPanel", () => {
     vi.mocked(api.quotationsApi.listByPatient).mockResolvedValue([draft]);
     rerender(<QuotationsPanel clinicId="c2" patient={patient} onChangePatient={vi.fn()} />);
     await screen.findByText("Borrador");
-    await userEvent.click(screen.getByRole("button", { name: "Editar" }));
+    await userEvent.click(screen.getByRole("button", { name: "Editar borrador" }));
     expect(screen.getByText("Editando q-draft")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Cancelar editor" }));
-    fireEvent.click(screen.getByText("$900.00").closest("tr")!);
+    await userEvent.click(screen.getByRole("button", { name: "Ver detalle" }));
     await userEvent.click(screen.getByRole("button", { name: "Cerrar detalle" }));
     expect(screen.queryByRole("dialog", { name: "Detalle de cotización" })).toBeNull();
 

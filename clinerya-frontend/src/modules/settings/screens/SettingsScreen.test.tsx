@@ -113,7 +113,7 @@ describe("SettingsScreen workflows", () => {
   it("updates connected Google Calendar preferences and disconnects", async () => {
     vi.mocked(api.integrationsApi.getGoogleCalendarStatus).mockResolvedValue({ connected: true, email: "calendar@example.com", importPastEvents: false } as never);
     renderSettings();
-    await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
+    await userEvent.click(screen.getByRole("button", { name: "Integraciones" }));
     expect(await screen.findByText("Sincronizado con la cuenta: calendar@example.com")).toBeTruthy();
     const importToggle = screen.getByLabelText("Importar citas históricas/pasadas desde Google Calendar");
     await userEvent.click(importToggle);
@@ -127,7 +127,9 @@ describe("SettingsScreen workflows", () => {
     const permissions = canManage ? ["MANAGE_INTEGRATIONS"] : ["MANAGE_AGENDA"];
     renderSettings({ ...user, clinics: [{ ...user.clinics[0], permissions }] });
     expect(peyCard).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
+    await userEvent.click(screen.getByRole("button", { name: "Integraciones" }));
+    expect(peyCard).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Pagos y cobros/ }));
     expect(screen.getByText("Cobros con Pey (CoDi)")).toBeTruthy();
     expect(peyCard).toHaveBeenLastCalledWith({ clinicId: "c1", canManage });
   });
@@ -135,7 +137,7 @@ describe("SettingsScreen workflows", () => {
   it("offers Google Calendar connection options and displays authorization errors", async () => {
     vi.mocked(api.integrationsApi.getGoogleCalendarAuthorizationUrl).mockRejectedValue(new Error("oauth unavailable"));
     renderSettings();
-    await userEvent.click(screen.getByRole("button", { name: "Clínica e Integraciones" }));
+    await userEvent.click(screen.getByRole("button", { name: "Integraciones" }));
     await userEvent.click(await screen.findByRole("button", { name: "Conectar" }));
     await userEvent.click(screen.getByRole("button", { name: /Solo citas próximas/ }));
     // El panel de WhatsApp (sin mocks aqui) tambien muestra el mensaje generico: se busca la alerta de Google.

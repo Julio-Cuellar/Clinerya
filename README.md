@@ -42,6 +42,10 @@ Backend Spring Boot 3.5 / Java 21 (multimódulo Maven) y frontend React 19 + Vit
 negocio se divide en `-domain` (reglas, casos de uso y puertos, sin framework) e `-infra` (adaptadores
 web, persistencia y comunicación entre módulos).
 
+## Despliegue
+
+Los requisitos, las variables y la lista de comprobación están en [docs/despliegue.md](docs/despliegue.md).
+
 ## Pruebas
 
 ### Cómo ejecutarlas
