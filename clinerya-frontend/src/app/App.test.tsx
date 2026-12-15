@@ -102,10 +102,12 @@ describe("App route and session orchestration", () => {
     ["/confirm-staff?token=x", "Confirm staff route"],
     ["/reset-password?token=x", "Password reset route"],
     ["/accept-sharing?token=x", "Accept sharing route"],
-    ["/share-view?id=x", "Share view route"]
+    ["/share-view?id=x", "Share view route"],
+    ["/terminos", "Términos y condiciones"],
+    ["/privacidad", "Política de privacidad"]
   ])("dispatches the public route %s", (path, heading) => {
     window.history.replaceState({}, "", path);
     render(<App />);
-    expect(screen.getByText(heading)).toBeTruthy();
+    expect(screen.getAllByText(heading).length).toBeGreaterThan(0);
   });
 });

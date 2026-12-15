@@ -9,6 +9,8 @@ import { AcceptSharingScreen } from "@modules/collaboration/screens/AcceptSharin
 import { OnboardingGate } from "@modules/billing/screens/OnboardingGate";
 import { PublicPlansScreen } from "@modules/billing/screens/PublicPlansScreen";
 import { ShareViewScreen } from "@modules/collaboration/screens/ShareViewScreen";
+import { LegalScreen } from "@modules/legal/screens/LegalScreen";
+import { PRIVACY_PATH, TERMS_PATH } from "@modules/legal/content";
 import { authApi, sessionStore } from "@shared/api/api";
 import type { UserProfile } from "@modules/auth/types";
 import type { Theme } from "@modules/settings/themeTypes";
@@ -23,6 +25,8 @@ export default function App() {
   const isAcceptSharing = window.location.pathname.startsWith("/accept-sharing");
   const isShareView = window.location.pathname.startsWith("/share-view");
   const isPublicPlans = window.location.pathname.startsWith("/planes");
+  const isTerms = window.location.pathname.startsWith(TERMS_PATH);
+  const isPrivacy = window.location.pathname.startsWith(PRIVACY_PATH);
 
   useEffect(() => {
     if (user) {
@@ -85,6 +89,10 @@ export default function App() {
 
   if (isPublicPlans) {
     return <PublicPlansScreen />;
+  }
+
+  if (isTerms || isPrivacy) {
+    return <LegalScreen document={isTerms ? "terms" : "privacy"} />;
   }
 
   if (!user) {

@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { IconShieldLock } from "@tabler/icons-react";
+import { LegalLinks } from "@modules/legal/components/LegalLinks";
 import { Field } from "@shared/ui/Field";
 import { getFriendlyError, staffApi } from "@shared/api/api";
 
@@ -85,6 +86,7 @@ export function ConfirmStaffScreen({ onBackToLogin }: { onBackToLogin: () => voi
             Ir al inicio de sesión
           </button>
         </p>
+        <LegalLinks acceptAction={token ? "confirmar tu registro" : undefined} />
       </section>
     </main>
   );

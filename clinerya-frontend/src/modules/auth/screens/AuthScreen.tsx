@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 import { IconShieldLock } from "@tabler/icons-react";
+import { LegalLinks } from "@modules/legal/components/LegalLinks";
 import { Field } from "@shared/ui/Field";
 import { authApi, getFriendlyError, sessionStore } from "@shared/api/api";
 import type { UserProfile } from "@modules/auth/types";
@@ -198,6 +199,7 @@ export function AuthScreen({
             </button>
           </p>
         )}
+        <LegalLinks acceptAction={view === "register" ? "registrarte" : undefined} />
       </section>
     </main>
   );
