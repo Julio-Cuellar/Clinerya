@@ -30,6 +30,11 @@
             <artifactId>clinerya-messaging</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>com.jclinical</groupId>
+            <artifactId>clinerya-payments-domain</artifactId>
+        </dependency>
+
         <!-- Resolución del usuario autenticado para el control de acceso en los controladores -->
         <dependency>
             <groupId>com.jclinical</groupId>

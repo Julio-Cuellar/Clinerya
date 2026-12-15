@@ -31,6 +31,22 @@ public interface SpringDataTicketRepository extends JpaRepository<TicketEntity, 
     Optional<TicketEntity> findByIdAndClinicIdForUpdate(
             @Param("id") UUID id, @Param("clinicId") UUID clinicId);
 
+    Optional<TicketEntity> findByClinicIdAndIdempotencyKey(UUID clinicId, String idempotencyKey);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TicketEntity t where t.id = :ticketId and t.clinicId = :clinicId "
+            + "and t.status = :status and t.cashSessionId is null")
+    Optional<TicketEntity> findPendingByIdAndClinicIdForUpdate(
+            @Param("ticketId") UUID ticketId,
+            @Param("clinicId") UUID clinicId,
+            @Param("status") TicketStatus status);
+
+    @Query("select distinct t from TicketEntity t left join t.paymentLines pl "
+            + "where t.clinicId = :clinicId and t.cashSessionId is null and t.status = :status "
+            + "and pl.id is null order by t.createdAt asc")
+    List<TicketEntity> findPendingByClinicId(
+            @Param("clinicId") UUID clinicId, @Param("status") TicketStatus status);
+
     List<TicketEntity> findByCashSessionIdAndClinicId(UUID cashSessionId, UUID clinicId);
 
     @Query("select t from TicketEntity t where t.clinicId = :clinicId "
@@ -55,6 +71,14 @@ public interface SpringDataTicketRepository extends JpaRepository<TicketEntity, 
     @Query("select coalesce(sum(t.totalAmount + coalesce(t.discountAmount, 0)), 0) from TicketEntity t "
             + "where t.quotationId = :quotationId and t.clinicId = :clinicId and t.status = :status")
     BigDecimal sumActiveAmountByQuotation(
+            @Param("quotationId") UUID quotationId,
+            @Param("clinicId") UUID clinicId,
+            @Param("status") TicketStatus status);
+
+    @Query("select coalesce(sum(t.totalAmount + coalesce(t.discountAmount, 0)), 0) from TicketEntity t "
+            + "where t.quotationId = :quotationId and t.clinicId = :clinicId and t.status = :status "
+            + "and t.cashSessionId is not null")
+    BigDecimal sumActiveCollectedAmountByQuotation(
             @Param("quotationId") UUID quotationId,
             @Param("clinicId") UUID clinicId,
             @Param("status") TicketStatus status);

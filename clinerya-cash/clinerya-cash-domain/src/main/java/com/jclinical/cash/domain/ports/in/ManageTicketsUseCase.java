@@ -12,6 +12,12 @@ public interface ManageTicketsUseCase {
 
     Ticket registerTicket(UUID actingUserId, UUID clinicId, RegisterTicketCommand command);
 
+    Ticket createPendingTicket(UUID actingUserId, UUID clinicId, CreatePendingTicketCommand command);
+
+    List<Ticket> listPendingTickets(UUID actingUserId, UUID clinicId);
+
+    Ticket collectPendingTicket(UUID actingUserId, UUID ticketId, UUID clinicId, CollectPendingTicketCommand command);
+
     Ticket getTicket(UUID actingUserId, UUID ticketId, UUID clinicId);
 
     List<Ticket> listBySession(UUID actingUserId, UUID cashSessionId, UUID clinicId);
@@ -38,6 +44,17 @@ public interface ManageTicketsUseCase {
             UUID discountAuthorizedByStaffId,
             String discountReason
     ) {}
+
+    record CreatePendingTicketCommand(
+            UUID patientId,
+            UUID quotationId,
+            String concept,
+            UUID createdByStaffId,
+            BigDecimal amount,
+            String idempotencyKey
+    ) {}
+
+    record CollectPendingTicketCommand(UUID staffId, List<PaymentLineCommand> paymentLines) {}
 
     record VoidTicketCommand(UUID staffId, String reason) {}
 

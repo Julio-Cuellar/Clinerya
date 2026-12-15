@@ -164,6 +164,21 @@ export interface CreditAccountAlertResponse {
   detail: string;
 }
 
+export type CodiPaymentAttemptStatus = "ISSUED" | "PAID" | "REVIEW_REQUIRED" | "EXPIRED";
+
+export interface CodiPaymentAttemptResponse {
+  ticketId: string;
+  patientId: string;
+  amount: number;
+  status: CodiPaymentAttemptStatus;
+  createdAt: string;
+  paidAt: string | null;
+  expiresAt: string;
+  peyTransactionId: string | null;
+  peyTransactionIds?: string[];
+  reviewReason?: string | null;
+}
+
 export interface CreateBankAccountRequest {
   bankName: string;
   alias: string;

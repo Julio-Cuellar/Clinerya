@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconChevronLeft, IconChevronRight, IconSearch } from "@tabler/icons-react";
-import { digitalPaymentsApi, getFriendlyError } from "@shared/api/api";
+import { digitalPaymentsApi, getFriendlyError, patientsApi } from "@shared/api/api";
 import { DigitalPaymentDetail } from "./DigitalPaymentDetail";
 import { DigitalPaymentsSummaryCards } from "./DigitalPaymentsSummaryCards";
 import { buildDigitalPaymentsQuery, formatCents, isDigitalPaymentError } from "./logic";
 import { digitalPaymentStatuses, type DigitalPaymentDetail as DetailData, type DigitalPaymentRow, type DigitalPaymentsFilters, type DigitalPaymentsPage, type DigitalPaymentsSummary } from "./types";
+import type { PatientResponse } from "@modules/patients/types";
 import "./digital-payments.css";
 
 const initialFilters: DigitalPaymentsFilters = {
@@ -15,6 +16,7 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
   const [filters, setFilters] = useState(initialFilters);
   const [data, setData] = useState<DigitalPaymentsPage | null>(null);
   const [summary, setSummary] = useState<DigitalPaymentsSummary | null>(null);
+  const [patients, setPatients] = useState<PatientResponse[]>([]);
   const [detail, setDetail] = useState<DetailData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -29,6 +31,7 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
       .then(([page, counts]) => { if (active) { setData(page); setSummary(counts); } })
       .catch((reason) => { if (active) setError(getFriendlyError(reason)); })
       .finally(() => { if (active) setLoading(false); });
+    patientsApi.listByClinic(clinicId).then((items) => { if (active) setPatients(items); }).catch(() => { if (active) setPatients([]); });
     return () => { active = false; };
   }, [clinicId, filters]);
 
@@ -45,6 +48,7 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
   }, [clinicId, intentId]);
 
   const statuses = useMemo(() => digitalPaymentStatuses, []);
+  const patientNames = useMemo(() => new Map(patients.map((patient) => [patient.id, [patient.firstName, patient.lastNamePaterno, patient.lastNameMaterno].filter(Boolean).join(" ")])), [patients]);
   const updateFilter = <K extends keyof DigitalPaymentsFilters>(key: K, value: DigitalPaymentsFilters[K]) => {
     setFilters((current) => ({ ...current, [key]: value, page: key === "page" ? value as number : 0 }));
   };
@@ -69,7 +73,7 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
         <label>Hasta<input type="date" value={filters.to} onChange={(event) => updateFilter("to", event.target.value)} /></label>
         <label>Monto mínimo (MXN)<input type="number" min="0" step="0.01" value={filters.minAmount} onChange={(event) => updateFilter("minAmount", event.target.value)} /></label>
         <label>Monto máximo (MXN)<input type="number" min="0" step="0.01" value={filters.maxAmount} onChange={(event) => updateFilter("maxAmount", event.target.value)} /></label>
-        <label>Paciente (ID)<input value={filters.patientId} onChange={(event) => updateFilter("patientId", event.target.value)} /></label>
+        <label>Paciente<input aria-label="Paciente por ID" placeholder="ID del paciente" value={filters.patientId} onChange={(event) => updateFilter("patientId", event.target.value)} /></label>
         <label>Solicitud<input value={filters.requestId} onChange={(event) => updateFilter("requestId", event.target.value)} /></label>
         <label className="digital-only-errors"><input type="checkbox" checked={filters.onlyErrors} onChange={(event) => updateFilter("onlyErrors", event.target.checked)} />Solo con error</label>
       </form>
@@ -80,10 +84,10 @@ export function DigitalPaymentsPanel({ clinicId, intentId, onOpenIntent }: { cli
         <>
           <div className="digital-table-wrap"><table className="digital-payments-table">
             <caption>Intentos de pago digital ({data.total})</caption>
-            <thead><tr><th>Estado</th><th>Importe</th><th>Paciente (ID)</th><th>Solicitud</th><th>Intento</th><th>Última actualización</th><th>Error</th><th><span className="sr-only">Detalle</span></th></tr></thead>
+            <thead><tr><th>Estado</th><th>Importe</th><th>Paciente</th><th>Solicitud</th><th>Intento</th><th>Última actualización</th><th>Error</th><th><span className="sr-only">Detalle</span></th></tr></thead>
             <tbody>{data.rows.map((row: DigitalPaymentRow) => <tr key={row.intentId}>
               <td><span className={`digital-status status-${row.status.toLowerCase()}`}>{row.status}</span></td>
-              <td>{formatCents(row.amountCents)}</td><td>{row.patientId}</td><td>{row.requestId}</td><td>{row.attemptNumber}</td>
+              <td>{formatCents(row.amountCents)}</td><td>{patientNames.get(row.patientId) || "Paciente no disponible"}</td><td>{row.requestId}</td><td>{row.attemptNumber}</td>
               <td>{new Date(row.updatedAt).toLocaleString("es-MX", { timeZone: "UTC" })} UTC</td>
               <td>{isDigitalPaymentError(row) ? <span className="digital-error-chip">{row.failureReason || row.lastCauseCode || `HTTP ${row.lastHttpStatus ?? ""}`}</span> : "—"}</td>
               <td><button type="button" className="btn ghost digital-open-detail" aria-label={`Ver detalle de ${row.intentId}`} onClick={() => onOpenIntent(row.intentId)}><IconSearch size={15} aria-hidden="true" /> Ver detalle</button></td>

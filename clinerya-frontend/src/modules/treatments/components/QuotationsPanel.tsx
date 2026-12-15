@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { IconArrowLeft, IconPlus } from "@tabler/icons-react";
+import { IconArrowLeft, IconCalendar, IconFileText, IconPlus } from "@tabler/icons-react";
 import { getFriendlyError, quotationsApi, treatmentCatalogApi } from "@shared/api/api";
 import {
   QUOTATION_STATUS_BADGES,
@@ -12,6 +12,7 @@ import { getClinicProfileFor } from "@shared/utils/clinicProfile";
 import type { PatientResponse } from "@modules/patients/types";
 import { QuotationEditorScreen } from "@modules/treatments/components/QuotationEditorScreen";
 import { QuotationDetailModal } from "@modules/treatments/components/QuotationDetailModal";
+import "./treatmentsViews.css";
 
 const currencyFormatter = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -74,15 +75,14 @@ export function QuotationsPanel({
   }
 
   return (
-    <article className="panel full">
-      <div className="panel-heading">
+    <article className="panel full treatments-quotations-panel">
+      <div className="treatment-quotation-heading">
         <div>
-          <h2>
-            {patient.firstName} {patient.lastNamePaterno} {patient.lastNameMaterno}
-          </h2>
-          <span>Cotizaciones de tratamiento</span>
+          <span className="treatment-eyebrow">Expediente del paciente</span>
+          <h2>{patient.firstName} {patient.lastNamePaterno} {patient.lastNameMaterno}</h2>
+          <p>Cotizaciones de tratamiento y seguimiento de propuestas.</p>
         </div>
-        <div className="topbar-actions">
+        <div className="treatment-quotation-heading-actions">
           <button className="btn primary" type="button" onClick={() => setCreating(true)}>
             <IconPlus size={16} aria-hidden="true" />
             Nueva cotización
@@ -94,6 +94,13 @@ export function QuotationsPanel({
         </div>
       </div>
 
+      {!loading && quotations.length > 0 && (
+        <div className="treatment-quotation-summary" aria-label="Resumen de cotizaciones">
+          <span><IconFileText size={16} aria-hidden="true" /> {quotations.length} {quotations.length === 1 ? "cotización" : "cotizaciones"}</span>
+          <span>{quotations.filter((quotation) => quotation.status === "DRAFT").length} en borrador</span>
+        </div>
+      )}
+
       {loading && (
         <div className="clinic-list">
           <div className="clinic-row">
@@ -103,54 +110,43 @@ export function QuotationsPanel({
       )}
 
       {!loading && quotations.length === 0 && (
-        <div className="clinic-list">
-          <div className="clinic-row">
+        <div className="treatment-quotation-empty">
+          <div className="treatment-empty-icon"><IconFileText size={22} aria-hidden="true" /></div>
+          <div>
             <strong>Sin cotizaciones registradas</strong>
             <span>Crea la primera cotización de tratamiento para este paciente</span>
           </div>
+          <button className="btn secondary" type="button" onClick={() => setCreating(true)}>
+            <IconPlus size={16} aria-hidden="true" /> Crear cotización
+          </button>
         </div>
       )}
 
       {!loading && quotations.length > 0 && (
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Estado</th>
-                <th>Total</th>
-                <th aria-label="Acciones" />
-              </tr>
-            </thead>
-            <tbody>
-              {quotations.map((quotation) => {
-                const statusBadge = QUOTATION_STATUS_BADGES[quotation.status];
-                return (
-                  <tr key={quotation.id} onClick={() => setViewing(quotation)}>
-                    <td>{quotation.quotationDate}</td>
-                    <td>
-                      <span className={`badge ${statusBadge}`}>{QUOTATION_STATUS_LABELS[quotation.status]}</span>
-                    </td>
-                    <td>{currencyFormatter.format(quotation.grandTotal)}</td>
-                    <td className="table-actions">
-                      {quotation.status === "DRAFT" && (
-                        <button
-                          className="btn ghost"
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setEditing(quotation);
-                          }}
-                        >
-                          Editar
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="treatment-quotation-grid">
+          {quotations.map((quotation) => {
+            const statusBadge = QUOTATION_STATUS_BADGES[quotation.status];
+            return (
+              <article className="treatment-quotation-card" key={quotation.id}>
+                <div className="treatment-quotation-card-head">
+                  <span className="treatment-quotation-date"><IconCalendar size={15} aria-hidden="true" /> {quotation.quotationDate}</span>
+                  <span className={`badge ${statusBadge}`}>{QUOTATION_STATUS_LABELS[quotation.status]}</span>
+                </div>
+                {quotation.validUntil && <span className="treatment-quotation-validity">Válida hasta {quotation.validUntil}</span>}
+                <div className="treatment-quotation-total">
+                  <small>Total cotizado</small>
+                  <strong>{currencyFormatter.format(quotation.grandTotal)}</strong>
+                </div>
+                {quotation.notes && <p className="treatment-quotation-note">{quotation.notes}</p>}
+                <div className="treatment-quotation-card-actions">
+                  <button className="btn secondary" type="button" onClick={() => setViewing(quotation)}>Ver detalle</button>
+                  {quotation.status === "DRAFT" && (
+                    <button className="btn ghost" type="button" onClick={() => setEditing(quotation)}>Editar borrador</button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 

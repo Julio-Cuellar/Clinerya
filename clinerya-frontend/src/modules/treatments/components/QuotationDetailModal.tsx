@@ -16,6 +16,7 @@ import type { PatientResponse } from "@modules/patients/types";
 import { getClinicProfileFor } from "@shared/utils/clinicProfile";
 import { RegisterVisitModal } from "@modules/treatments/components/RegisterVisitModal";
 import { VisitDetailsModal } from "@modules/treatments/components/VisitDetailsModal";
+import "./treatmentsViews.css";
 
 const currencyFormatter = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 const numberFormatter = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 4 });
@@ -102,16 +103,16 @@ export function QuotationDetailModal({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card modal-card-wide" onClick={(event) => event.stopPropagation()}>
-        <div className="panel-heading">
-          <h2>Cotización — {quotation.quotationDate}</h2>
+      <div className="modal-card modal-card-wide treatment-quotation-detail" onClick={(event) => event.stopPropagation()}>
+        <div className="panel-heading treatment-detail-heading">
+          <div><h2>Cotización</h2><span>{quotation.quotationDate} · {patient.firstName} {patient.lastNamePaterno}</span></div>
           <button className="icon-btn" type="button" aria-label="Cerrar" onClick={onClose}>
             <IconX size={18} />
           </button>
         </div>
 
-        <div className="modal-scroll-body">
-        <div className="clinic-list">
+        <div className="modal-scroll-body treatment-detail-body">
+        <div className="treatment-detail-summary">
           <div className="clinic-row">
             <strong>Estado</strong>
             <span className={`badge ${QUOTATION_STATUS_BADGES[quotation.status]}`}>
@@ -132,7 +133,7 @@ export function QuotationDetailModal({
           )}
         </div>
 
-        <div className="table-wrapper">
+        <div className="table-wrapper treatment-detail-table">
           <table className="data-table no-row-click">
             <thead>
               <tr>

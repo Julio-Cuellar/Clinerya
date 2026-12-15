@@ -3,6 +3,75 @@ import { IconArrowRight, IconBell, IconCheck, IconRefresh } from "@tabler/icons-
 import { getFriendlyError, notificationsApi } from "@shared/api/api";
 import type { NotificationResponse } from "@modules/notifications/types";
 
+const knownAppRoots = new Set([
+  "dashboard", "agenda", "solicitudes-de-cita", "chats-whatsapp", "consultorios", "atencion",
+  "pacientes", "expediente", "tratamientos", "caja", "inventario", "contabilidad", "personal", "configuracion"
+]);
+
+const legacyRootAliases: Record<string, string> = {
+  appointments: "agenda",
+  appointment: "agenda",
+  patients: "pacientes",
+  patient: "pacientes",
+  records: "expediente",
+  treatments: "tratamientos",
+  cash: "caja",
+  accounting: "contabilidad",
+  settings: "configuracion",
+  configuration: "configuracion",
+  billing: "configuracion"
+};
+
+const sourceModuleFallbacks: Record<string, string> = {
+  AGENDA: "/agenda",
+  APPOINTMENTS: "/agenda",
+  PATIENTS: "/pacientes",
+  RECORDS: "/expediente",
+  TREATMENTS: "/tratamientos",
+  CASH: "/caja",
+  ACCOUNTING: "/contabilidad/reportes-generales",
+  CONTABILIDAD: "/contabilidad/reportes-generales",
+  BILLING: "/configuracion?section=plan",
+  CONFIGURACION: "/configuracion"
+};
+
+/** Resolve stored action paths to an in-app route; never navigate to an external URL. */
+export function resolveNotificationPath(notification: Pick<NotificationResponse, "actionPath" | "sourceModule">): string | null {
+  const source = (notification.sourceModule ?? "").trim().toUpperCase();
+  const fallback = sourceModuleFallbacks[source] ?? null;
+  const rawPath = notification.actionPath?.trim();
+  if (!rawPath) return null;
+
+  let url: URL;
+  try {
+    url = new URL(rawPath, window.location.origin);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== window.location.origin) return fallback;
+
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length === 0) return fallback;
+  const firstSegment = segments[0].toLowerCase();
+  const canonicalRoot = legacyRootAliases[firstSegment] ?? firstSegment;
+  if (!knownAppRoots.has(canonicalRoot)) return fallback;
+  segments[0] = canonicalRoot;
+
+  // Historical billing notifications targeted the settings landing page. Send them
+  // directly to the plan section while retaining explicit newer destinations.
+  const query = new URLSearchParams(url.search);
+  const settingsSection = segments[1]?.toLowerCase();
+  const planSubroute = canonicalRoot === "configuracion" && ["plan", "billing", "facturacion", "plan-y-facturacion"].includes(settingsSection ?? "");
+  if (planSubroute) {
+    segments.splice(1, 1);
+    if (!query.has("section")) query.set("section", "plan");
+  } else if (source === "BILLING" && canonicalRoot === "configuracion" && segments.length === 1 && !query.has("section")) {
+    query.set("section", "plan");
+  }
+  const normalizedPath = `/${canonicalRoot}${segments.length > 1 ? `/${segments.slice(1).join("/")}` : ""}`;
+  return `${normalizedPath}${query.size ? `?${query.toString()}` : ""}${url.hash}`;
+}
+
 function formatNotificationDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -55,8 +124,9 @@ export function NotificationCenter({ clinicId }: { clinicId?: string }) {
   const openNotification = async (notification: NotificationResponse) => {
     await markRead(notification);
     setOpen(false);
-    if (notification.actionPath) {
-      window.history.pushState({}, "", notification.actionPath);
+    const targetPath = resolveNotificationPath(notification);
+    if (targetPath) {
+      window.history.pushState({}, "", targetPath);
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
   };

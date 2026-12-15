@@ -8,6 +8,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.Primary;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Method;
@@ -22,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,7 +80,11 @@ class TransactionalAppointmentUseCaseTest {
     @Test
     void delegatesToTheDomainService() {
         AppointmentService service = mock(AppointmentService.class);
-        TransactionalAppointmentUseCase useCase = new TransactionalAppointmentUseCase(service);
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
+        doNothing().when(transactionManager).commit(any(TransactionStatus.class));
+        TransactionalAppointmentUseCase useCase = new TransactionalAppointmentUseCase(service, transactionManager);
         UUID actingUserId = UUID.randomUUID();
         UUID appointmentId = UUID.randomUUID();
         UUID clinicId = UUID.randomUUID();

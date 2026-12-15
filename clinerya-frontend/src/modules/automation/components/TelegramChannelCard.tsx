@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { IconCopy } from "@tabler/icons-react";
 import { ApiClientError, telegramSettingsApi } from "@shared/api/api";
+import { publicWebhookUrl } from "@shared/utils/publicWebhookUrl";
 import type { TelegramConnectionTestResult, TelegramSettingsView } from "../types";
 
 const empty: TelegramSettingsView = {
@@ -67,7 +68,7 @@ export function TelegramChannelCard({ clinicId, canManage }: { clinicId: string;
       setNotice("URL copiada."); setError("");
     } catch { setError("No se pudo copiar; selecciona la URL y cópiala a mano."); }
   };
-  const webhookUrl = view?.webhookPath ? `${window.location.origin}${view.webhookPath}` : "";
+  const webhookUrl = view?.webhookPath ? publicWebhookUrl(view.webhookPath) : "";
   const status = !view?.configured ? "Sin configurar" : view.webhookVerifiedAt ? "Webhook recibido" : view.webhookRegistered && (view.verifiedAt || test?.ok) ? "Conectado" : "Sin configurar";
 
   if (!view) return <section className="wa-card" aria-label="Canal Telegram"><p role="status">{error || "Cargando Telegram…"}</p></section>;

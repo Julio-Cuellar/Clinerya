@@ -1,6 +1,7 @@
 package com.jclinical.cash.infra.adapters.in.web.dto;
 
 import com.jclinical.cash.domain.model.TicketStatus;
+import com.jclinical.cash.domain.model.TicketPaymentStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -25,5 +26,6 @@ public record TicketResponse(
         BigDecimal discountAmount,
         UUID discountAuthorizedByStaffId,
         String discountReason,
-        List<PaymentLineResponse> paymentLines
+        List<PaymentLineResponse> paymentLines,
+        TicketPaymentStatus paymentStatus
 ) {}

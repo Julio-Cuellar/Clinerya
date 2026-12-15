@@ -1,10 +1,11 @@
-export type PaymentMethod = "CASH" | "TRANSFER" | "CARD" | "CHECK";
+export type PaymentMethod = "CASH" | "TRANSFER" | "CARD" | "CHECK" | "CODI";
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH: "Efectivo",
   TRANSFER: "Transferencia",
   CARD: "Tarjeta",
-  CHECK: "Cheque"
+  CHECK: "Cheque",
+  CODI: "CoDi"
 };
 
 export type CashSessionStatus = "OPEN" | "CLOSED";
@@ -65,10 +66,42 @@ export interface RegisterTicketRequest {
   discountReason?: string;
 }
 
+export interface CreatePendingChargeRequest {
+  patientId: string;
+  quotationId?: string;
+  concept: string;
+  createdByStaffId: string;
+  amount: number;
+}
+
+export interface CollectPendingChargeRequest {
+  staffId: string;
+  paymentLines: PaymentLineRequest[];
+}
+
+export interface CreateCoDiQrRequest {
+  staffId: string;
+  bankAccountId: string;
+  amount: number;
+}
+
+export type CoDiQrStatus = "ISSUED" | "PAID" | "REVIEW_REQUIRED" | "EXPIRED";
+
+export interface CoDiQrResponse {
+  status: CoDiQrStatus;
+  qrImageBase64: string | null;
+  qrString: string | null;
+  expiresAt: string;
+  amount: number;
+  ticket: TicketResponse | null;
+  peyTransactionIds?: string[];
+  reviewReason?: string | null;
+}
+
 export interface TicketResponse {
   id: string;
   clinicId: string;
-  cashSessionId: string;
+  cashSessionId: string | null;
   patientId: string;
   quotationId: string | null;
   folio: number;
@@ -84,6 +117,7 @@ export interface TicketResponse {
   discountAuthorizedByStaffId: string | null;
   discountReason: string | null;
   paymentLines: PaymentLineResponse[];
+  paymentStatus: "PENDING" | "PAID";
 }
 
 export interface VoidTicketRequest {

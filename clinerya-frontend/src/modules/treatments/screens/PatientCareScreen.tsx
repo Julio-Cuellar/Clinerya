@@ -42,6 +42,7 @@ import { PatientHistoryPanel } from "@modules/records/components/PatientHistoryP
 import { PatientFields } from "@modules/patients/components/PatientFields";
 import { HistoryFormModal } from "@modules/records/components/HistoryFormModal";
 import { formatTimerSeconds } from "@shared/utils/appointmentTime";
+import "./PatientCareScreen.css";
 
 type CareTab = "soap" | "prescriptions" | "materials" | "history_records";
 
@@ -141,6 +142,9 @@ export function PatientCareScreen({
   const patientFullName = [currentPatient.firstName, currentPatient.lastNamePaterno, currentPatient.lastNameMaterno]
     .filter(Boolean)
     .join(" ");
+  const [pendingChargeIdempotencyKey] = useState(() =>
+    globalThis.crypto?.randomUUID?.() ?? `care-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   // Timer effect
   useEffect(() => {
@@ -481,14 +485,15 @@ export function PatientCareScreen({
     }
   };
 
-  // Complete consultation & create cash ticket if selected
+  // Complete consultation & create a pending charge for Caja if selected
   const handleConfirmFinishConsultation = async () => {
     let completionBlocked = false;
     setFinishError("");
     try {
       setCompletingConsultation(true);
 
-      // Create Ticket in Caja if selected and services/items are registered
+      // Create a pending charge in Caja if selected and services/items are registered.
+      // Payment is completed separately by the cashier; do not register payment lines here.
       const effectiveMaterialUsage = getEffectiveMaterialUsage();
       const hasBillableActivity = Boolean(plannedQuotationItem || appliedServices.length > 0 || effectiveMaterialUsage.length > 0);
       if (createCashTicket && currentPatient.id && hasBillableActivity) {
@@ -532,16 +537,13 @@ export function PatientCareScreen({
         }
 
         try {
-          await ticketsApi.register(clinicId, {
+          await ticketsApi.createPendingCharge(clinicId, {
             patientId: currentPatient.id,
             quotationId: appointment?.quotationId,
             concept: `Consulta médica: ${plannedQuotationItem?.description || "Servicios e insumos"}`,
             createdByStaffId,
-            paymentLines: [{
-              method: "CASH",
-              amount: grandTotal
-            }]
-          });
+            amount: grandTotal
+          }, pendingChargeIdempotencyKey);
         } catch (e) {
           completionBlocked = true;
           setFinishError(`No se pudo enviar la consulta a Caja: ${getFriendlyError(e)}`);
@@ -578,230 +580,72 @@ export function PatientCareScreen({
   const totalAppliedServicesAmount = appliedServices.reduce((acc, curr) => acc + curr.price * curr.quantity, 0);
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 9999,
-        backgroundColor: "var(--color-surface)",
-        color: "var(--color-text-1)",
-        overflowY: "auto",
-        display: "flex",
-        flexDirection: "column"
-      }}
-    >
-      {/* Top Session Header - Clinerya Dark Teal Theme */}
-      <div
-        style={{
-          backgroundColor: "var(--color-sidebar)",
-          color: "#ffffff",
-          padding: "var(--space-3) var(--space-6)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
-          position: "sticky",
-          top: 0,
-          zIndex: 10
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)" }}>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onBack}
-            style={{ backgroundColor: "rgba(255,255,255,0.1)", borderColor: "transparent", color: "#ffffff" }}
-            title="Salir de la estación de consulta"
-          >
+    <div className="patient-care-shell">
+      <header className="patient-care-header">
+        <div className="patient-care-identity">
+          <button type="button" className="icon-btn patient-care-exit" onClick={onBack} title="Salir de la estación de consulta" aria-label="Salir de la estación de consulta">
             <IconX size={20} />
           </button>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-              <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 600, color: "#ffffff" }}>
-                Estación de Consulta: {patientFullName || "Paciente Nuevo"}
-              </h2>
-              {isFirstTime && (
-                <span className="badge warning" style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-                  <IconAlertCircle size={13} /> Primera Vez
-                </span>
-              )}
+          <div className="patient-care-avatar" aria-hidden="true">{patientFullName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "P"}</div>
+          <div className="patient-care-heading">
+            <div className="patient-care-title-row">
+              <span className="patient-care-eyebrow">Estación de consulta</span>
+              {isFirstTime && <span className="badge warning"><IconAlertCircle size={13} /> Primera consulta</span>}
             </div>
-            <span style={{ fontSize: "12px", color: "var(--color-accent)", opacity: 0.9 }}>
-              CURP: {currentPatient.curp || "Sin registrar"} | Tel: {currentPatient.phone || "Sin registrar"}
-              {appointment && ` | Cita: ${new Date(appointment.scheduledStart).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}`}
-            </span>
+            <h1>{patientFullName || "Paciente nuevo"}</h1>
+            <div className="patient-care-meta">
+              {currentPatient.curp && <span>CURP <strong>{currentPatient.curp}</strong></span>}
+              {currentPatient.phone && <span>Teléfono <strong>{currentPatient.phone}</strong></span>}
+              {currentPatient.dateOfBirth && <span>Nacimiento <strong>{new Date(`${currentPatient.dateOfBirth}T12:00:00`).toLocaleDateString("es-MX")}</strong></span>}
+              {appointment && <span>Cita <strong>{new Date(appointment.scheduledStart).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</strong></span>}
+              {!currentPatient.curp && !currentPatient.phone && !currentPatient.dateOfBirth && !appointment && <span>Datos de paciente nuevo</span>}
+            </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-4)" }}>
-          {/* Quick Notes Toggle */}
+        <div className="patient-care-actions">
           <button
             type="button"
-            className="btn ghost"
+            className={`btn ${quickNotesOpen ? "primary" : "secondary"}`}
             onClick={() => setQuickNotesOpen(!quickNotesOpen)}
-            style={{
-              borderColor: "var(--color-accent)",
-              color: "var(--color-accent)",
-              borderWidth: "1px",
-              borderStyle: "solid"
-            }}
+            aria-expanded={quickNotesOpen}
+            aria-controls="patient-care-quick-notes"
           >
-            <IconNotes size={16} /> {quickNotesOpen ? "Cerrar Notas SOAP" : "Notas Rápidas SOAP"}
+            <IconNotes size={16} /> {quickNotesOpen ? "Cerrar notas" : "Notas rápidas"}
           </button>
-
-          {/* Live Timer Pill */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--space-2)",
-              backgroundColor: "rgba(255, 255, 255, 0.12)",
-              padding: "4px var(--space-4)",
-              borderRadius: "20px",
-              border: "1px solid rgba(255, 255, 255, 0.2)",
-              fontSize: "13px",
-              fontWeight: 600,
-              color: "#ffffff"
-            }}
-          >
-            <IconClock size={16} />
-            <span>Tiempo: {formatTimerSeconds(secondsElapsed)}</span>
+          <div className="patient-care-timer" aria-label={`Duración de consulta ${formatTimerSeconds(secondsElapsed)}`}>
+            <IconClock size={16} /><span>{formatTimerSeconds(secondsElapsed)}</span>
           </div>
-
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => {
-              setFinishError("");
-              setFinishModalOpen(true);
-            }}
-            style={{ backgroundColor: "var(--color-success)", borderColor: "var(--color-success)", color: "#ffffff" }}
-          >
-            <IconCheck size={18} /> Finalizar Consulta
+          <button type="button" className="btn primary patient-care-finish" onClick={() => { setFinishError(""); setFinishModalOpen(true); }}>
+            <IconCheck size={18} /> Finalizar consulta
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Sequential Stepper Header (Exclusivo Primera Vez) */}
       {isFirstTime && (
-        <div
-          style={{
-            backgroundColor: "var(--color-card)",
-            borderBottom: "1px solid var(--color-border)",
-            padding: "var(--space-3) var(--space-6)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "var(--space-8)"
-          }}
-        >
-          <div
-            onClick={() => setActiveStep(1)}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--space-2)",
-              cursor: "pointer",
-              opacity: activeStep === 1 ? 1 : 0.65
-            }}
-          >
-            <span
-              style={{
-                width: "28px",
-                height: "28px",
-                borderRadius: "50%",
-                backgroundColor: activeStep === 1 ? "var(--color-primary)" : "var(--color-border)",
-                color: activeStep === 1 ? "#ffffff" : "var(--color-text-2)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                fontSize: "13px"
-              }}
-            >
-              1
-            </span>
-            <span style={{ fontWeight: activeStep === 1 ? 700 : 500, fontSize: "14px", color: activeStep === 1 ? "var(--color-primary)" : "var(--color-text-2)" }}>
-              1. Registro del Paciente Nuevo
-            </span>
-          </div>
-
-          <IconArrowRight size={18} style={{ color: "var(--color-text-3)" }} />
-
-          <div
-            onClick={() => {
-              if (!isNewPatientPlaceholder) setActiveStep(2);
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--space-2)",
-              cursor: isNewPatientPlaceholder ? "not-allowed" : "pointer",
-              opacity: activeStep === 2 ? 1 : 0.65
-            }}
-          >
-            <span
-              style={{
-                width: "28px",
-                height: "28px",
-                borderRadius: "50%",
-                backgroundColor: activeStep === 2 ? "var(--color-primary)" : "var(--color-border)",
-                color: activeStep === 2 ? "#ffffff" : "var(--color-text-2)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                fontSize: "13px"
-              }}
-            >
-              2
-            </span>
-            <span style={{ fontWeight: activeStep === 2 ? 700 : 500, fontSize: "14px", color: activeStep === 2 ? "var(--color-primary)" : "var(--color-text-2)" }}>
-              2. Iniciar Historia Clínica (Interrogatorio)
-            </span>
-          </div>
-
-          <IconArrowRight size={18} style={{ color: "var(--color-text-3)" }} />
-
-          <div
-            onClick={() => {
-              if (!isNewPatientPlaceholder) setActiveStep(3);
-            }}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--space-2)",
-              cursor: isNewPatientPlaceholder ? "not-allowed" : "pointer",
-              opacity: activeStep === 3 ? 1 : 0.65
-            }}
-          >
-            <span
-              style={{
-                width: "28px",
-                height: "28px",
-                borderRadius: "50%",
-                backgroundColor: activeStep === 3 ? "var(--color-primary)" : "var(--color-border)",
-                color: activeStep === 3 ? "#ffffff" : "var(--color-text-2)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                fontSize: "13px"
-              }}
-            >
-              3
-            </span>
-            <span style={{ fontWeight: activeStep === 3 ? 700 : 500, fontSize: "14px", color: activeStep === 3 ? "var(--color-primary)" : "var(--color-text-2)" }}>
-              3. Consulta y Herramientas (SOAP, Recetas, Insumos)
-            </span>
-          </div>
-        </div>
+        <nav className="patient-care-stepper" aria-label="Pasos de la primera consulta">
+          {["Registro del paciente", "Historia clínica", "Atención clínica"].map((label, index) => {
+            const step = (index + 1) as 1 | 2 | 3;
+            const disabled = step > 1 && isNewPatientPlaceholder;
+            return (
+              <button
+                key={step}
+                type="button"
+                className={`patient-care-step ${activeStep === step ? "is-current" : ""} ${activeStep > step ? "is-complete" : ""}`}
+                onClick={() => !disabled && setActiveStep(step)}
+                disabled={disabled}
+                aria-current={activeStep === step ? "step" : undefined}
+              >
+                <span className="patient-care-step-number">{activeStep > step ? <IconCheck size={15} /> : step}</span>
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
 
-      <div style={{ padding: "var(--space-5)", flex: 1, position: "relative" }}>
+      <main className="patient-care-main">
         {noteSuccess && <div className="banner success" style={{ marginBottom: "var(--space-4)" }}>{noteSuccess}</div>}
         {noteError && <div className="banner danger" style={{ marginBottom: "var(--space-4)" }}>{noteError}</div>}
         {patientError && <div className="banner danger" style={{ marginBottom: "var(--space-4)" }}>{patientError}</div>}
@@ -968,39 +812,47 @@ export function PatientCareScreen({
         {activeStep === 3 && (
           <>
             {/* Navigation Tabs - Clinerya Harmonized */}
-            <div style={{ display: "flex", borderBottom: "1px solid var(--color-border)", gap: "var(--space-2)", marginBottom: "var(--space-4)" }}>
+            <nav className="patient-care-tabs" role="tablist" aria-label="Secciones de consulta">
               <button
                 type="button"
-                className={`btn ${activeTab === "soap" ? "primary" : "ghost"}`}
+                role="tab"
+                aria-selected={activeTab === "soap"}
+                className={`patient-care-tab ${activeTab === "soap" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("soap")}
               >
-                <IconFileText size={18} /> Nota de Atención (SOAP)
+                <IconFileText size={18} /> Nota SOAP
               </button>
 
               <button
                 type="button"
-                className={`btn ${activeTab === "prescriptions" ? "primary" : "ghost"}`}
+                role="tab"
+                aria-selected={activeTab === "prescriptions"}
+                className={`patient-care-tab ${activeTab === "prescriptions" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("prescriptions")}
               >
-                <IconPill size={18} /> Recetas Médicas
+                <IconPill size={18} /> Recetas
               </button>
 
               <button
                 type="button"
-                className={`btn ${activeTab === "materials" ? "primary" : "ghost"}`}
+                role="tab"
+                aria-selected={activeTab === "materials"}
+                className={`patient-care-tab ${activeTab === "materials" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("materials")}
               >
-                <IconPackage size={18} /> Materiales y Servicios (Planeado vs Real)
+                <IconPackage size={18} /> Servicios e insumos
               </button>
 
               <button
                 type="button"
-                className={`btn ${activeTab === "history_records" ? "primary" : "ghost"}`}
+                role="tab"
+                aria-selected={activeTab === "history_records"}
+                className={`patient-care-tab ${activeTab === "history_records" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("history_records")}
               >
-                <IconHistory size={18} /> Historia Clínica del Paciente
+                <IconHistory size={18} /> Historia clínica
               </button>
-            </div>
+            </nav>
 
             {/* TAB 1: Nota SOAP */}
             {activeTab === "soap" && (
@@ -1347,38 +1199,20 @@ export function PatientCareScreen({
             {activeTab === "history_records" && (
               <PatientHistoryPanel patient={currentPatient} clinicId={clinicId} onChangePatient={onBack} historyReadOnly={false} />
             )}
-          </>
+        </>
         )}
-      </div>
-
-      {/* Floating Quick SOAP Notes Side Drawer Toggle Button */}
-      <button
-        type="button"
-        className="btn primary"
-        onClick={() => setQuickNotesOpen(!quickNotesOpen)}
-        style={{
-          position: "fixed",
-          bottom: "24px",
-          right: "24px",
-          zIndex: 10000,
-          backgroundColor: "var(--color-sidebar)",
-          borderColor: "var(--color-sidebar)",
-          borderRadius: "24px",
-          padding: "var(--space-3) var(--space-5)",
-          boxShadow: "0 4px 16px rgba(39, 78, 78, 0.4)",
-          fontWeight: 600,
-          color: "#ffffff"
-        }}
-      >
-        <IconNotes size={18} /> {quickNotesOpen ? "Cerrar Notas SOAP" : "📝 Notas Rápidas SOAP"}
-      </button>
+      </main>
 
       {/* Quick SOAP Notes Side Drawer Panel */}
       {quickNotesOpen && (
         <div
+          id="patient-care-quick-notes"
+          className="patient-care-quick-notes"
+          role="region"
+          aria-label="Notas rápidas SOAP"
           style={{
             position: "fixed",
-            top: 56,
+            top: 0,
             right: 0,
             bottom: 0,
             width: "380px",
@@ -1469,7 +1303,7 @@ export function PatientCareScreen({
 
             <div style={{ padding: "var(--space-4) 0" }}>
               <p style={{ margin: "0 0 var(--space-3) 0", fontSize: "14px", color: "var(--color-text-1)" }}>
-                ¿Deseas dar por terminada la consulta de <strong>{patientFullName}</strong>?
+                ¿Deseas dar por terminada la consulta de <strong>{patientFullName}</strong>? El cobro se completa en Caja.
               </p>
               {finishError && <div className="banner danger" style={{ marginBottom: "var(--space-3)" }}>{finishError}</div>}
 
@@ -1501,7 +1335,7 @@ export function PatientCareScreen({
                     checked={createCashTicket}
                     onChange={(e) => setCreateCashTicket(e.target.checked)}
                   />
-                  <IconReceiptTax size={18} /> Generar Orden de Cobro en Caja automáticamente
+                  <IconReceiptTax size={18} /> Enviar cargo pendiente a Caja para cobrarlo después
                 </label>
               )}
             </div>
@@ -1517,7 +1351,7 @@ export function PatientCareScreen({
                 disabled={completingConsultation}
                 style={{ backgroundColor: "var(--color-success)", borderColor: "var(--color-success)" }}
               >
-                {completingConsultation ? "Finalizando..." : "Finalizar y Cerrar Sesión"}
+                {completingConsultation ? "Finalizando..." : hasBillableActivity && createCashTicket ? "Finalizar y enviar cargo a Caja" : "Finalizar y cerrar consulta"}
               </button>
             </div>
           </div>

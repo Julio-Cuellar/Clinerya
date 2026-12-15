@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { IconBrandWhatsapp, IconCheck, IconCopy, IconX } from "@tabler/icons-react";
 import { ApiClientError, getFriendlyError, telegramSettingsApi, whatsAppSettingsApi } from "@shared/api/api";
+import { publicWebhookUrl } from "@shared/utils/publicWebhookUrl";
 import type { ChannelSettingsView, ConnectionTestResult, PromptMode, SecretKind } from "../types";
 import { assistantStatus, setupSteps } from "../logic/assistant";
 import { DoctorChannelsSection } from "./DoctorChannelsSection";
@@ -154,7 +155,7 @@ export function WhatsAppAssistantCard({ clinicId, canManage }: { clinicId: strin
   const status = assistantStatus(view);
   const steps = setupSteps(view);
   const readOnly = !canManage || busy;
-  const webhookUrl = `${window.location.origin}${view.webhookPath}`;
+  const webhookUrl = publicWebhookUrl(view.webhookPath);
 
   return (
     <section className="wa-card" aria-labelledby="wa-assistant-title">

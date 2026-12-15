@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { IconDotsVertical, IconHistory, IconMinus, IconPlus, IconX } from "@tabler/icons-react";
 import { accountingApi, agendaApi, cashExpensesApi, cashSessionsApi, getFriendlyError, quotationsApi, ticketsApi } from "@shared/api/api";
 import { PAYMENT_METHOD_LABELS, type CashExpenseResponse, type CashSessionResponse, type PaymentLineRequest, type PaymentMethod, type PendingAppointmentChargeResponse, type TicketResponse } from "@modules/cash/types";
@@ -6,6 +6,7 @@ import type { DoctorResponse } from "@modules/agenda/types";
 import type { QuotationResponse } from "@modules/treatments/quotationTypes";
 import type { PatientResponse } from "@modules/patients/types";
 import type { BankAccountResponse } from "@modules/accounting/types";
+import "./CajaScreen.css";
 
 const currencyFormatter = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 2 });
 
@@ -286,7 +287,10 @@ function PatientStatementModal({
   }, [clinicId, patientId]);
 
   const activeTickets = tickets.filter((ticket) => ticket.status === "ACTIVE");
-  const totalActive = activeTickets.reduce((sum, ticket) => sum + ticket.totalAmount, 0);
+  const totalCollected = activeTickets.reduce(
+    (sum, ticket) => sum + ticket.paymentLines.reduce((ticketSum, line) => ticketSum + line.amount, 0),
+    0
+  );
 
   return (
     <div
@@ -327,8 +331,8 @@ function PatientStatementModal({
                     <td>{ticket.concept || "Sin concepto"}</td>
                     <td>{currencyFormatter.format(ticket.totalAmount)}</td>
                     <td>
-                      <span className={`agenda-status-badge ${ticket.status === "ACTIVE" ? "status-confirmed" : "status-cancelled"}`}>
-                        {ticket.status === "ACTIVE" ? "Activo" : "Anulado"}
+                      <span className={`agenda-status-badge ${ticket.status !== "ACTIVE" ? "status-cancelled" : ticket.paymentStatus === "PAID" ? "status-confirmed" : "status-scheduled"}`}>
+                        {ticket.status !== "ACTIVE" ? "Anulado" : ticket.paymentStatus === "PAID" ? "Pagado" : "Pendiente de cobro"}
                       </span>
                     </td>
                   </tr>
@@ -346,8 +350,8 @@ function PatientStatementModal({
         )}
 
         <div className="form-actions" style={{ justifyContent: "space-between" }}>
-          <span>Total pagado (activo)</span>
-          <strong>{currencyFormatter.format(totalActive)}</strong>
+          <span>Total cobrado</span>
+          <strong>{currencyFormatter.format(totalCollected)}</strong>
         </div>
       </div>
     </div>
@@ -361,6 +365,7 @@ function NewTicketModal({
   bankAccounts,
   onClose,
   onSaved,
+  onCoDiRequested,
   preFill
 }: {
   clinicId: string;
@@ -369,6 +374,7 @@ function NewTicketModal({
   bankAccounts: BankAccountResponse[];
   onClose: () => void;
   onSaved: () => void;
+  onCoDiRequested: (ticket: TicketResponse, bankAccountId: string, amount: number) => void;
   preFill?: {
     patientId: string;
     concept: string;
@@ -398,6 +404,7 @@ function NewTicketModal({
   const [showStatement, setShowStatement] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const codiIdempotencyKey = useRef(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
 
   useEffect(() => {
     if (!createdByStaffId && doctors.length > 0) {
@@ -519,6 +526,52 @@ function NewTicketModal({
 
     setSaving(true);
     try {
+      const codiLines = paymentLines.filter((line) => line.method === "CODI");
+      if (codiLines.length > 0) {
+        if (applyDiscount) {
+          setError("Para conservar la autorización del descuento, registra este ticket con otro método de pago.");
+          return;
+        }
+        if (codiLines.length > 1) {
+          setError("Usa una sola línea CoDi por ticket. Puedes agregar varias formas de pago manuales.");
+          return;
+        }
+        const manualLines = paymentLines.filter((line) => line.method !== "CODI");
+        const manualAmount = manualLines.reduce((sum, line) => sum + line.amount, 0);
+        const codiAmount = codiLines.reduce((sum, line) => sum + line.amount, 0);
+        if (manualAmount + codiAmount + 0.001 < total) {
+          setError("La suma de las formas de pago debe cubrir el total del ticket.");
+          return;
+        }
+        if (manualAmount >= total) {
+          setError("Deja un saldo positivo para cobrar con CoDi.");
+          return;
+        }
+        const pendingRequest = {
+          patientId,
+          quotationId: quotationId || undefined,
+          concept: concept.trim() || "Ticket de caja",
+          createdByStaffId,
+          amount: total
+        };
+        let pendingTicket = await ticketsApi.createPendingCharge(clinicId, pendingRequest, codiIdempotencyKey.current);
+        if (manualLines.length > 0 && pendingTicket.totalAmount > manualAmount) {
+          await ticketsApi.collectPendingCharge(clinicId, pendingTicket.id, {
+            staffId: createdByStaffId,
+            paymentLines: manualLines
+          });
+          // Repeating the idempotent create returns the remaining balance ticket after the manual abono.
+          pendingTicket = await ticketsApi.createPendingCharge(clinicId, pendingRequest, codiIdempotencyKey.current);
+        }
+        const codiBankAccountId = codiLines[0]?.bankAccountId;
+        if (!codiBankAccountId) {
+          setError("Selecciona la cuenta destino para el pago CoDi.");
+          return;
+        }
+        onCoDiRequested(pendingTicket, codiBankAccountId, Math.min(codiAmount, total - manualAmount));
+        return;
+      }
+
       await ticketsApi.register(clinicId, {
         patientId,
         quotationId: quotationId || undefined,
@@ -635,7 +688,7 @@ function NewTicketModal({
                             });
                           }}
                         >
-                          {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+                          {(["CASH", "TRANSFER", "CARD", "CHECK", "CODI"] as const).map((method) => (
                             <option key={method} value={method}>
                               {PAYMENT_METHOD_LABELS[method]}
                             </option>
@@ -773,6 +826,274 @@ function NewTicketModal({
           onClose={() => setShowStatement(false)}
         />
       )}
+    </div>
+  );
+}
+
+function CollectPendingTicketModal({
+  clinicId,
+  ticket,
+  patients,
+  doctors,
+  bankAccounts,
+  onClose,
+  onCollected,
+  initialMode = "manual",
+  initialBankAccountId = "",
+  initialCodiAmount
+}: {
+  clinicId: string;
+  ticket: TicketResponse;
+  patients: PatientResponse[];
+  doctors: DoctorResponse[];
+  bankAccounts: BankAccountResponse[];
+  onClose: () => void;
+  onCollected: (ticket: TicketResponse) => void;
+  initialMode?: "manual" | "codi";
+  initialBankAccountId?: string;
+  initialCodiAmount?: number;
+}) {
+  const activeBankAccounts = bankAccounts.filter((account) => account.active && account.accountType === "DEBIT");
+  const [staffId, setStaffId] = useState(ticket.createdByStaffId || doctors[0]?.staffId || "");
+  const [paymentMode, setPaymentMode] = useState<"manual" | "codi">(initialMode);
+  const [paymentLines, setPaymentLines] = useState<EditablePaymentLine[]>([
+    { method: "CASH", amount: String(ticket.totalAmount), reference: "", bankAccountId: "" }
+  ]);
+  const [bankAccountId, setBankAccountId] = useState(initialBankAccountId || activeBankAccounts[0]?.id || "");
+  const [codiAmount, setCodiAmount] = useState(String(initialCodiAmount ?? ticket.totalAmount));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [codiQr, setCodiQr] = useState<import("@modules/cash/types").CoDiQrResponse | null>(null);
+  const [codiLoading, setCodiLoading] = useState(false);
+  const [codiError, setCodiError] = useState("");
+  const manualPaymentTotal = paymentLines.reduce((sum, line) => {
+    const amount = Number.parseFloat(line.amount);
+    return sum + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
+
+  useEffect(() => {
+    if (!bankAccountId && activeBankAccounts.length > 0) setBankAccountId(activeBankAccounts[0].id);
+  }, [bankAccounts, bankAccountId]);
+
+  useEffect(() => {
+    if (codiQr?.status !== "ISSUED") return;
+    let active = true;
+    const intervalId = window.setInterval(async () => {
+      try {
+        const current = await ticketsApi.getCoDiQr(clinicId, ticket.id);
+        if (!active) return;
+        setCodiQr(current);
+        if (current.ticket?.paymentStatus === "PAID") onCollected(current.ticket);
+      } catch (caught) {
+        if (active) setCodiError(getFriendlyError(caught));
+      }
+    }, 12000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [clinicId, ticket.id, codiQr?.status, onCollected]);
+
+  const generateCoDiQr = async () => {
+    setCodiError("");
+    if (!staffId) return setCodiError("Selecciona quién registrará el cobro.");
+    if (!bankAccountId) return setCodiError("Configura y selecciona una cuenta bancaria activa para recibir pagos CoDi.");
+    const requestedAmount = Number.parseFloat(codiAmount);
+    if (!Number.isFinite(requestedAmount) || requestedAmount <= 0 || requestedAmount > ticket.totalAmount) {
+      return setCodiError("El monto debe ser mayor a cero y no exceder el saldo pendiente.");
+    }
+    setCodiLoading(true);
+    try {
+      const response = await ticketsApi.createCoDiQr(clinicId, ticket.id, { staffId, bankAccountId, amount: requestedAmount });
+      setCodiQr(response);
+      if (response.ticket?.paymentStatus === "PAID") onCollected(response.ticket);
+    } catch (caught) {
+      setCodiError(getFriendlyError(caught));
+    } finally {
+      setCodiLoading(false);
+    }
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    if (!staffId) return setError("Selecciona quién registra el cobro.");
+    if (paymentLines.length === 0) return setError("Agrega al menos una forma de pago.");
+    if (manualPaymentTotal <= 0 || manualPaymentTotal > ticket.totalAmount + 0.001) {
+      return setError("La suma de los pagos debe ser mayor a cero y no exceder el saldo pendiente.");
+    }
+    for (const line of paymentLines) {
+      const amount = Number.parseFloat(line.amount);
+      if (!Number.isFinite(amount) || amount <= 0) return setError("Cada forma de pago necesita un monto mayor a cero.");
+      if (line.method !== "CASH" && !line.bankAccountId) return setError("Selecciona la cuenta destino de cada pago no efectivo.");
+    }
+    setSaving(true);
+    try {
+      const updated = await ticketsApi.collectPendingCharge(clinicId, ticket.id, {
+        staffId,
+        paymentLines: paymentLines.map((line) => ({
+          method: line.method,
+          amount: Number.parseFloat(line.amount),
+          reference: line.reference.trim() || undefined,
+          bankAccountId: line.method === "CASH" ? undefined : line.bankAccountId
+        }))
+      });
+      onCollected(updated);
+    } catch (caught) {
+      setError(getFriendlyError(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card modal-card-wide cash-collect-pending" onClick={(event) => event.stopPropagation()}>
+        <div className="panel-heading">
+          <div>
+            <h2>Completar cobro</h2>
+            <span className="panel-subtitle">El cargo seguirá pendiente hasta registrar el pago.</span>
+          </div>
+          <button className="icon-btn" type="button" aria-label="Cerrar" onClick={onClose}><IconX size={18} /></button>
+        </div>
+        <div className="cash-pending-summary">
+          <div><small>Paciente</small><strong>{patientName(patients, ticket.patientId)}</strong></div>
+          <div><small>Concepto</small><strong>{ticket.concept || "Consulta"}</strong></div>
+          <div><small>Importe por cobrar</small><strong>{currencyFormatter.format(ticket.totalAmount)}</strong></div>
+        </div>
+        <div className="cash-collection-modes" role="tablist" aria-label="Método de cobro">
+          <button type="button" role="tab" aria-selected={paymentMode === "manual"} className={paymentMode === "manual" ? "active" : ""} onClick={() => setPaymentMode("manual")}>Otro método</button>
+          <button type="button" role="tab" aria-selected={paymentMode === "codi"} className={paymentMode === "codi" ? "active" : ""} onClick={() => setPaymentMode("codi")}>CoDi con QR</button>
+        </div>
+        {paymentMode === "manual" ? (
+        <form className="profile-form" onSubmit={submit}>
+          <label className="field">
+            <span>Registró el cobro</span>
+            <select value={staffId} onChange={(event) => setStaffId(event.target.value)} required>
+              <option value="">Selecciona</option>
+              {doctors.map((doctor) => <option key={doctor.staffId} value={doctor.staffId}>{doctor.fullName}</option>)}
+            </select>
+          </label>
+          <div className="field field-full cash-pending-payment-lines">
+            <span>Montos recibidos</span>
+            {paymentLines.map((line, index) => (
+              <div className="cash-pending-payment-line" key={index}>
+                <label className="field">
+                  <span>Forma de pago</span>
+                  <select value={line.method} onChange={(event) => {
+                    const method = event.target.value as Exclude<PaymentMethod, "CODI">;
+                    setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index
+                      ? { ...item, method, bankAccountId: method === "CASH" ? "" : item.bankAccountId || activeBankAccounts[0]?.id || "" }
+                      : item));
+                  }}>
+                    {(["CASH", "TRANSFER", "CARD", "CHECK"] as const).map((item) => <option key={item} value={item}>{PAYMENT_METHOD_LABELS[item]}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Monto</span>
+                  <input type="number" min="0.01" max={ticket.totalAmount} step="0.01" value={line.amount}
+                    onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} required />
+                </label>
+                {line.method !== "CASH" && <label className="field">
+                  <span>Cuenta destino</span>
+                  <select value={line.bankAccountId} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, bankAccountId: event.target.value } : item))} required>
+                    <option value="">Selecciona cuenta</option>
+                    {activeBankAccounts.map((account) => <option key={account.id} value={account.id}>{bankAccountLabel(activeBankAccounts, account.id)}</option>)}
+                  </select>
+                </label>}
+                <label className="field">
+                  <span>Referencia</span>
+                  <input value={line.reference} onChange={(event) => setPaymentLines((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, reference: event.target.value } : item))} placeholder="Opcional" />
+                </label>
+                {paymentLines.length > 1 && <button className="icon-btn" type="button" aria-label="Quitar forma de pago" onClick={() => setPaymentLines((current) => current.filter((_, itemIndex) => itemIndex !== index))}><IconX size={15} /></button>}
+              </div>
+            ))}
+            <div className="cash-pending-payment-total">
+              <button className="btn" type="button" onClick={() => setPaymentLines((current) => [...current, { method: "CASH", amount: "", reference: "", bankAccountId: "" }])}><IconPlus size={15} /> Agregar forma de pago</button>
+              <span>Se registrarán {currencyFormatter.format(manualPaymentTotal)}. Después quedarán {currencyFormatter.format(Math.max(0, ticket.totalAmount - manualPaymentTotal))}.</span>
+            </div>
+          </div>
+          {error && <p className="alert error field-full" role="alert">{error}</p>}
+          <div className="form-actions field-full">
+            <button className="btn" type="button" onClick={onClose}>Cancelar</button>
+            <button className="btn primary" type="submit" disabled={saving}>{saving ? "Registrando…" : "Registrar cobro"}</button>
+          </div>
+        </form>
+        ) : (
+          <div className="cash-codi-checkout">
+            {!codiQr || codiQr.status === "EXPIRED" ? (
+              <>
+                <div className="cash-codi-intro">
+                  <strong>{codiQr?.status === "EXPIRED" ? "El código expiró" : "Genera un QR de cobro"}</strong>
+                  <span>El ticket se registrará como pagado únicamente cuando Pey confirme la transacción.</span>
+                </div>
+                <label className="field">
+                  <span>Registrará el cobro</span>
+                  <select value={staffId} onChange={(event) => setStaffId(event.target.value)} required>
+                    <option value="">Selecciona</option>
+                    {doctors.map((doctor) => <option key={doctor.staffId} value={doctor.staffId}>{doctor.fullName}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Cuenta destino</span>
+                  <select value={bankAccountId} onChange={(event) => setBankAccountId(event.target.value)} required>
+                    <option value="">Selecciona cuenta</option>
+                    {activeBankAccounts.map((account) => <option key={account.id} value={account.id}>{bankAccountLabel(activeBankAccounts, account.id)}</option>)}
+                  </select>
+                </label>
+                <label className="field field-full">
+                  <span>Monto a solicitar con CoDi</span>
+                  <input type="number" min="0.01" max={ticket.totalAmount} step="0.01" value={codiAmount} onChange={(event) => setCodiAmount(event.target.value)} required />
+                  <small>Saldo disponible {currencyFormatter.format(ticket.totalAmount)}. Si solicitas menos, el resto seguirá pendiente.</small>
+                </label>
+                {codiError && <p className="alert error field-full" role="alert">{codiError}</p>}
+                <div className="form-actions field-full">
+                  <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+                  <button type="button" className="btn primary" onClick={generateCoDiQr} disabled={codiLoading || !staffId || !bankAccountId}>
+                    {codiLoading ? "Generando QR…" : codiQr ? "Generar otro QR" : "Generar QR CoDi"}
+                  </button>
+                </div>
+              </>
+            ) : codiQr.status === "REVIEW_REQUIRED" ? (
+              <div className="cash-codi-review" role="status">
+                <strong>Pago requiere revisión</strong>
+                <p>{codiQr.reviewReason || "El pago necesita conciliación manual antes de actualizar este cargo."}</p>
+                <p>Consulta el detalle en Contabilidad → Pagos digitales. El estado del cargo se muestra aparte del resultado del QR.</p>
+                {codiQr.qrString && <code>{codiQr.qrString}</code>}
+              </div>
+            ) : codiQr.status === "PAID" ? (
+              <div className="cash-codi-waiting" role="status">
+                <span className="cash-codi-success-mark" aria-hidden="true">✓</span>
+                <strong>Pago confirmado</strong>
+                <p>Estamos actualizando el turno de caja.</p>
+                {codiError && <p className="alert warning" role="status">{codiError}</p>}
+              </div>
+            ) : (
+              <div className="cash-codi-live">
+                <div className="cash-codi-qr-frame">
+                  {codiQr.qrImageBase64 ? (
+                    <img src={`data:image/png;base64,${codiQr.qrImageBase64}`} alt="Código QR CoDi para pagar" />
+                  ) : (
+                    <div className="cash-codi-no-image">No se pudo mostrar la imagen del QR. Copia el contenido para usarlo en tu app bancaria.</div>
+                  )}
+                </div>
+                <div className="cash-codi-copy">
+                  <span className="badge info">Esperando confirmación</span>
+                  <strong>{currencyFormatter.format(codiQr.amount)}</strong>
+                  <p>El ticket sigue pendiente mientras esperas la confirmación de Pey.</p>
+                  <small>Vence {new Date(codiQr.expiresAt).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}</small>
+                  {codiQr.qrString && <textarea readOnly value={codiQr.qrString} aria-label="Contenido del código QR" />}
+                  {codiError && <p className="alert warning" role="status">No se pudo actualizar el estado. Se reintentará automáticamente.</p>}
+                  <button className="btn" type="button" onClick={async () => {
+                    try { await navigator.clipboard.writeText(codiQr.qrString ?? ""); setCodiError(""); }
+                    catch { setCodiError("No se pudo copiar el contenido del QR."); }
+                  }}>Copiar contenido QR</button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1422,6 +1743,7 @@ export function CajaScreen({
   const [tickets, setTickets] = useState<TicketResponse[]>([]);
   const [expenses, setExpenses] = useState<CashExpenseResponse[]>([]);
   const [pendingNotifications, setPendingNotifications] = useState<PendingAppointmentChargeResponse[]>([]);
+  const [pendingTickets, setPendingTickets] = useState<TicketResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showOpenModal, setShowOpenModal] = useState(false);
@@ -1429,6 +1751,8 @@ export function CajaScreen({
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
   const [showNewExpenseModal, setShowNewExpenseModal] = useState(false);
   const [viewingTicket, setViewingTicket] = useState<TicketResponse | null>(null);
+  const [collectingTicket, setCollectingTicket] = useState<TicketResponse | null>(null);
+  const [collectingOptions, setCollectingOptions] = useState<{ mode: "manual" | "codi"; bankAccountId: string; amount?: number }>({ mode: "manual", bankAccountId: "" });
   const [viewingExpense, setViewingExpense] = useState<CashExpenseResponse | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [ticketPreFill, setTicketPreFill] = useState<{
@@ -1499,8 +1823,26 @@ export function CajaScreen({
       .catch((caught) => setError(getFriendlyError(caught)));
   };
 
+  const loadPendingTickets = () => {
+    if (!clinicId) {
+      setPendingTickets([]);
+      return;
+    }
+    ticketsApi
+      .listPending(clinicId)
+      .then(setPendingTickets)
+      .catch((caught) => setError(getFriendlyError(caught)));
+  };
+
   useEffect(() => {
     loadPendingCharges();
+    loadPendingTickets();
+    if (!clinicId) return;
+    const intervalId = window.setInterval(() => {
+      loadPendingCharges();
+      loadPendingTickets();
+    }, 30000);
+    return () => window.clearInterval(intervalId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clinicId]);
 
@@ -1592,6 +1934,43 @@ export function CajaScreen({
               <strong>{currencyFormatter.format(totalExpenses)}</strong>
             </div>
           </div>
+        )}
+
+        {pendingTickets.length > 0 && (
+          <section className="cash-pending-charges" aria-labelledby="cash-pending-charges-title">
+            <div className="cash-pending-heading">
+              <div>
+                <span className="cash-pending-eyebrow">Por cobrar</span>
+                <h3 id="cash-pending-charges-title">Cargos pendientes <span>{pendingTickets.length}</span></h3>
+                <p>Los cargos enviados desde consulta aparecen aquí hasta que registres el pago.</p>
+              </div>
+              <strong className="cash-pending-total">
+                {currencyFormatter.format(pendingTickets.reduce((sum, ticket) => sum + ticket.totalAmount, 0))}
+              </strong>
+            </div>
+            <div className="cash-pending-list">
+              {pendingTickets.map((ticket) => (
+                <article className="cash-pending-row" key={ticket.id}>
+                  <div className="cash-pending-patient-mark" aria-hidden="true">
+                    {patientName(patients, ticket.patientId).split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                  </div>
+                  <div className="cash-pending-info">
+                    <strong>{patientName(patients, ticket.patientId)}</strong>
+                    <span>{ticket.concept || "Consulta"} · {new Date(ticket.createdAt).toLocaleDateString("es-MX")}</span>
+                  </div>
+                  <span className="cash-pending-amount">{currencyFormatter.format(ticket.totalAmount)}</span>
+                  <span className="badge warning">Pendiente</span>
+                  <button
+                    className="btn primary cash-pending-action"
+                    type="button"
+                    onClick={() => currentSession ? setCollectingTicket(ticket) : setShowOpenModal(true)}
+                  >
+                    {currentSession ? "Cobrar" : "Abrir turno"}
+                  </button>
+                </article>
+              ))}
+            </div>
+          </section>
         )}
 
         {pendingNotifications.length > 0 && (
@@ -1782,6 +2161,33 @@ export function CajaScreen({
           onSaved={() => {
             setShowNewTicketModal(false);
             setTicketPreFill(null);
+            if (currentSession) loadTickets(currentSession.id);
+            loadPendingCharges();
+          }}
+          onCoDiRequested={(ticket, bankAccountId, amount) => {
+            setShowNewTicketModal(false);
+            setTicketPreFill(null);
+            setCollectingOptions({ mode: "codi", bankAccountId, amount });
+            setCollectingTicket(ticket);
+            loadPendingCharges();
+          }}
+        />
+      )}
+
+      {collectingTicket && (
+        <CollectPendingTicketModal
+          clinicId={clinicId}
+          ticket={collectingTicket}
+          patients={patients}
+          doctors={doctors}
+          bankAccounts={bankAccounts}
+          initialMode={collectingOptions.mode}
+          initialBankAccountId={collectingOptions.bankAccountId}
+          initialCodiAmount={collectingOptions.amount}
+          onClose={() => setCollectingTicket(null)}
+          onCollected={(updated) => {
+            setCollectingTicket(null);
+            loadPendingTickets();
             if (currentSession) loadTickets(currentSession.id);
             loadPendingCharges();
           }}

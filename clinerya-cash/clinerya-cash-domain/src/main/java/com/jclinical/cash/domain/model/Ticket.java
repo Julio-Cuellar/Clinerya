@@ -30,6 +30,7 @@ public class Ticket {
     private BigDecimal totalAmount;
     private String concept;
     private UUID createdByStaffId;
+    private String idempotencyKey;
     private LocalDateTime createdAt;
     private TicketStatus status;
     private UUID voidedByStaffId;
@@ -51,6 +52,12 @@ public class Ticket {
     public BigDecimal settledAmount() {
         BigDecimal discount = discountAmount != null ? discountAmount : BigDecimal.ZERO;
         return totalAmount.add(discount);
+    }
+
+    public TicketPaymentStatus paymentStatus() {
+        return paymentLines == null || paymentLines.isEmpty()
+                ? TicketPaymentStatus.PENDING
+                : TicketPaymentStatus.PAID;
     }
 
     public BigDecimal cashPortion() {

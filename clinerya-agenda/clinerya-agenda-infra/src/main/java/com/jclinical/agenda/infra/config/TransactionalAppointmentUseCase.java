@@ -5,7 +5,8 @@ import com.jclinical.agenda.domain.model.AppointmentStatus;
 import com.jclinical.agenda.domain.ports.in.ManageAppointmentsUseCase;
 import com.jclinical.agenda.domain.ports.out.StaffValidatorPort.DoctorSnapshot;
 import com.jclinical.agenda.domain.service.AppointmentService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,10 +22,16 @@ import java.util.UUID;
  */
 @Service
 @Primary
-@RequiredArgsConstructor
 public class TransactionalAppointmentUseCase implements ManageAppointmentsUseCase {
 
     private final AppointmentService appointmentService;
+    private final TransactionTemplate transactions;
+
+    public TransactionalAppointmentUseCase(AppointmentService appointmentService,
+                                           PlatformTransactionManager transactionManager) {
+        this.appointmentService = appointmentService;
+        this.transactions = new TransactionTemplate(transactionManager);
+    }
 
     @Override
     @Transactional
@@ -49,8 +56,8 @@ public class TransactionalAppointmentUseCase implements ManageAppointmentsUseCas
     @Transactional
     public Appointment transitionStatus(UUID actingUserId, UUID appointmentId, UUID clinicId, AppointmentStatus targetStatus,
                                         String cancellationReason, UUID cancelledByUserId) {
-        return appointmentService.transitionStatus(actingUserId, appointmentId, clinicId, targetStatus,
-                cancellationReason, cancelledByUserId);
+        return transactions.execute(status -> appointmentService.transitionStatus(actingUserId, appointmentId, clinicId,
+                targetStatus, cancellationReason, cancelledByUserId));
     }
 
     @Override

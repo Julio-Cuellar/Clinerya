@@ -1,0 +1,367 @@
+.patient-care-shell {
+  --patient-care-header-height: 90px;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--color-text-1);
+  background: var(--color-surface);
+}
+
+.patient-care-header {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: var(--patient-care-header-height);
+  padding: 14px clamp(16px, 3vw, 40px);
+  color: #fff;
+  background: var(--color-sidebar);
+  border-bottom: 1px solid rgb(255 255 255 / 12%);
+  box-shadow: 0 4px 14px rgb(20 32 55 / 14%);
+}
+
+.patient-care-identity,
+.patient-care-actions,
+.patient-care-title-row,
+.patient-care-meta {
+  display: flex;
+  align-items: center;
+}
+
+.patient-care-identity {
+  min-width: 0;
+  gap: 16px;
+}
+
+.patient-care-exit {
+  flex: 0 0 auto;
+  color: #fff;
+  background: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 20%);
+}
+
+.patient-care-avatar {
+  display: grid;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  background: rgb(255 255 255 / 17%);
+  border: 1px solid rgb(255 255 255 / 28%);
+  border-radius: 50%;
+}
+
+.patient-care-heading {
+  min-width: 0;
+}
+
+.patient-care-title-row {
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
+.patient-care-eyebrow {
+  color: rgb(255 255 255 / 72%);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+.patient-care-heading h1 {
+  margin: 0;
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(17px, 2vw, 21px);
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.patient-care-meta {
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 5px;
+  color: rgb(255 255 255 / 73%);
+  font-size: 11px;
+}
+
+.patient-care-meta span {
+  white-space: nowrap;
+}
+
+.patient-care-meta strong {
+  margin-left: 3px;
+  color: #fff;
+  font-weight: 600;
+}
+
+.patient-care-actions {
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.patient-care-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 13px;
+  color: #fff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: rgb(255 255 255 / 12%);
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+}
+
+.patient-care-finish {
+  color: #fff;
+  background: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.patient-care-stepper {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  gap: clamp(8px, 3vw, 32px);
+  padding: 12px 24px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.patient-care-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+
+.patient-care-step:not(:disabled):hover {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+}
+
+.patient-care-step:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.patient-care-step.is-current {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 9%, var(--color-card));
+  border-color: color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+}
+
+.patient-care-step.is-complete {
+  color: var(--color-success);
+}
+
+.patient-care-step-number {
+  display: grid;
+  flex: 0 0 25px;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.patient-care-main {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: clamp(16px, 2vw, 28px) clamp(16px, 3vw, 40px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.patient-care-main > .panel {
+  max-width: 1440px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.patient-care-tabs {
+  position: sticky;
+  top: calc(-1 * clamp(16px, 2vw, 28px));
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+  margin: calc(-1 * clamp(16px, 2vw, 28px)) calc(-1 * clamp(16px, 3vw, 40px)) 22px;
+  padding: 10px clamp(16px, 3vw, 40px) 0;
+  overflow-x: auto;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.patient-care-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 15px;
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+
+.patient-care-tab:hover {
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
+}
+
+.patient-care-tab.is-active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.patient-care-shell :is(.patient-care-step, .patient-care-tab, .patient-care-exit, .btn):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-primary) 48%, white);
+  outline-offset: 2px;
+}
+
+.patient-care-quick-notes {
+  top: var(--patient-care-header-height) !important;
+  z-index: 6 !important;
+  width: min(440px, 100vw) !important;
+  padding: 20px !important;
+  background: var(--color-card) !important;
+  border-top: 1px solid var(--color-border) !important;
+  border-left: 1px solid var(--color-border) !important;
+  border-radius: 12px 0 0 0;
+  box-shadow: 0 16px 45px rgb(20 32 55 / 22%) !important;
+}
+
+@media (max-width: 920px) {
+  .patient-care-shell {
+    --patient-care-header-height: 122px;
+  }
+
+  .patient-care-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .patient-care-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .patient-care-stepper {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .patient-care-step {
+    flex: 0 0 auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .patient-care-header {
+    gap: 9px;
+  }
+
+  .patient-care-identity {
+    gap: 9px;
+    width: 100%;
+  }
+
+  .patient-care-avatar {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .patient-care-heading h1 {
+    font-size: 16px;
+  }
+
+  .patient-care-meta {
+    gap: 2px 9px;
+    max-width: calc(100vw - 100px);
+    overflow: hidden;
+    font-size: 10px;
+  }
+
+  .patient-care-actions {
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .patient-care-actions .btn {
+    min-height: 34px;
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+
+  .patient-care-timer {
+    min-height: 34px;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+
+  .patient-care-stepper {
+    gap: 4px;
+    padding: 8px 10px;
+  }
+
+  .patient-care-step {
+    gap: 6px;
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+
+  .patient-care-main {
+    padding: 14px 12px;
+  }
+
+  .patient-care-tabs {
+    top: -14px;
+    gap: 0;
+    margin: -14px -12px 16px;
+    padding: 6px 12px 0;
+  }
+
+  .patient-care-tab {
+    min-height: 42px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}

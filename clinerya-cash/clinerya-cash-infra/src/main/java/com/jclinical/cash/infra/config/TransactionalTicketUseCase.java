@@ -26,6 +26,24 @@ public class TransactionalTicketUseCase implements ManageTicketsUseCase {
     }
 
     @Override
+    @Transactional
+    public Ticket createPendingTicket(UUID actingUserId, UUID clinicId, CreatePendingTicketCommand command) {
+        return ticketService.createPendingTicket(actingUserId, clinicId, command);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Ticket> listPendingTickets(UUID actingUserId, UUID clinicId) {
+        return ticketService.listPendingTickets(actingUserId, clinicId);
+    }
+
+    @Override
+    @Transactional
+    public Ticket collectPendingTicket(UUID actingUserId, UUID ticketId, UUID clinicId, CollectPendingTicketCommand command) {
+        return ticketService.collectPendingTicket(actingUserId, ticketId, clinicId, command);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public Ticket getTicket(UUID actingUserId, UUID ticketId, UUID clinicId) {
         return ticketService.getTicket(actingUserId, ticketId, clinicId);

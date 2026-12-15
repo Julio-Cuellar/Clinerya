@@ -45,6 +45,7 @@ import { OdontogramField } from "@modules/records/components/OdontogramField";
 import { ClinicHeaderPreview } from "@modules/clinics/components/ClinicHeaderPreview";
 import { SignaturePad } from "@shared/ui/SignaturePad";
 import { NOM_SECTIONS } from "@modules/records/constants/nomHistoryTemplate";
+import "./treatmentsViews.css";
 
 const STUDIES_ELEMENT_ID = "patient_studies";
 const SIMPLE_FIELD_TYPES = new Set(["text", "textarea", "number", "date", "select"]);
@@ -753,8 +754,8 @@ export function QuotationEditorScreen({
       className="dashboard-grid quotation-editor-screen"
       style={{ "--quotation-side-width": `${quotationSideWidth}px` } as React.CSSProperties}
     >
-      <article className="panel quotation-editor-main">
-        <div className="panel-heading">
+      <article className="panel quotation-editor-main treatment-editor-main">
+        <div className="panel-heading treatment-editor-heading">
           <div className="inventory-heading-main">
             <button className="btn secondary" type="button" onClick={onClose}>
               <IconArrowLeft size={16} aria-hidden="true" />
@@ -769,7 +770,18 @@ export function QuotationEditorScreen({
           </div>
         </div>
 
-        <form className="profile-form" onSubmit={submit}>
+        <div className="treatment-editor-overview" aria-label="Resumen de cotización">
+          <div><small>Paciente</small><strong>{patient.firstName} {patient.lastNamePaterno} {patient.lastNameMaterno}</strong></div>
+          <div><small>Partidas</small><strong>{items.length}</strong></div>
+          <div><small>Total estimado</small><strong>{currencyFormatter.format(grandTotal)}</strong></div>
+        </div>
+
+        <form className="profile-form treatment-editor-form" onSubmit={submit}>
+          <section className="treatment-editor-section">
+            <div className="treatment-editor-section-heading">
+              <span className="treatment-editor-section-step">01</span>
+              <div><h3>Datos de la cotización</h3><p>Define fechas y agrega el contexto para el paciente.</p></div>
+            </div>
           <div className="quotation-modal-row">
             <label className="field">
               <span>Fecha de la cotización</span>
@@ -784,12 +796,17 @@ export function QuotationEditorScreen({
             <span>Notas</span>
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} />
           </label>
+          </section>
 
-          <div className="quotation-items-editor">
-            {items.map((item) => (
+          <section className="quotation-items-editor treatment-editor-section">
+            <div className="treatment-editor-section-heading">
+              <span className="treatment-editor-section-step">02</span>
+              <div><h3>Servicios y materiales</h3><p>Agrega tratamientos del catálogo o conceptos personalizados.</p></div>
+            </div>
+            {items.map((item, index) => (
               <div className="quotation-item-block" key={item.key}>
                 <div className="quotation-item-block-header">
-                  <strong>Partida</strong>
+                  <div><span className="treatment-eyebrow">Servicio {String(index + 1).padStart(2, "0")}</span><strong>{item.description || "Nueva partida"}</strong></div>
                   <button
                     className="icon-btn"
                     type="button"
@@ -966,10 +983,10 @@ export function QuotationEditorScreen({
             </button>
 
             <div className="quotation-item-subtotal">
-              <strong>Total general</strong>
+              <strong>Total de la cotización</strong>
               <strong>{currencyFormatter.format(grandTotal)}</strong>
             </div>
-          </div>
+          </section>
 
           {error && <p className="alert error">{error}</p>}
           <div className="form-actions">

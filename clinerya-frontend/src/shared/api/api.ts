@@ -110,8 +110,12 @@ import type {
 } from "@modules/agenda/types";
 import type {
   CashExpenseResponse,
+  CoDiQrResponse,
   CashSessionResponse,
+  CollectPendingChargeRequest,
   CloseCashSessionRequest,
+  CreatePendingChargeRequest,
+  CreateCoDiQrRequest,
   OpenCashSessionRequest,
   QuotationBalanceResponse,
   PendingAppointmentChargeResponse,
@@ -159,6 +163,7 @@ import type {
 import type {
   BankAccountMovementResponse,
   BankAccountResponse,
+  CodiPaymentAttemptResponse,
   CreditAccountAlertResponse,
   CorrectBankAccountBalanceRequest,
   CreateBankAccountRequest,
@@ -900,6 +905,20 @@ export const cashSessionsApi = {
 export const ticketsApi = {
   register: (clinicId: string, body: RegisterTicketRequest) =>
     request<TicketResponse>(`/v1/clinics/${clinicId}/tickets`, { method: "POST", body: JSON.stringify(body) }),
+  createPendingCharge: (clinicId: string, body: CreatePendingChargeRequest, idempotencyKey?: string) =>
+    request<TicketResponse>(`/v1/clinics/${clinicId}/tickets/pending`, {
+      method: "POST",
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      body: JSON.stringify(body)
+    }),
+  listPending: (clinicId: string) =>
+    request<TicketResponse[]>(`/v1/clinics/${clinicId}/tickets/pending`),
+  collectPendingCharge: (clinicId: string, ticketId: string, body: CollectPendingChargeRequest) =>
+    request<TicketResponse>(`/v1/clinics/${clinicId}/tickets/${ticketId}/collect`, { method: "POST", body: JSON.stringify(body) }),
+  createCoDiQr: (clinicId: string, ticketId: string, body: CreateCoDiQrRequest) =>
+    request<CoDiQrResponse>(`/v1/clinics/${clinicId}/tickets/${ticketId}/codi-qr`, { method: "POST", body: JSON.stringify(body) }),
+  getCoDiQr: (clinicId: string, ticketId: string) =>
+    request<CoDiQrResponse>(`/v1/clinics/${clinicId}/tickets/${ticketId}/codi-qr`),
   get: (clinicId: string, ticketId: string) => request<TicketResponse>(`/v1/clinics/${clinicId}/tickets/${ticketId}`),
   listBySession: (clinicId: string, cashSessionId: string) =>
     request<TicketResponse[]>(`/v1/clinics/${clinicId}/tickets/by-session/${cashSessionId}`),
@@ -1486,6 +1505,11 @@ export const accountingApi = {
       method: "POST",
       body: JSON.stringify(body)
     })
+};
+
+export const codiQrAttemptsApi = {
+  listCodiAttempts: (clinicId: string) =>
+    request<CodiPaymentAttemptResponse[]>(`/v1/clinics/${clinicId}/payments/codi-attempts`)
 };
 
 export const notificationsApi = {

@@ -1475,6 +1475,8 @@ export function ContabilidadScreen({ clinicId, hasClinic, permissions }: { clini
       );
     }
 
+    if (tab === "pagos-digitales") return null;
+
     return null;
   };
 

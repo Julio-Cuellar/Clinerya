@@ -7,6 +7,8 @@ import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.model.TicketStatus;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.PaymentLineCommand;
+import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.CollectPendingTicketCommand;
+import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.CreatePendingTicketCommand;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.QuotationBalance;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.RegisterTicketCommand;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.VoidTicketCommand;
@@ -50,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
@@ -82,6 +85,57 @@ class TicketServiceTest {
     void setUp() {
         service = new TicketService(ticketRepository, cashSessionRepository, patientValidator,
                 quotationValidator, staffValidator, bankAccountValidator, eventPublisher, permissionChecker);
+    }
+
+    @Test
+    void createPendingTicketCreatesUnpaidManualChargeWithoutCashSession() {
+        allowPermission(StaffPermission.CREATE_CHARGES);
+        when(patientValidator.existsByIdAndClinicId(patientId, clinicId)).thenReturn(true);
+        when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
+        when(ticketRepository.nextFolio(clinicId)).thenReturn(12);
+        when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Ticket ticket = service.createPendingTicket(actingUserId, clinicId,
+                new CreatePendingTicketCommand(patientId, null, "Consulta", staffId,
+                        new BigDecimal("400.00"), "consultation-123"));
+
+        assertEquals(TicketStatus.ACTIVE, ticket.getStatus());
+        assertEquals(new BigDecimal("400.00"), ticket.getTotalAmount());
+        assertEquals("MANUAL", ticket.getSource().name());
+        assertEquals("consultation-123", ticket.getIdempotencyKey());
+        assertEquals(null, ticket.getCashSessionId());
+        assertFalse(ticket.isFullyPaid());
+        verify(eventPublisher, never()).publish(eq(DomainEventRoutingKeys.PAYMENT_REGISTERED), any());
+    }
+
+    @Test
+    void collectPendingTicketRecordsPartialPaymentAndCreatesRemainder() {
+        allowPermission(StaffPermission.CREATE_CHARGES);
+        UUID ticketId = UUID.randomUUID();
+        CashSession session = CashSession.builder().id(sessionId).clinicId(clinicId).status(CashSessionStatus.OPEN).build();
+        Ticket pending = Ticket.builder().id(ticketId).clinicId(clinicId).patientId(patientId).createdByStaffId(staffId)
+                .idempotencyKey("consulta-1").folio(12).totalAmount(new BigDecimal("400.00"))
+                .concept("Consulta").status(TicketStatus.ACTIVE).fullyPaid(false).paymentLines(new java.util.ArrayList<>()).build();
+        when(cashSessionRepository.findOpenByClinicIdForUpdate(clinicId)).thenReturn(Optional.of(session));
+        when(ticketRepository.findPendingByIdAndClinicIdForUpdate(ticketId, clinicId)).thenReturn(Optional.of(pending));
+        when(staffValidator.findActiveStaff(staffId, clinicId)).thenReturn(Optional.of(new StaffSnapshot(staffId, "Ana")));
+        when(ticketRepository.nextFolio(clinicId)).thenReturn(13);
+        when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Ticket collected = service.collectPendingTicket(actingUserId, ticketId, clinicId,
+                new CollectPendingTicketCommand(staffId, List.of(cash("125.00"))));
+
+        assertEquals(new BigDecimal("125.00"), collected.getTotalAmount());
+        assertEquals(sessionId, collected.getCashSessionId());
+        assertEquals(new BigDecimal("125.00"), collected.sumPaymentLines());
+        ArgumentCaptor<Ticket> tickets = ArgumentCaptor.forClass(Ticket.class);
+        verify(ticketRepository, times(2)).save(tickets.capture());
+        Ticket remainder = tickets.getAllValues().get(1);
+        assertEquals(new BigDecimal("275.00"), remainder.getTotalAmount());
+        assertEquals("consulta-1", remainder.getIdempotencyKey());
+        assertEquals(null, remainder.getCashSessionId());
+        assertTrue(remainder.getPaymentLines().isEmpty());
+        verify(eventPublisher).publish(eq(DomainEventRoutingKeys.PAYMENT_REGISTERED), any());
     }
 
     // ---------- registerTicket: precondiciones ----------

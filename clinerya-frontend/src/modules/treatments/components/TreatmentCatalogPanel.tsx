@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { assistantStatus, catalogWarning, priceLabel } from "../logic/catalogRules";
-import { IconInfoCircle, IconPlus, IconSearch, IconWand } from "@tabler/icons-react";
+import { IconClock, IconInfoCircle, IconPencil, IconPlus, IconSearch, IconWand } from "@tabler/icons-react";
 import { getFriendlyError, treatmentCatalogApi } from "@shared/api/api";
 import type { TreatmentCatalogItemResponse } from "@modules/treatments/types";
 import { TreatmentCatalogModal } from "@modules/treatments/components/TreatmentCatalogModal";
 import { DEFAULT_CLINIC_PROFILE, type ClinicProfile } from "@shared/utils/clinicProfile";
+import "./treatmentsViews.css";
 
 const currencyFormatter = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -20,6 +21,8 @@ export function TreatmentCatalogPanel({
   const [items, setItems] = useState<TreatmentCatalogItemResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<TreatmentCatalogItemResponse | null>(null);
@@ -57,11 +60,15 @@ export function TreatmentCatalogPanel({
 
   const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return items;
-    return items.filter(
-      (item) => item.name.toLowerCase().includes(term) || (item.category ?? "").toLowerCase().includes(term)
-    );
-  }, [items, search]);
+    return items.filter((item) => {
+      const matchesSearch = !term || item.name.toLowerCase().includes(term) || (item.category ?? "").toLowerCase().includes(term) || (item.description ?? "").toLowerCase().includes(term);
+      const matchesCategory = categoryFilter === "all" || item.category === categoryFilter;
+      const matchesStatus = statusFilter === "all" || (statusFilter === "active" ? item.active : !item.active);
+      return matchesSearch && matchesCategory && matchesStatus;
+    });
+  }, [items, search, categoryFilter, statusFilter]);
+
+  const categories = useMemo(() => [...new Set(items.map((item) => item.category).filter((category): category is string => Boolean(category)))].sort((a, b) => a.localeCompare(b, "es")), [items]);
 
   const handleToggleActive = async (item: TreatmentCatalogItemResponse) => {
     setBusyId(item.id);
@@ -95,11 +102,15 @@ export function TreatmentCatalogPanel({
   };
 
   return (
-    <article className="panel full">
-      <div className="panel-heading">
-        <h2>Catálogo de tratamientos y servicios</h2>
-        <div className="topbar-actions">
-          <span className="badge neutral">{items.length}</span>
+    <article className="panel full treatment-catalog-panel">
+      <div className="treatment-catalog-heading">
+        <div>
+          <span className="treatment-eyebrow">Servicios de la clínica</span>
+          <h2>Catálogo de tratamientos</h2>
+          <p>Organiza servicios, precios y disponibilidad para cotizar con consistencia.</p>
+        </div>
+        <div className="treatment-catalog-heading-actions">
+          <span className="treatment-count-pill">{items.length} {items.length === 1 ? "servicio" : "servicios"}</span>
           <button className="btn primary" type="button" disabled={!hasClinic} onClick={() => setCreating(true)}>
             <IconPlus size={16} aria-hidden="true" />
             Nuevo servicio
@@ -108,15 +119,31 @@ export function TreatmentCatalogPanel({
       </div>
 
       {hasClinic && items.length > 0 && (
-        <div className="table-toolbar">
-          <label className="search-field">
+        <div className="treatment-catalog-toolbar">
+          <label className="search-field treatment-catalog-search">
             <IconSearch size={16} aria-hidden="true" />
             <input
               type="search"
-              placeholder="Buscar por nombre o categoría"
+              placeholder="Buscar servicio, categoría o descripción"
+              aria-label="Buscar servicios"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
+          </label>
+          <label className="field treatment-filter">
+            <span>Categoría</span>
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="all">Todas</option>
+              {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+            </select>
+          </label>
+          <label className="field treatment-filter">
+            <span>Estado</span>
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}>
+              <option value="all">Todos</option>
+              <option value="active">Activos</option>
+              <option value="inactive">Inactivos</option>
+            </select>
           </label>
         </div>
       )}
@@ -175,69 +202,53 @@ export function TreatmentCatalogPanel({
       )}
 
       {hasClinic && !loading && items.length > 0 && (
-        <div className="table-wrapper">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Nombre</th>
-                <th>Categoría</th>
-                <th>Precio</th>
-                <th>Duración</th>
-                <th>Asistente</th>
-                <th>Estado</th>
-                <th aria-label="Acciones" />
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.map((item) => (
-                <tr key={item.id} onClick={() => setEditing(item)}>
-                  <td>
-                    <strong>{item.name}</strong>
-                    {item.description && <div>{item.description}</div>}
-                  </td>
-                  <td>{item.category || "—"}</td>
-                  <td>
-                    {priceLabel(item)}{" "}
-                    <span className={`badge ${item.pricingType === "VARIES_BY_PATIENT" ? "info" : "success"}`}>
-                      {item.pricingType === "VARIES_BY_PATIENT" ? "Varía" : "Fijo"}
-                    </span>
-                  </td>
-                  <td>{item.estimatedDurationMinutes ? `${item.estimatedDurationMinutes} min` : "—"}</td>
-                  <td>
-                    <span className={`badge ${assistantStatus(item).tone === "ok" ? "success" : assistantStatus(item).tone === "warn" ? "warning" : "neutral"}`}>
-                      {assistantStatus(item).label}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`badge ${item.active ? "success" : "neutral"}`}>
-                      {item.active ? "Activo" : "Inactivo"}
-                    </span>
-                  </td>
-                  <td className="table-actions">
-                    <button className="btn ghost" type="button" onClick={(event) => { event.stopPropagation(); setEditing(item); }}>
-                      Editar
+        <div className="treatment-service-grid">
+          {filteredItems.map((item) => {
+            const assistant = assistantStatus(item);
+            const assistantTone = assistant.tone === "ok" ? "success" : assistant.tone === "warn" ? "warning" : "neutral";
+            return (
+              <article className={`treatment-service-card ${item.active ? "is-active" : "is-inactive"}`} key={item.id}>
+                <div className="treatment-service-card-top">
+                  <div className="treatment-service-title">
+                    <h3>{item.name}</h3>
+                    <span className="treatment-service-category">{item.category || "Sin categoría"}</span>
+                  </div>
+                  <span className={`badge ${item.active ? "success" : "neutral"}`}>{item.active ? "Activo" : "Inactivo"}</span>
+                </div>
+                {item.description && <p className="treatment-service-description">{item.description}</p>}
+                <div className="treatment-service-facts">
+                  <div>
+                    <small>Precio</small>
+                    <strong>{priceLabel(item)}</strong>
+                    <span>{item.pricingType === "VARIES_BY_PATIENT" ? "Variable" : "Precio fijo"}</span>
+                  </div>
+                  <div>
+                    <small>Duración</small>
+                    <strong>{item.estimatedDurationMinutes ? `${item.estimatedDurationMinutes} min` : "—"}</strong>
+                    <span><IconClock size={14} aria-hidden="true" /> Tiempo estimado</span>
+                  </div>
+                </div>
+                <div className="treatment-service-card-footer">
+                  <span className={`badge ${assistantTone}`}>Asistente · {assistant.label}</span>
+                  <div className="treatment-service-actions">
+                    <button className="btn ghost" type="button" onClick={() => setEditing(item)}>
+                      <IconPencil size={15} aria-hidden="true" /> Editar
                     </button>
-                    <button
-                      className="btn destructive"
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleToggleActive(item);
-                      }}
-                    >
-                      {busyId === item.id ? "..." : item.active ? "Desactivar" : "Activar"}
+                    <button className={item.active ? "btn destructive" : "btn secondary"} type="button" disabled={busyId === item.id} onClick={() => handleToggleActive(item)}>
+                      {busyId === item.id ? "Guardando…" : item.active ? "Desactivar" : "Activar"}
                     </button>
-                  </td>
-                </tr>
-              ))}
-              {filteredItems.length === 0 && (
-                <tr>
-                  <td colSpan={7}>Sin resultados para "{search}"</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+          {filteredItems.length === 0 && (
+            <div className="treatment-filter-empty">
+              <strong>No encontramos servicios</strong>
+              <span>Ajusta la búsqueda o cambia los filtros.</span>
+              <button className="btn ghost" type="button" onClick={() => { setSearch(""); setCategoryFilter("all"); setStatusFilter("all"); }}>Limpiar filtros</button>
+            </div>
+          )}
         </div>
       )}
 

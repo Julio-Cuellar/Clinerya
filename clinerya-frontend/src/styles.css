@@ -37,13 +37,15 @@
   --color-border: #243A3A;
   --color-text-1: #E6F0F0;
   --color-text-2: #A2B8B8;
-  --color-text-3: #4A6A6A;
+  --color-text-3: #9AB3B3;
   --color-success: #7DD9A5;
   --color-success-bg: #123821;
   --color-warning: #F0B15A;
   --color-warning-bg: #3B2609;
   --color-error: #F08E8E;
   --color-error-bg: #3D1414;
+  --color-progress: #7DC7E8;
+  --color-progress-bg: #123143;
 }
 
 * {
@@ -67,6 +69,10 @@ select {
   font: inherit;
 }
 
+button {
+  color: inherit;
+}
+
 /* Tema por defecto para inputs/selects sueltos (sin envoltura .field o .search-field), para que
    siempre seres el tema claro/oscuro en vez del estilo nativo del navegador. Las reglas más
    específicas (.field input, .search-field input, etc.) siguen ganando por especificidad/orden. */
@@ -82,6 +88,12 @@ textarea {
   outline: none;
   accent-color: var(--color-primary, #0284c7);
   color-scheme: light;
+}
+
+:root[data-theme="dark"] input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"], [type="range"]),
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea {
+  color-scheme: dark;
 }
 
 input[type="datetime-local"]::-webkit-calendar-picker-indicator,
@@ -7238,7 +7250,7 @@ h2 {
   --color-border: #24334C;
   --color-text-1: #E2E8F0;
   --color-text-2: #94A3B8;
-  --color-text-3: #475569;
+  --color-text-3: #9AABC1;
 }
 :root[data-theme="dark"][data-color-palette="ocean"] {
   --color-sidebar: rgb(3, 16, 23);
@@ -7249,7 +7261,7 @@ h2 {
   --color-border: rgb(13, 74, 104);
   --color-text-1: rgb(232, 246, 252);
   --color-text-2: rgb(191, 229, 247);
-  --color-text-3: rgb(110, 195, 237);
+  --color-text-3: rgb(151, 205, 229);
 }
 :root[data-theme="dark"][data-color-palette="turquoise"] {
   --color-sidebar: #042F2E;
@@ -7260,7 +7272,7 @@ h2 {
   --color-border: #115E59;
   --color-text-1: #F0FDFA;
   --color-text-2: #CCFBF1;
-  --color-text-3: #5EEAD4;
+  --color-text-3: #86E8DC;
 }
 :root[data-theme="dark"][data-color-palette="green"] {
   --color-sidebar: #062E16;
@@ -7271,7 +7283,7 @@ h2 {
   --color-border: #1B3C26;
   --color-text-1: #E8F5E9;
   --color-text-2: #A5D6A7;
-  --color-text-3: #4E7C5E;
+  --color-text-3: #97C5A1;
 }
 :root[data-theme="dark"][data-color-palette="orange"] {
   --color-sidebar: #2D0F06;
@@ -7282,7 +7294,7 @@ h2 {
   --color-border: #3B1B10;
   --color-text-1: #FFF3F0;
   --color-text-2: #FDBA74;
-  --color-text-3: #A14F33;
+  --color-text-3: #E6A17F;
 }
 :root[data-theme="dark"][data-color-palette="purple"] {
   --color-sidebar: #2E0854;
@@ -7293,7 +7305,7 @@ h2 {
   --color-border: #311B4C;
   --color-text-1: #F5EEFF;
   --color-text-2: #D8B4FE;
-  --color-text-3: #8B5CF6;
+  --color-text-3: #B8A1E7;
 }
 :root[data-theme="dark"][data-color-palette="rose"] {
   --color-sidebar: #4C0519;
@@ -7304,7 +7316,7 @@ h2 {
   --color-border: #3F1D23;
   --color-text-1: #FFF0F2;
   --color-text-2: #FDA4AF;
-  --color-text-3: #E11D48;
+  --color-text-3: #EBA0B0;
 }
 
 /* Settings Modal Split Layout */
@@ -7681,8 +7693,9 @@ h2 {
   min-height: 620px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
-  overflow: hidden;
+  overflow: visible;
   background: var(--color-card);
+  align-items: start;
 }
 
 .settings-page .settings-content {
@@ -7703,6 +7716,12 @@ h2 {
 }
 
 .settings-sidebar {
+  position: sticky;
+  top: 12px;
+  z-index: 2;
+  align-self: start;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
   border-right: 1px solid var(--color-border);
   background: var(--color-surface);
   padding: var(--space-4) 0;
@@ -7725,6 +7744,77 @@ h2 {
   transition: all 0.2s ease;
   cursor: pointer;
   border-left: 3px solid transparent;
+}
+
+.settings-integration-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.settings-integration-nav-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text-1);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.settings-integration-nav-item span {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.settings-integration-nav-item small {
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.settings-integration-nav-item:hover,
+.settings-integration-nav-item:focus-visible,
+.settings-integration-nav-item.active {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.settings-integration-nav-item.active {
+  background: var(--color-card);
+}
+
+.settings-integration-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.settings-integration-heading h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.settings-integration-heading p {
+  margin: 4px 0 0;
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.settings-calendar-card {
+  width: 100%;
+  padding: var(--space-4);
+  background: var(--color-card);
+}
+
+.settings-active-clinic {
+  background: var(--color-surface);
 }
 
 .settings-tab-btn:hover {
@@ -7885,6 +7975,9 @@ h2 {
     min-height: auto;
   }
   .settings-sidebar {
+    top: 0;
+    max-height: none;
+    z-index: 3;
     flex-direction: row;
     overflow-x: auto;
     border-right: none;
@@ -7894,6 +7987,9 @@ h2 {
   .settings-tab-btn {
     padding: var(--space-2) var(--space-3);
     white-space: nowrap;
+  }
+  .settings-integration-nav {
+    grid-template-columns: 1fr;
   }
   .settings-tab-btn.active {
     border-left: none;

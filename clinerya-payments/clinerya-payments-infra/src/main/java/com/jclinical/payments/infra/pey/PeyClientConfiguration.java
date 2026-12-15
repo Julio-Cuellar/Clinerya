@@ -6,7 +6,6 @@ import com.jclinical.payments.domain.pey.PeyClientProvider;
 import com.jclinical.payments.domain.pey.PeyCallEvidencePort;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,7 +17,6 @@ import java.time.Duration;
 @Configuration(proxyBeanMethods = false)
 public class PeyClientConfiguration {
     @Bean
-    @ConditionalOnProperty(name = "app.payments.pey.base-url")
     PeyClientProvider peyClientProvider(
             @Value("${app.payments.pey.base-url}") String baseUrl,
             @Value("${app.payments.pey.connect-timeout-ms:3000}") long connectTimeoutMs,

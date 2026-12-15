@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { IconCopy, IconCreditCard } from "@tabler/icons-react";
 import { ApiClientError, peySettingsApi } from "@shared/api/api";
+import { publicWebhookUrl } from "@shared/utils/publicWebhookUrl";
 import { peySettingsControls, peySettingsStatus, validatePeyCredentials } from "../logic/peySettings";
 import type { PeyBankAccount, PeyConnectionTestResult, PeySecretKind, PeySettingsView } from "../types";
 import { DepositPolicyForm } from "./DepositPolicyForm";
@@ -125,7 +126,7 @@ function PeyPaymentsSettings({ clinicId, canManage }: { clinicId: string; canMan
   const selectedBank = bankAccounts?.find(({ id }) => id === account.cashBankAccountId);
   const { canSaveAccount, canChangeActive, canTestConnection } = peySettingsControls(view, canManage, busy, Boolean(selectedBank));
   const status = peySettingsStatus(view);
-  const webhookUrl = view.webhookPath ? `${window.location.origin}${view.webhookPath}` : null;
+  const webhookUrl = view.webhookPath ? publicWebhookUrl(view.webhookPath) : null;
   const storedBankUnavailable = account.cashBankAccountId && !selectedBank;
   const accountChanged = account.cashBankAccountId !== (savedBankId ?? "")
     || account.peyAccountRef.trim() !== (savedPeyAccountRef ?? "");

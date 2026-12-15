@@ -119,6 +119,8 @@ app:
         event-type-qr: ${APP_PAYMENTS_JOBS_EVENT_TYPE_QR:codi.qr.payment_received}
         event-type-push: ${APP_PAYMENTS_JOBS_EVENT_TYPE_PUSH:codi.pn.payment_received}
     pey:
+      # Base URL compartida. Cada clínica aporta su propia API key en Configuración.
+      base-url: ${APP_PAYMENTS_PEY_BASE_URL:https://api.pey.mx}
       # Vigencia maxima de un QR en Pey, en segundos (B2). Default 3600; debe ser >= 360 (minimo de Pey).
       max-qr-ttl-seconds: ${APP_PAYMENTS_PEY_MAX_QR_TTL_SECONDS:3600}
       # Webhook publico de Pey (Standard Webhooks). Sin secreto se rechaza toda notificacion (503).

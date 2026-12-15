@@ -15,12 +15,13 @@ const apiMessage = (caught: unknown, fallback: string) =>
 export function AgentSelector({ clinicId, view, canManage, onSaved }: {
   clinicId: string; view: ChannelSettingsView; canManage: boolean; onSaved: (view: ChannelSettingsView) => void;
 }) {
+  const agents = Array.isArray(view.agents) ? view.agents : [];
   const noticeId = useId();
   const providerHelpId = useId();
   const secretHelpId = useId();
   const [provider, setProvider] = useState<AgentProvider | "">(view.activeAgent ?? "");
   const [models, setModels] = useState<Record<AgentProvider, string>>(() => Object.fromEntries(PROVIDERS.map((provider) => {
-    const agent = view.agents.find((candidate) => candidate.provider === provider);
+    const agent = agents.find((candidate) => candidate.provider === provider);
     return [provider, agent?.model ?? agent?.defaultModel ?? ""];
   })) as Record<AgentProvider, string>);
   const [keys, setKeys] = useState<Record<AgentProvider, string>>({ GEMINI: "", DEEPSEEK: "", OPENROUTER: "" });
@@ -28,7 +29,7 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
-  const agent = provider ? view.agents.find((item) => item.provider === provider) : undefined;
+  const agent = provider ? agents.find((item) => item.provider === provider) : undefined;
 
   const save = async () => {
     if (!agent || !canManage || busy) return;
@@ -67,12 +68,13 @@ export function AgentSelector({ clinicId, view, canManage, onSaved }: {
       <h3 id="agent-selector-title">Agente de IA</h3>
       {error && <p role="alert" className="alert error">{error}</p>}
       {status && <p role="status" className="alert success">{status}</p>}
+      {agents.length === 0 && <p role="status" className="alert warning">El servidor no devolvió proveedores de IA. La sección de canales sigue disponible, pero revisa la versión del backend.</p>}
       <div className="wa-grid">
         <label className="field">
           <span>Seleccionar agente</span>
           <select value={provider} aria-describedby={providerHelpId} disabled={!canManage || busy} onChange={(event) => setProvider(event.target.value as AgentProvider | "")}>
             <option value="">Seleccionar agente</option>
-            {view.agents.map((item) => <option key={item.provider} value={item.provider}>{item.displayName}</option>)}
+            {agents.map((item) => <option key={item.provider} value={item.provider}>{item.displayName}</option>)}
           </select>
         </label>
         <span id={providerHelpId} style={SR_ONLY}>Elige un agente; sus modelos y claves se mantienen separados.</span>
@@ -93,12 +95,13 @@ function AgentFields({ agent, model, onModelChange, apiKey, onKeyChange, disable
   disabled: boolean; secretHelpId: string; noticeId: string; accepted: boolean; onAccept: (value: boolean) => void; onRemove: () => void;
 }) {
   const modelHelpId = useId();
-  const knownModel = agent.models.some((option) => option.id === model);
+  const agentModels = Array.isArray(agent.models) ? agent.models : [];
+  const knownModel = agentModels.some((option) => option.id === model);
   return <>
     <label className="field"><span>Modelo</span>
       <select value={model} aria-describedby={modelHelpId} disabled={disabled} onChange={(event) => onModelChange(event.target.value)}>
         {!knownModel && model && <option value={model}>{model} (anterior)</option>}
-        {agent.models.map((option) => <option key={option.id} value={option.id}>{option.displayName}</option>)}
+        {agentModels.map((option) => <option key={option.id} value={option.id}>{option.displayName}</option>)}
       </select>
       {!agent.modelListed && <span className="wa-help">El modelo guardado ya no está en el catálogo. Al guardar debes elegir uno de la lista.</span>}
     </label>

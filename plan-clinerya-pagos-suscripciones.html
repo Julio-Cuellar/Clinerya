@@ -1,0 +1,1437 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plan de implementación · Pagos, tratamientos y suscripciones de Clinerya</title>
+  <meta name="description" content="Plan técnico previo a implementación para CoDi/Pey, Stripe, chatbot y máquina de estados de Clinerya.">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0a1016;
+      --panel: #111b24;
+      --panel2: #15222d;
+      --line: #263744;
+      --text: #e7f0f4;
+      --muted: #a0b3be;
+      --mint: #59d4b1;
+      --blue: #82bcff;
+      --amber: #f4c66a;
+      --red: #ff8585;
+      --purple: #c7a6ff;
+      --code: #091218;
+      --shadow: 0 18px 60px rgba(0,0,0,.24);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: radial-gradient(1100px 500px at 20% -5%, #16343c 0%, transparent 65%), var(--bg); color: var(--text); line-height: 1.58; }
+    a { color: var(--blue); }
+    header { padding: 56px max(24px, calc((100vw - 1240px)/2)) 34px; border-bottom: 1px solid var(--line); }
+    .eyebrow { color: var(--mint); text-transform: uppercase; letter-spacing: .14em; font-size: .76rem; font-weight: 800; }
+    h1 { font-size: clamp(2.15rem, 5vw, 4rem); line-height: 1.06; max-width: 920px; margin: 16px 0; letter-spacing: -.045em; }
+    h2 { font-size: clamp(1.55rem, 3vw, 2.15rem); line-height: 1.2; margin: 0 0 18px; letter-spacing: -.025em; }
+    h3 { font-size: 1.15rem; margin: 22px 0 10px; color: #d9e8ef; }
+    p { color: #c6d5dd; }
+    .lede { font-size: 1.12rem; max-width: 850px; color: #c0d2db; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .chip { display:inline-flex; align-items:center; border: 1px solid var(--line); background: rgba(17,27,36,.82); color: var(--muted); border-radius: 999px; padding: 5px 11px; font-size: .8rem; }
+    .chip.new { border-color: #235e53; color: var(--mint); }
+    .chip.existing { border-color: #315c82; color: var(--blue); }
+    .chip.decision { border-color: #705b2a; color: var(--amber); }
+    .layout { display:grid; grid-template-columns: 240px minmax(0, 1fr); max-width: 1480px; margin:auto; }
+    nav { padding: 28px 16px 50px max(24px, calc((100vw - 1240px)/2)); border-right:1px solid var(--line); }
+    nav a { display:block; padding: 7px 10px; margin: 2px 0; color: var(--muted); text-decoration:none; border-radius:8px; font-size:.9rem; }
+    nav a:hover { background:var(--panel2); color:var(--text); }
+    main { min-width:0; padding: 28px max(24px, calc((100vw - 1240px)/2)) 80px 34px; }
+    section { scroll-margin-top:20px; margin: 0 0 50px; }
+    .section-head { display:flex; gap:14px; align-items:flex-start; margin-bottom:16px; }
+    .num { color: var(--mint); font-weight:900; font-size:.86rem; padding-top:5px; }
+    .panel { background: linear-gradient(145deg, rgba(21,34,45,.96), rgba(15,25,33,.98)); border:1px solid var(--line); border-radius:16px; padding:20px; box-shadow:var(--shadow); margin:16px 0; }
+    .grid { display:grid; gap:14px; }
+    .grid.two { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .grid.four { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:13px; padding:17px; min-width:0; }
+    .card h3 { margin-top:0; }
+    .label { display:block; text-transform:uppercase; letter-spacing:.1em; font-size:.72rem; color:var(--muted); font-weight:800; }
+    .value { font-size:1.03rem; font-weight:750; display:block; margin-top:7px; }
+    .callout { border-left:4px solid var(--mint); padding:13px 16px; background:#10231f; border-radius:0 10px 10px 0; color:#d8eee8; margin:18px 0; }
+    .callout.warn { border-color:var(--amber); background:#282314; color:#f4e9c7; }
+    .callout.risk { border-color:var(--red); background:#2b1719; color:#f3d9da; }
+    .callout.info { border-color:var(--blue); background:#142232; color:#d9e8f5; }
+    table { width:100%; border-collapse:collapse; border-spacing:0; font-size:.9rem; margin:14px 0 22px; }
+    th, td { border-bottom:1px solid var(--line); padding:11px 12px; vertical-align:top; text-align:left; }
+    th { color:#dce9ef; background:#16232d; position:sticky; top:0; }
+    td { color:#bfd0d9; }
+    tr:last-child td { border-bottom:0; }
+    .table-wrap { overflow:auto; border:1px solid var(--line); border-radius:12px; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { font-size:.88em; color:#b8e8d9; }
+    pre { margin:0; white-space:pre; overflow:auto; background:var(--code); border:1px solid #22343f; border-radius:12px; padding:16px; color:#d7e4e9; font-size:.82rem; line-height:1.5; }
+    .mermaid { background:var(--code); border:1px solid #22343f; border-radius:12px; padding:16px; overflow:auto; text-align:center; margin:16px 0 24px; }
+    .diagram-note { font-size:.82rem; color:var(--muted); margin-top:-14px; margin-bottom:20px; }
+    .subtle { color:var(--muted); font-size:.88rem; }
+    .pill { color:var(--mint); font-weight:800; }
+    .status-existing { color:var(--blue); font-weight:750; }
+    .status-new { color:var(--mint); font-weight:750; }
+    .status-open { color:var(--amber); font-weight:750; }
+    .cols { columns:2; column-gap:34px; }
+    .cols li { break-inside:avoid; margin-bottom:7px; }
+    details { border:1px solid var(--line); border-radius:12px; background:var(--panel); margin:12px 0; }
+    summary { cursor:pointer; padding:13px 16px; font-weight:760; color:#dce9ef; }
+    details > div { padding:0 16px 16px; }
+    .json-label { color:var(--muted); font-size:.76rem; margin:12px 0 7px; text-transform:uppercase; letter-spacing:.09em; font-weight:800; }
+    .two-json { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .decision-row { display:grid; grid-template-columns:150px 1fr; gap:14px; padding:12px 0; border-bottom:1px solid var(--line); }
+    .decision-row:last-child { border:0; }
+    .footer { border-top:1px solid var(--line); padding:24px; text-align:center; color:var(--muted); font-size:.83rem; }
+    .button { border:1px solid #33534d; background:#10231f; color:var(--mint); border-radius:9px; padding:9px 13px; font-weight:750; text-decoration:none; display:inline-block; }
+    @media (max-width: 950px) {
+      .layout { grid-template-columns:1fr; }
+      nav { position:sticky; top:0; z-index:5; display:flex; overflow:auto; white-space:nowrap; padding:8px 14px; border-right:0; border-bottom:1px solid var(--line); background:#0c141b; }
+      nav a { display:inline-block; }
+      main { padding:24px; }
+      header { padding:38px 24px 28px; }
+      .grid.four { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width: 640px) {
+      .grid.two,.grid.three,.grid.four,.two-json { grid-template-columns:1fr; }
+      .decision-row { grid-template-columns:1fr; gap:3px; }
+      .cols { columns:1; }
+      th,td { padding:8px; }
+    }
+    @media print {
+      :root { color-scheme:light; --bg:#fff; --panel:#fff; --panel2:#f3f7f9; --line:#cbd5dc; --text:#17232b; --muted:#4f626d; --code:#f6f8f9; }
+      body { background:#fff; color:#17232b; }
+      header { padding:24px 0; }
+      nav { display:none; }
+      .layout { display:block; }
+      main { padding:20px 0; }
+      .panel,.card { box-shadow:none; background:#fff; }
+      th { position:static; background:#eef3f6; color:#17232b; }
+      td,p { color:#263944; }
+      pre,.mermaid { break-inside:avoid; background:#f7f9fa; color:#17232b; }
+      section { break-inside:avoid-page; }
+      a { color:#125d8e; }
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <script>
+    window.addEventListener("DOMContentLoaded", () => {
+      if (!window.mermaid) {
+        document.documentElement.classList.add("diagrams-unavailable");
+        return;
+      }
+      mermaid.initialize({
+        startOnLoad: true,
+        securityLevel: "strict",
+        theme: "base",
+        themeVariables: {
+          darkMode: true,
+          background: "#091218",
+          primaryColor: "#142630",
+          primaryTextColor: "#e7f0f4",
+          primaryBorderColor: "#44776c",
+          lineColor: "#8fb6ab",
+          secondaryColor: "#162432",
+          tertiaryColor: "#242316",
+          fontFamily: "Inter, system-ui, sans-serif"
+        }
+      });
+    });
+  </script>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Plan ECC · diseño previo a implementación</div>
+  <h1>Pagos, planes de tratamiento y suscripciones de Clinerya</h1>
+  <p class="lede">Contratos, estados, datos y eventos para integrar anticipos de citas con CoDi/Pey y cobrar las suscripciones de los consultorios con Stripe y gestionar los planes de tratamiento creados por el médico, su entrega y respuesta del paciente. El documento separa lo que ya existe en la rama de lo que proponemos agregar.</p>
+  <div class="meta">
+    <span class="chip">Base revisada: origin/feat/automatizacion-agentica · 0649562</span>
+    <span class="chip">Corte de análisis: 3 dic 2026</span>
+    <span class="chip existing">Existe en la rama</span>
+    <span class="chip new">Propuesto</span>
+    <span class="chip decision">Decisión pendiente</span>
+    <span class="chip">Plan por sprints · sin código</span>
+  </div>
+</header>
+<div class="layout">
+<nav aria-label="Contenido">
+  <a href="#resumen">Resumen</a>
+  <a href="#base">Base actual</a>
+  <a href="#arquitectura">Arquitectura</a>
+  <a href="#datos">Modelo de datos</a>
+  <a href="#estados">Estados</a>
+  <a href="#broker">Broker</a>
+  <a href="#secuencias">Secuencias</a>
+  <a href="#contratos">Endpoints y JSON</a>
+  <a href="#reglas">Reglas y antifraude</a>
+  <a href="#implementacion">Plan de implementación</a>
+  <a href="#decisiones">Decisiones abiertas</a>
+</nav>
+<main>
+<section id="resumen">
+  <div class="section-head"><span class="num">01</span><div><h2>Resumen ejecutivo</h2><p>El objetivo es dejar contratos y reglas listos para que tres personas puedan avanzar en paralelo sin que el chatbot invente cobros, estados o decisiones clínicas.</p></div></div>
+  <div class="grid four">
+    <div class="card"><span class="label">Pago de la consulta</span><span class="value">Paciente → clínica, por CoDi/Pey</span><p>El dinero va directo a la cuenta destino de la clínica o grupo. Clinerya guarda el estado y lo reporta.</p></div>
+    <div class="card"><span class="label">Pago de la plataforma</span><span class="value">Clínica → Clinerya, por Stripe</span><p>Planes, renovación, límites y permisos. Es un flujo distinto al anticipo del paciente.</p></div>
+    <div class="card"><span class="label">Fuente de verdad</span><span class="value">Backend y eventos verificados</span><p>El modelo conversa y solicita acciones; el backend valida condiciones y confirma el pago/cita.</p></div>
+    <div class="card"><span class="label">Estrategia de entrega</span><span class="value">Módulos primero; microservicio después</span><p>El repositorio es un monolito modular Spring con RabbitMQ y outbox. Propuesta: crear límites de dominio extraíbles, sin sumar despliegues distribuidos al primer corte.</p></div>
+  </div>
+  <div class="callout"><strong>Regla central:</strong> solo se genera un QR después de que existe una cita elegible, el consultorio/doctor aprobó lo que le corresponde aprobar, el precio es determinista y el paciente aceptó el monto. La cita se confirma únicamente después de validar el webhook de Pey y confirmar que la reserva sigue vigente.</div>
+  <div class="callout warn"><strong>Sobre el QR:</strong> el UUID interno impide reusar el intento dentro de Clinerya, pero no convierte el QR CoDi en un cobro de un solo uso. Pey documenta que un QR puede recibir más de un pago antes de vencer; cada transacción debe conciliarse por separado.</div>
+</section>
+
+<section id="base">
+  <div class="section-head"><span class="num">02</span><div><h2>Lo que ya existe y la brecha real</h2><p>Base tomada de <code>origin/feat/automatizacion-agentica</code>; no se cambió ni se hizo checkout de esa rama.</p></div></div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Área</th><th>Existe en la rama</th><th>Qué se agrega o ajusta</th></tr></thead>
+    <tbody>
+      <tr><td>Paciente por WhatsApp</td><td>Busca contactos por clínica y número. Si no hay paciente, registra consentimiento y datos básicos; no exige expediente previo. Si el teléfono corresponde a varias personas, pide seleccionar a cuál se refiere.</td><td>Conservar esta bifurcación. El cobro requiere paciente existente identificado o paciente nuevo ya registrado, no “paciente previamente verificado”.</td></tr>
+      <tr><td>Agente y herramientas</td><td>El modelo propone respuestas/llamadas; el backend ejecuta herramientas de precios, médicos, horarios, registro y solicitudes. Hay grounding guard, texto final controlado por el código y guardas contra afirmar que una cita quedó agendada sin confirmación.</td><td>Agregar herramientas explícitas y tipadas para crear/consultar un intento de pago. El modelo nunca recibe una herramienta para fijar monto o simular “pagado”.</td></tr>
+      <tr><td>Agenda</td><td>Las solicitudes tienen estados <code>PENDING</code>, <code>OPTIONS_PROPOSED</code>, <code>BOOKED</code>, <code>REJECTED</code>, <code>DECLINED</code> y <code>EXPIRED</code>. El doctor acepta/rechaza o propone horarios; hay apartados temporales.</td><td>Acoplar la aprobación del doctor con el anticipo. Recomendación: crear QR después de la aprobación requerida; mantener la cita sin confirmar hasta el webhook válido.</td></tr>
+      <tr><td>Odontología y precios</td><td><code>Quotation</code>/<code>QuotationItem</code> ya modelan cotización aceptada, partidas, diente con numeración FDI y avance. El catálogo distingue precios fijos y variables.</td><td>Usar cotización/partida o precio fijo aprobado como autoridad del monto. La política de secuencia/elección del paciente no está explícita en la partida; agregar regla clínica o mantener derivación al doctor.</td></tr>
+      <tr><td>Claves de integración</td><td><code>ChannelSettings</code> guarda por clínica WhatsApp y Gemini; el adaptador cifra secretos con <code>FieldCipher</code>, no los devuelve al navegador, audita cambios y requiere probar conexiones.</td><td>Aplicar el mismo patrón a la credencial Pey por cuenta/consultorio. La clave Stripe de Clinerya es del backend y no se solicita a cada clínica.</td></tr>
+      <tr><td>Mensajería</td><td>RabbitMQ usa <code>jclinical.domain.events</code>, claves en <code>DomainEventRoutingKeys</code>, colas durables, DLX y outbox transaccional en <code>clinerya-messaging</code>.</td><td>Agregar constantes, records de eventos, colas, bindings, listeners idempotentes y salida por outbox para los eventos nuevos.</td></tr>
+      <tr><td>Pagos digitales y planes SaaS</td><td>No se encontró integración Pey/CoDi ni Stripe, ni flujo de distribución/aceptación de planes por documento en la rama revisada.</td><td>Crear los contextos propuestos de pagos de paciente y suscripción SaaS.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="subtle">Referencias de patrón: <code>clinerya-automation/.../AgentConversationService.java</code>, <code>ConversationAgent.java</code>, <code>AppointmentRequestService.java</code>, <code>ChannelSettingsService.java</code>, <code>JdbcChannelSettingsRepository.java</code>; <code>clinerya-treatments/.../Quotation.java</code>, <code>QuotationItem.java</code>, <code>TicketService.java</code>; <code>clinerya-messaging/.../OutboxDomainEventPublisher.java</code>.</p>
+</section>
+
+<section id="arquitectura">
+  <div class="section-head"><span class="num">03</span><div><h2>Arquitectura propuesta</h2><p>Separar el pago del paciente del cobro de suscripción de Clinerya. Las cajas nuevas son módulos de dominio propuestos dentro del despliegue modular actual, salvo el evaluador antifraude Python, aislado como servicio interno. Cada clínica configura su propia cuenta Pey; grupos médicos quedan fuera de alcance. Payments conserva los estados de pago. Tratamientos versiona el plan y Notificaciones entrega el PDF por correo/WhatsApp.</p></div></div>
+  <div class="mermaid">
+flowchart LR
+    P[Paciente] --> WA[WhatsApp]
+    WA --> AUTO[clinerya-automation<br/>conversación y tools]
+    AUTO --> AGENDA[clinerya-agenda<br/>solicitud, apartados y cita]
+    AUTO --> TRAT[clinerya-treatments<br/>catálogo y cotización]
+    AUTO -->|comando síncrono CreatePaymentIntent| PAY[clinerya-payments<br/>intento, estados e idempotencia]
+    PAY -->|API HTTPS| PEY[Pey / CoDi]
+    PEY -->|webhook firmado HTTPS| PAY
+    PAY -->|HTTP interno sync PRE_QR| FRAUD[clinerya-fraud Python]
+    PAY -->|outbox / RabbitMQ| BUS[(jclinical.domain.events)]
+    BUS --> AGENDA
+    BUS --> AUTO
+    BUS -->|fraud.assessment.requested| FRAUD
+    FRAUD -->|fraud.assessment.completed| BUS
+    BUS -->|payment.codi.confirmed| CASH[clinerya-cash<br/>ticket online y ventas diarias]
+    CASH -->|payment.registered| BUS
+    BUS -->|payment.registered| ARE[clinerya-accounting]
+    BUS -->|billing.invoice.paid| ARE
+    BUS --> RISK[notificaciones y revisión manual]
+    CLINIC[Admin de clínica] --> WEB[Frontend Clinerya]
+    WEB --> BILL[clinerya-billing<br/>planes y entitlements]
+    BILL --> STRIPE[Stripe Checkout]
+    STRIPE -->|webhook firmado HTTPS| BILL
+    BILL -->|outbox: invoice.paid + subscription.changed| BUS
+    WEB -->|consulta de cobros por doctor| PAY
+    BILL -.->|permiso síncrono por feature| AUTO
+  </div>
+  <p class="diagram-note">Las llamadas entre módulos en el monolito pueden ser puertos/casos de uso in-process; se muestran como contratos para permitir trabajo paralelo. Los proveedores externos se invocan por adaptadores.</p>
+  <div class="grid two">
+    <div class="card"><h3>Pago paciente–clínica</h3><p><strong>Propietario propuesto:</strong> <code>clinerya-payments</code>. Mantiene el intento, QR, transacciones y relación cita/doctor. La integración con Pey queda detrás de un puerto/adaptador. Los fondos van directo a la cuenta destino del comercio habilitado.</p></div>
+    <div class="card"><h3>Suscripción clínica–Clinerya</h3><p><strong>Propietario propuesto:</strong> <code>clinerya-billing</code>. Mantiene Plan, Subscription y Entitlements; llama a Stripe para Checkout y consume webhooks firmados. Suscripciones activan permisos solo desde eventos verificados.</p></div>
+  </div>
+</section>
+
+<section id="datos">
+  <div class="section-head"><span class="num">04</span><div><h2>Modelo de datos por módulo propietario</h2><p>Cada ER representa tablas que pertenecen a una sola base/módulo. Las relaciones y FKs se dibujan únicamente dentro del módulo; entre módulos viajan UUIDs en comandos/eventos, sin joins ni FKs entre bases. Los nombres snake_case son nombres lógicos propuestos, sujetos a la convención de migraciones actual.</p></div></div>
+  <div class="callout warn"><strong>Regla de propiedad:</strong> Payments no crea FK a Agenda, pacientes o tratamientos; Billing no crea FK a clínicas fuera de su contexto; Accounting recibe identificadores externos y concilia con su propio registro. Los eventos/outbox conectan dominios, no las tablas.</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Módulo dueño</th><th>Tablas existentes que conserva</th><th>Nuevas tablas propuestas</th><th>Tablas existentes a modificar</th></tr></thead>
+    <tbody>
+      <tr><td><code>clinerya-treatments</code> / <code>treatments</code></td><td><code>treatment_catalog_items</code>, <code>quotations</code>, <code>quotation_items</code></td><td><code>treatment_plan_versions</code>, <code>treatment_plan_version_items</code>, <code>treatment_plan_documents</code>, <code>treatment_plan_responses</code>, <code>clinic_treatment_policies</code></td><td>Sin alteración obligatoria; obtener la versión vigente de <code>treatment_plan_versions</code>. Los snapshots inmutables viven en tablas nuevas.</td></tr>
+      <tr><td><code>clinerya-payments</code> / <code>payments</code> (nuevo schema)</td><td>Sin tablas de pagos CoDi previas identificadas.</td><td><code>pey_integrations</code>, <code>clinic_payment_policies</code>, <code>payment_intents</code>, <code>payment_transactions</code>, <code>pey_webhook_inbox</code>, <code>fraud_reviews</code></td><td>Ninguna de otros módulos.</td></tr>
+      <tr><td><code>clinerya-billing</code> / <code>billing</code> (nuevo schema)</td><td>Sin tablas de Stripe/suscripción identificadas.</td><td><code>plans</code>, <code>plan_entitlements</code>, <code>clinic_subscriptions</code>, <code>billing_invoices</code>, <code>stripe_webhook_inbox</code></td><td>Ninguna de otros módulos.</td></tr>
+      <tr><td><code>clinerya-automation</code> / <code>automation</code></td><td><code>conversations</code>, <code>appointment_requests</code>, <code>outbound_messages</code></td><td>Ninguna para el MVP.</td><td>Sin cambios de esquema requeridos; los request/appointment/hold IDs siguen siendo referencias a Agenda.</td>
+      <tr><td><code>clinerya-agenda</code> / <code>agenda</code></td><td><code>appointments</code>, <code>slot_holds</code>, <code>appointment_quotation_items</code>, <code>online_booking_settings</code></td><td>Ninguna para el MVP.</td><td>Reemplazar el CHECK de <code>appointments.status</code>; agregar autorreserva preautorizada y duración del hold a <code>online_booking_settings</code>.</td></tr>
+      <tr><td><code>clinerya-cash</code> / <code>cash</code></td><td><code>cash_tickets</code>, <code>cash_payment_lines</code></td><td>Ninguna.</td><td>Permitir tickets CODI sin sesión de caja, guardar origen/PaymentIntent/doctor, permitir método CODI y contarlos en ventas diarias.</td></tr>
+      <tr><td><code>clinerya-accounting</code> / <code>accounting</code></td><td><code>journal_entries</code>, <code>journal_lines</code> (ledger existente).</td><td><code>external_payment_receipts</code> solo para facturas Stripe de suscripción.</td><td>CoDi llega por el ticket de Cash y el evento existente <code>payment.registered</code>; Stripe llega por <code>billing.invoice.paid</code>.</td></tr>
+      <tr><td>Notifications / Messaging</td><td>Notificaciones y outbox existentes.</td><td>Ninguna tabla de dominio obligatoria; PDF binario en storage, con metadata dueña de Treatments.</td><td>Consumers de document.ready/responded y routing keys; no copiar tablas de Payments/Treatments/Billing.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>1. Treatments: cotización y plan clínico</h3>
+  <p class="subtle">Lo existente continúa siendo la fuente editable/catálogo. Cada vez que el doctor termina el plan se toma un snapshot numerado e inmutable; PDF y decisión se vinculan a esa versión. Patient/Doctor/Clinic IDs apuntan a otros propietarios y por eso no son FKs.</p>
+  <div class="mermaid">
+erDiagram
+    TREATMENT_CATALOG_ITEMS ||--o{ QUOTATION_ITEMS : ofrece
+    QUOTATIONS ||--|{ QUOTATION_ITEMS : contiene
+    QUOTATIONS ||--o{ TREATMENT_PLAN_VERSIONS : versiona
+    TREATMENT_PLAN_VERSIONS ||--|{ TREATMENT_PLAN_VERSION_ITEMS : congela
+    QUOTATION_ITEMS ||--o{ TREATMENT_PLAN_VERSION_ITEMS : origen_snapshot
+    TREATMENT_CATALOG_ITEMS ||--o{ TREATMENT_PLAN_VERSION_ITEMS : clasifica_snapshot
+    TREATMENT_PLAN_VERSIONS ||--o{ TREATMENT_PLAN_DOCUMENTS : produce
+    TREATMENT_PLAN_VERSIONS ||--o{ TREATMENT_PLAN_RESPONSES : recibe
+    CLINIC_TREATMENT_POLICIES {
+      UUID clinic_id PK
+      string patient_selection_mode
+      datetime updated_at
+    }
+    TREATMENT_CATALOG_ITEMS {
+      UUID id PK
+      string code
+      string pricing_mode
+      boolean active
+    }
+    QUOTATIONS {
+      UUID id PK
+      UUID clinic_id
+      UUID patient_id
+      UUID doctor_staff_id
+      string status
+      int current_version
+    }
+    QUOTATION_ITEMS {
+      UUID id PK
+      UUID quotation_id FK
+      UUID catalog_item_id FK
+      int tooth_number_fdi
+      decimal amount
+      int sequence_order
+      boolean patient_choice_allowed
+    }
+    TREATMENT_PLAN_VERSIONS {
+      UUID id PK
+      UUID quotation_id FK
+      int version_number UK
+      UUID authored_by_doctor_id
+      decimal total_amount
+      string status
+      datetime completed_at
+      datetime valid_until
+    }
+    TREATMENT_PLAN_VERSION_ITEMS {
+      UUID id PK
+      UUID plan_version_id FK
+      UUID source_quotation_item_id FK
+      UUID catalog_item_id FK
+      string display_name_snapshot
+      int tooth_number_fdi
+      int sequence_order
+      boolean patient_choice_allowed
+      decimal amount_snapshot
+    }
+    TREATMENT_PLAN_DOCUMENTS {
+      UUID id PK
+      UUID plan_version_id FK
+      string storage_key
+      string checksum
+      string status
+      datetime generated_at
+    }
+    TREATMENT_PLAN_RESPONSES {
+      UUID id PK
+      UUID plan_version_id FK
+      UUID patient_id
+      string decision
+      string channel
+      datetime responded_at
+      string idempotency_key UK
+    }
+  </div>
+  <h3>2. Payments: cuenta Pey, intento y transacciones CoDi</h3>
+  <p class="subtle">Todos los campos clinic/appointment/patient/doctor/treatmentPlan son UUIDs de correlación externos; las únicas FKs son entre tablas de Payments.</p>
+  <div class="mermaid">
+erDiagram
+    PEY_INTEGRATIONS ||--o{ PAYMENT_INTENTS : crea
+    PAYMENT_INTENTS ||--o{ PAYMENT_TRANSACTIONS : recibe
+    PAYMENT_INTENTS ||--o{ PEY_WEBHOOK_INBOX : correlaciona
+    PAYMENT_INTENTS ||--o{ FRAUD_REVIEWS : puede_requerir
+    CLINIC_PAYMENT_POLICIES {
+      UUID clinic_id PK
+      string deposit_mode
+      decimal deposit_value
+      string currency
+      datetime updated_at
+    }
+    PEY_INTEGRATIONS {
+      UUID id PK
+      UUID clinic_id UK
+      string api_key_ciphertext
+      string destination_account_id UK
+      string status
+    }
+    PAYMENT_INTENTS {
+      UUID id PK
+      UUID clinic_id
+      UUID appointment_id
+      UUID patient_id
+      UUID doctor_staff_id
+      UUID charge_approval_id
+      UUID treatment_plan_version_id
+      decimal amount
+      string currency
+      string status
+      string pey_qr_id
+      string idempotency_key UK
+      datetime expires_at
+    }
+    PAYMENT_TRANSACTIONS {
+      UUID id PK
+      UUID payment_intent_id FK
+      string provider_transaction_id UK
+      decimal received_amount
+      datetime paid_at
+      string reconciliation_status
+    }
+    PEY_WEBHOOK_INBOX {
+      UUID id PK
+      string webhook_id UK
+      string transaction_id
+      string payload_hash
+      string processing_status
+      UUID payment_intent_id FK
+      datetime received_at
+    }
+    FRAUD_REVIEWS {
+      UUID id PK
+      UUID payment_intent_id FK
+      UUID assessment_id UK
+      decimal risk_score
+      string policy_version
+      string reason_codes
+      string decision
+      string status
+      datetime created_at
+    }
+  </div>
+  <h3>3. Billing: planes y cobro de suscripción con Stripe</h3>
+  <p class="subtle">clinic_id es el tenant de esta suscripción, no una FK a la tabla de clínicas. Los importes facturados a Clinerya quedan explícitos para contabilidad y deduplicación.</p>
+  <div class="mermaid">
+erDiagram
+    PLANS ||--|{ PLAN_ENTITLEMENTS : define
+    PLANS ||--o{ CLINIC_SUBSCRIPTIONS : asigna
+    CLINIC_SUBSCRIPTIONS ||--o{ BILLING_INVOICES : factura
+    PLANS {
+      UUID id PK
+      string code UK
+      string stripe_price_id
+      boolean active
+    }
+    PLAN_ENTITLEMENTS {
+      UUID id PK
+      UUID plan_id FK
+      string feature_key
+      string limit_value
+    }
+    CLINIC_SUBSCRIPTIONS {
+      UUID id PK
+      UUID clinic_id
+      UUID plan_id FK
+      string stripe_customer_id
+      string stripe_subscription_id UK
+      string status
+      datetime current_period_end
+      int grace_period_days
+      string past_due_action
+    }
+    BILLING_INVOICES {
+      UUID id PK
+      UUID subscription_id FK
+      string stripe_invoice_id UK
+      string stripe_payment_intent_id
+      decimal amount_paid
+      string currency
+      string status
+      datetime paid_at
+    }
+    STRIPE_WEBHOOK_INBOX {
+      UUID id PK
+      string stripe_event_id UK
+      string event_type
+      string payload_hash
+      string processing_status
+      datetime received_at
+    }
+  </div>
+  <h3>4. Automation: conversación y solicitudes de cita</h3>
+  <p class="subtle"><code>automation.appointment_requests</code> pertenece a Automation (V60); guarda <code>hold_id</code> y <code>appointment_id</code> como referencias a Agenda, sin FKs. No se crea una tabla para pagos ni para guardar copias del tratamiento.</p>
+  <div class="mermaid">
+erDiagram
+    CONVERSATIONS ||--o{ APPOINTMENT_REQUESTS : origina
+    CONVERSATIONS {
+      UUID id PK
+      UUID clinic_id
+      string phone
+      string state
+      UUID patient_id
+    }
+    APPOINTMENT_REQUESTS {
+      UUID id PK
+      UUID conversation_id FK
+      UUID clinic_id
+      UUID patient_id
+      UUID doctor_staff_id
+      UUID hold_id
+      UUID appointment_id
+      string status
+      datetime created_at
+    }
+    OUTBOUND_MESSAGES {
+      UUID id PK
+      UUID clinic_id
+      string phone
+      string status
+      datetime created_at
+    }
+  </div>
+  <h3>5. Agenda: apartados y confirmación de la cita</h3>
+  <p class="subtle">Solo tablas propias de Agenda. <code>appointments.status</code> incorpora <code>AWAITING_PAYMENT</code>; el evento confirmado lo transiciona a <code>CONFIRMED</code> cuando el hold local sigue vigente. Cualquier quotation/item UUID es referencia externa y no FK.</p>
+  <div class="mermaid">
+erDiagram
+    APPOINTMENTS ||--o{ APPOINTMENT_QUOTATION_ITEMS : contiene
+    ONLINE_BOOKING_SETTINGS {
+      UUID clinic_id PK
+      int slot_minutes
+      boolean auto_reserve_preauthorized_services
+      int payment_hold_minutes
+    }
+    APPOINTMENTS {
+      UUID id PK
+      UUID clinic_id
+      UUID patient_id
+      UUID doctor_staff_id
+      UUID quotation_id
+      string status
+      string charge_approval_status
+      UUID charge_approved_by_staff_id
+      datetime charge_approved_at
+      datetime scheduled_start
+      datetime scheduled_end
+      decimal service_price
+    }
+    SLOT_HOLDS {
+      UUID id PK
+      UUID clinic_id
+      UUID doctor_staff_id
+      UUID reference
+      datetime start_at
+      datetime expires_at
+      string status
+    }
+    APPOINTMENT_QUOTATION_ITEMS {
+      UUID appointment_id PK, FK
+      UUID quotation_item_id PK
+    }
+  </div>
+  <h3>6. Cash: ticket de venta para cobro CoDi</h3>
+  <p class="subtle">`clinerya-cash` consume `payment.codi.confirmed`, crea un ticket único por PaymentIntent y publica `payment.registered` hacia Accounting. El ticket online no pertenece a una sesión física de caja; se incluye en ventas diarias por clínica/fecha.</p>
+  <div class="mermaid">
+erDiagram
+    CASH_TICKETS ||--|{ CASH_PAYMENT_LINES : cobra_con
+    CASH_TICKETS {
+      UUID id PK
+      UUID clinic_id
+      UUID patient_id
+      UUID quotation_id
+      UUID doctor_staff_id
+      UUID external_payment_intent_id UK
+      UUID cash_session_id
+      string source_type
+      decimal total_amount
+      string status
+      datetime created_at
+    }
+    CASH_PAYMENT_LINES {
+      UUID id PK
+      UUID ticket_id FK
+      string method
+      string reference
+      decimal amount
+    }
+  </div>
+  <h3>7. Accounting: recibos Stripe y conciliación</h3>
+  <p class="subtle">CoDi entra al ledger mediante el ticket creado en Cash y el evento existente `payment.registered`. Esta tabla nueva se reserva para recibos Stripe de suscripciones cobradas por Clinerya; los IDs de suscripción/clinica son referencias analíticas, sin FK cruzada.</p>
+  <div class="mermaid">
+erDiagram
+    EXTERNAL_PAYMENT_RECEIPTS ||--o| JOURNAL_ENTRIES : contabiliza
+    EXTERNAL_PAYMENT_RECEIPTS {
+      UUID id PK
+      string provider
+      string provider
+      string stripe_invoice_id UK
+      UUID stripe_subscription_id
+      UUID clinic_id
+      decimal amount
+      string currency
+      string status
+      datetime received_at
+      UUID accounting_entry_id FK
+    }
+    JOURNAL_ENTRIES {
+      UUID id PK
+      string entry_type
+      string account_code
+      decimal amount
+      string currency
+      datetime posted_at
+    }
+  </div>
+  <p class="subtle">En <code>clinerya-accounting</code>, <code>accounting.journal_entries</code> es la tabla existente del ledger. Unicidad por <code>stripe_invoice_id</code>; CoDi no crea esta fila porque su venta entra por Cash.</p>
+  <h3>Migraciones Flyway propuestas</h3>
+  <p>La rama base revisada termina en <code>V75__automation_appointment_reminders.sql</code>. Flyway usa una secuencia global en <code>clinerya-app/src/main/resources/db/migration/</code>; las propuestas V76–V81 tocan únicamente el schema del módulo propietario. Son parte del plan, no SQL ejecutado.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Archivo propuesto</th><th>Propietario/schema</th><th>Operaciones de esquema</th></tr></thead>
+    <tbody>
+      <tr><td><code>V76__treatment_plan_versions_and_responses.sql</code></td><td>Treatments / <code>treatments</code></td><td>Crear <code>treatment_plan_versions</code>, <code>treatment_plan_version_items</code>, <code>treatment_plan_documents</code>, <code>treatment_plan_responses</code> y <code>clinic_treatment_policies</code>; FKs solo locales. La política por clínica controla orden/selección del paciente.</td></tr>
+      <tr><td><code>V77__codi_payment_intents.sql</code></td><td>Payments / <code>payments</code></td><td><code>CREATE SCHEMA payments</code>; crear <code>pey_integrations</code>, <code>clinic_payment_policies</code>, <code>payment_intents</code>, <code>payment_transactions</code>, <code>pey_webhook_inbox</code> y <code>fraud_reviews</code>. Una integración Pey por clinic_id. La política contiene modo/importe de anticipo; FraudReviews conserva score/version/motivos/decisión. Python no tiene tablas propias.</td></tr>
+      <tr><td><code>V78__billing_stripe_subscriptions.sql</code></td><td>Billing / <code>billing</code></td><td><code>CREATE SCHEMA billing</code>; crear <code>plans</code>, <code>plan_entitlements</code>, <code>clinic_subscriptions</code>, <code>billing_invoices</code> y <code>stripe_webhook_inbox</code>. Agregar a la suscripción por clínica <code>grace_period_days</code> y <code>past_due_action</code>; FKs solo Billing.</td></tr>
+      <tr><td><code>V79__agenda_appointment_payment_status.sql</code></td><td>Agenda / <code>agenda</code></td><td>Ampliar el CHECK de <code>agenda.appointments.status</code> para <code>AWAITING_PAYMENT</code>; agregar a <code>online_booking_settings</code> autorreserva solo para preautorizados y <code>payment_hold_minutes</code>; persistir estado, doctor aprobador y fecha de aprobación del cobro en <code>appointments</code>.</td></tr>
+      <tr><td><code>V80__accounting_external_payment_receipts.sql</code></td><td>Accounting / <code>accounting</code></td><td>Crear <code>external_payment_receipts</code> para recibos de Stripe: Stripe invoice ID único, subscription/clinic IDs de referencia, importe, moneda/estado y FK local a <code>journal_entries</code> cuando se contabilice. CoDi llega desde Cash.</td></tr>
+      <tr><td><code>V81__cash_online_codi_tickets.sql</code></td><td>Cash / <code>cash</code></td><td>Permitir <code>cash_tickets.cash_session_id</code> nulo solo para origen <code>ONLINE_CODI</code>; añadir <code>source_type</code>, <code>external_payment_intent_id</code> único y <code>doctor_staff_id</code>; extender método de <code>cash_payment_lines</code> para <code>CODI</code>; incluir estos tickets en ventas diarias por clínica/fecha.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout info"><strong>Sin migración para Automation:</strong> <code>automation.appointment_requests</code>, <code>conversations</code> y <code>outbound_messages</code> ya existen (V58–V75). Este flujo no requiere campos de pago en ellas; pagos/tratamientos se resuelven por APIs y eventos. Si se decide persistir allí un estado adicional de conversación, se agrega una migración posterior, sin replicar estados de Payments.</div>
+  <div class="callout info"><strong>Límites entre módulos:</strong> Las relaciones reales dibujadas dentro de cada ER se implementan como FKs locales. Identificadores de paciente, doctor, clínica, cita, plan, PaymentIntent, subscription e invoice que cruzan módulos son UUIDs de referencia sin FK. El enlace cruzado se resuelve al consumir eventos versionados e idempotentes.</div>
+  <div class="callout"><strong>Nuevas tablas estimadas: 17.</strong> Treatments 5, Payments 6, Billing 5 y Accounting 1. Agenda, Cash y Automation modifican tablas existentes; no agregan tablas. Notifications/Messaging usan las colas/outbox existentes.</div>
+</section>
+
+<section id="estados">
+  <div class="section-head"><span class="num">05</span><div><h2>Máquinas de estado y guardas</h2><p>ConversationState existente se conserva para la conversación. Se agrega una máquina para pago y una regla de transición para la cita; el LLM no escribe esos estados.</p></div></div>
+  <h3>Entrada del paciente y elegibilidad</h3>
+  <div class="mermaid">
+flowchart LR
+    START[Mensaje de WhatsApp] --> FIND{Número asociado a paciente}
+    FIND -->|No| CONSENT[Consentimiento y alta actual]
+    CONSENT --> NEW[Paciente registrado]
+    FIND -->|Uno| KNOWN[Paciente identificado]
+    FIND -->|Varios| SELECT[Elegir paciente]
+    NEW --> SERVICE
+    KNOWN --> SERVICE
+    SELECT --> SERVICE[Consultar servicio o cotización]
+    SERVICE --> RULE{Procedimiento autorizado por doctor}
+    RULE -->|No / duda clínica| HUMAN[Derivar a clínica]
+    RULE -->|Sí| PRICE{Monto determinista}
+    PRICE -->|Variable sin cotización aceptada| HUMAN
+    PRICE -->|Fijo o cotización aceptada| SLOT[Consultar y apartar horario]
+    SLOT --> APPROVAL{Requiere aprobación médica}
+    APPROVAL -->|Sí| DOCTOR[Esperar resolución del doctor]
+    APPROVAL -->|No| QUOTE[Mostrar monto y anticipo]
+    DOCTOR -->|Rechaza| RELEASE[Liberar horario]
+    DOCTOR -->|Propone horario| CHOOSE[Paciente acepta opción]
+    CHOOSE --> QUOTE
+    DOCTOR -->|Aprueba| QUOTE
+    QUOTE --> ACCEPT{Paciente acepta monto y condiciones}
+    ACCEPT -->|No| RELEASE
+    ACCEPT -->|Sí| CREATE[Backend crea PaymentIntent y QR]
+  </div>
+  <h3>Pago y cita</h3>
+  <div class="mermaid">
+stateDiagram-v2
+    [*] --> CREATING
+    CREATING --> PENDING: Pey crea QR y guardamos referencia
+    CREATING --> FAILED: error de validación o proveedor
+    PENDING --> RISK_PENDING: webhook validado y transacción persistida
+    RISK_PENDING --> PAID: invariantes válidas y riesgo ALLOW
+    RISK_PENDING --> REVIEW_REQUIRED: riesgo REVIEW o servicio no decide
+    PENDING --> EXPIRED: vence QR
+    PENDING --> CANCELLED: cancelación del intento
+    PENDING --> REVIEW_REQUIRED: importe/cuenta/QR no coincide
+    PAID --> REVIEW_REQUIRED: transacción nueva para QR ya consumido
+    EXPIRED --> REVIEW_REQUIRED: pago tardío recibido
+
+    state Appointment {
+      [*] --> REQUESTED
+      REQUESTED --> APPROVED: doctor aprueba
+      APPROVED --> CONFIRMED: no requiere anticipo
+      APPROVED --> PAYMENT_PENDING: política requiere anticipo
+      PAYMENT_PENDING --> CONFIRMED: PaymentIntent PAID y apartado vigente
+      PAYMENT_PENDING --> RELEASED: expira pago y reserva
+      PAYMENT_PENDING --> PAID_REVIEW: pago llega después de liberar
+      REQUESTED --> RELEASED: doctor rechaza o vence solicitud
+    }
+  </div>
+  <h3>Plan clínico y decisión del paciente</h3>
+  <div class="mermaid">
+stateDiagram-v2
+    [*] --> DRAFT
+    DRAFT --> COMPLETED: Doctor finaliza versión
+    COMPLETED --> PDF_PENDING: Emitir treatment.plan.completed
+    PDF_PENDING --> DELIVERED: PDF listo y enlace seguro enviado
+    DELIVERED --> ACCEPTED: Paciente acepta versión vigente
+    DELIVERED --> REJECTED: Paciente rechaza versión vigente
+    DELIVERED --> EXPIRED: Vence plazo de respuesta
+    ACCEPTED --> SUPERSEDED: Doctor modifica el plan
+    REJECTED --> SUPERSEDED: Doctor modifica el plan
+    EXPIRED --> SUPERSEDED: Doctor modifica el plan
+    SUPERSEDED --> DRAFT: Crear nueva versión
+    ACCEPTED --> [*]
+    REJECTED --> [*]
+    EXPIRED --> [*]
+  </div>
+  <p class="diagram-note">Aceptar no agenda ni cobra por sí mismo: vuelve elegibles las partidas según las reglas del médico; después se elige procedimiento/horario y se sigue el flujo de aprobación y pago.</p>
+  <div class="grid two">
+    <div class="card"><h3>Antes de emitir QR</h3><ul><li>Paciente existente identificado o alta nueva completada.</li><li>Solicitud/cita y doctor válidos; aprobaciones del doctor resueltas cuando aplican.</li><li>Servicio fijo o cotización válida/aceptada.</li><li>Importe de anticipo calculado en backend con regla de la clínica.</li><li>Disponibilidad apartada y aceptación explícita del paciente.</li><li>No existe otro intento activo para la misma cita/purpose.</li></ul></div>
+    <div class="card"><h3>Solo webhook puede pagar</h3><ul><li>Verificar firma del proveedor y ventana contra replay.</li><li>Resolver PaymentIntent desde referencia interna; comprobar clinic, QR, cuenta destino y monto.</li><li>Persistir por transacción; consumir UUID/intent una sola vez.</li><li>Emitir evento por outbox; confirmar cita solo si el apartado continúa vigente.</li><li>Texto del bot sale de respuesta del backend; nunca del “ya pagué” del paciente.</li></ul></div>
+  </div>
+</section>
+
+<section id="broker">
+  <div class="section-head"><span class="num">06</span><div><h2>Eventos y contratos del broker</h2><p>El evento broker es asíncrono. Los endpoints de comando y webhooks son síncronos al recibir la solicitud, pero el procesamiento que impacta otros módulos continúa asíncronamente.</p></div></div>
+  <div class="callout info">Patrón a seguir: <code>DomainEventPublisherPort</code> → outbox en la misma transacción → exchange <code>jclinical.domain.events</code> → colas durables con DLX. Los consumidores deben ser idempotentes por <code>eventId</code> y/o ID de transacción externa.</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Routing key</th><th>Estado</th><th>Emite</th><th>Recibe</th><th>Acción</th><th>Modalidad</th></tr></thead>
+    <tbody>
+      <tr><td><code>appointment.request.resolved</code></td><td class="status-existing">Existe</td><td><code>clinerya-automation</code> / AppointmentRequestService</td><td>Automation RequestOutcomeProcessor</td><td>Notifica al paciente la respuesta del médico; conservar como aprobación previa.</td><td>Rabbit, asíncrono</td></tr>
+      <tr><td><code>appointment.scheduled</code></td><td class="status-existing">Existe</td><td><code>clinerya-agenda</code></td><td><code>clinerya-integrations</code> y Automation reminders</td><td>Sincroniza calendario y programa recordatorio; no significa que el anticipo esté pagado.</td><td>Rabbit, asíncrono</td></tr>
+      <tr><td><code>appointment.confirmed</code></td><td class="status-existing">Existe</td><td><code>clinerya-agenda</code></td><td>Agregar Automation como consumer de confirmación final</td><td>Enviar cita confirmada por WhatsApp; la agenda lo emite tras pago válido cuando el anticipo sea requerido.</td><td>Rabbit, asíncrono</td></tr>
+      <tr><td><code>payment.registered</code></td><td class="status-existing">Existe</td><td><code>clinerya-cash</code> TicketService y alta idempotente de ticket online</td><td><code>clinerya-accounting</code></td><td>Publica el ticket CODI ya creado. Para origen online, <code>cashSessionId</code> puede ser nulo; el asiento sigue naciendo del evento Cash existente.</td><td>Rabbit, asíncrono</td></tr>
+      <tr><td><code>payment.codi.confirmed</code></td><td class="status-new">Nuevo</td><td><code>clinerya-payments</code></td><td>Agenda, Cash; tablero de pagos</td><td>Agenda confirma si hold vigente; Cash crea ticket de venta CoDi y emite <code>payment.registered</code> hacia Accounting.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>payment.codi.expired</code></td><td class="status-new">Nuevo</td><td><code>clinerya-payments</code> scheduler</td><td>Agenda y Automation</td><td>Liberar apartado cuando corresponda y ofrecer al paciente generar un nuevo intento.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>fraud.assessment.requested</code></td><td class="status-new">Nuevo</td><td><code>clinerya-payments</code> después de persistir webhook</td><td><code>clinerya-fraud</code> worker Python</td><td>Solicitar evaluación post-webhook; el intento queda en <code>RISK_PENDING</code> hasta recibir resultado.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>fraud.assessment.completed</code></td><td class="status-new">Nuevo</td><td><code>clinerya-fraud</code> worker Python</td><td><code>clinerya-payments</code></td><td>Devolver assessmentId, score, reasonCodes y policyVersion; Payments guarda el resultado y aplica transición.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>payment.codi.review_required</code></td><td class="status-new">Nuevo</td><td><code>clinerya-payments</code></td><td>Clínica / revisión manual / Notifications</td><td>Alertar por alto riesgo, importe incorrecto, pago tardío o transacción adicional; nunca confirmar cita automáticamente.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>billing.subscription.changed</code></td><td class="status-new">Nuevo</td><td><code>clinerya-billing</code> al procesar webhook Stripe</td><td>Entitlements/proyección, frontend y notificaciones</td><td>Actualizar plan y vigencia; activar o restringir funciones según política de gracia.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>billing.payment_failed</code></td><td class="status-new">Nuevo</td><td><code>clinerya-billing</code> al procesar <code>invoice.payment_failed</code></td><td>Billing/Notifications</td><td>Registrar mora, aplicar la gracia definida y avisar administradores del consultorio.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>billing.invoice.paid</code></td><td class="status-new">Nuevo</td><td><code>clinerya-billing</code> al verificar webhook <code>invoice.paid</code></td><td><code>clinerya-accounting</code></td><td>Registrar ingreso SaaS de Clinerya con importe, moneda, invoice y subscription IDs; deduplicar por Stripe event/invoice. No representa dinero de una clínica a terceros.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>treatment.plan.completed</code></td><td class="status-new">Nuevo</td><td><code>clinerya-treatments</code> cuando el médico finaliza una versión</td><td>Documents / Notifications</td><td>Congelar versión y pedir la generación del PDF; conservar auditoría del autor y fecha.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>treatment.plan.document.ready</code></td><td class="status-new">Nuevo</td><td>Documents tras guardar PDF inmutable</td><td>Notifications / Automation</td><td>Enviar el PDF al correo verificado (adjunto o enlace seguro según política) y por WhatsApp un enlace temporal; nunca usar enlace público permanente.</td><td>Rabbit/outbox, asíncrono</td></tr>
+      <tr><td><code>treatment.plan.responded</code></td><td class="status-new">Nuevo</td><td><code>clinerya-treatments</code> al registrar aceptar/rechazar</td><td>Automation, Agenda y panel clínico</td><td>Persistir decisión por versión/canal; si acepta, permitir continuar según reglas médicas; si rechaza, no iniciar cobro por ese plan.</td><td>Rabbit/outbox, asíncrono</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Ejemplos de payload de eventos nuevos</h3>
+  <div class="two-json">
+    <div><div class="json-label">payment.codi.confirmed</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "paymentIntentId": "uuid",
+  "appointmentId": "uuid",
+  "patientId": "uuid",
+  "doctorStaffId": "uuid",
+  "amount": "750.00",
+  "currency": "MXN",
+  "method": "CODI",
+  "provider": "PEY",
+  "providerTransactionId": "pey-transaction-id",
+  "providerQrId": "pey-qr-id",
+  "paidAt": "2026-12-03T18:42:00"
+}</pre></div>
+    <div><div class="json-label">payment.codi.expired</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "paymentIntentId": "uuid",
+  "appointmentId": "uuid",
+  "doctorStaffId": "uuid",
+  "expiredAt": "2026-12-03T18:52:00",
+  "reason": "QR_EXPIRED"
+}</pre></div>
+    <div><div class="json-label">payment.codi.review_required</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "paymentIntentId": "uuid",
+  "appointmentId": "uuid",
+  "providerTransactionId": "pey-transaction-id",
+  "amount": "750.00",
+  "reasonCode": "DUPLICATE_QR_PAYMENT",
+  "detectedAt": "2026-12-03T18:42:03"
+}</pre></div>
+    <div><div class="json-label">fraud.assessment.requested</div><pre>{
+  "eventId": "uuid",
+  "assessmentId": "uuid",
+  "stage": "POST_WEBHOOK",
+  "clinicId": "uuid",
+  "paymentIntentId": "uuid",
+  "providerTransactionId": "pey-transaction-id",
+  "amount": "750.00",
+  "currency": "MXN",
+  "signals": {
+    "amountMatchesIntent": true,
+    "destinationMatchesIntegration": true,
+    "qrIsActive": true,
+    "duplicateTransaction": false,
+    "attemptsLast24h": 2
+  }
+}</pre></div>
+    <div><div class="json-label">fraud.assessment.completed</div><pre>{
+  "eventId": "uuid",
+  "assessmentId": "uuid",
+  "paymentIntentId": "uuid",
+  "stage": "POST_WEBHOOK",
+  "decision": "ALLOW",
+  "riskScore": 12,
+  "reasonCodes": [],
+  "policyVersion": "rules-1",
+  "assessedAt": "2026-12-03T18:43:00"
+}</pre></div>
+    <div><div class="json-label">billing.subscription.changed</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "subscriptionId": "uuid",
+  "planCode": "MEDIUM",
+  "status": "ACTIVE",
+  "entitlementsVersion": 4,
+  "effectiveAt": "2026-12-03T18:42:00",
+  "stripeSubscriptionId": "sub_..."
+}</pre></div>
+    <div><div class="json-label">billing.invoice.paid</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "subscriptionId": "uuid",
+  "stripeEventId": "evt_...",
+  "stripeInvoiceId": "in_...",
+  "stripeCustomerId": "cus_...",
+  "amountPaid": "1299.00",
+  "currency": "MXN",
+  "paidAt": "2026-12-03T18:42:00"
+}</pre></div>
+    <div><div class="json-label">treatment.plan.completed</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "treatmentPlanId": "quotation-uuid",
+  "patientId": "uuid",
+  "doctorStaffId": "uuid",
+  "version": 3,
+  "completedAt": "2026-12-03T18:42:00"
+}</pre></div>
+    <div><div class="json-label">treatment.plan.document.ready</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "treatmentPlanId": "quotation-uuid",
+  "patientId": "uuid",
+  "version": 3,
+  "documentId": "uuid",
+  "checksum": "sha256:...",
+  "readyAt": "2026-12-03T18:43:00"
+}</pre></div>
+    <div><div class="json-label">treatment.plan.responded</div><pre>{
+  "eventId": "uuid",
+  "clinicId": "uuid",
+  "treatmentPlanId": "quotation-uuid",
+  "patientId": "uuid",
+  "version": 3,
+  "decision": "ACCEPTED",
+  "channel": "WHATSAPP",
+  "respondedAt": "2026-12-03T19:02:00"
+}</pre></div>
+  </div>
+  <p class="subtle">Los ejemplos son contratos propuestos, no payloads que ya existan. Mantenerlos sin nombre/teléfono del paciente, tratamientos, dientes ni claves; el documento clínico se consulta mediante canal autenticado y link expirable. Definir DLQ y reintentos con la convención del módulo consumidor.</p>
+</section>
+
+<section id="secuencias">
+  <div class="section-head"><span class="num">07</span><div><h2>Diagramas de secuencia</h2><p>Cada secuencia marca qué se resuelve en línea y qué viaja por eventos. Las cajas actuales se conservan; los módulos nuevos se señalan por nombre propuesto.</p></div></div>
+  <h3>A. Solicitud, aprobación clínica y generación del QR</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Patient
+    participant WhatsApp
+    participant Automation
+    participant Treatments
+    participant Agenda
+    actor Doctor
+    participant Payments
+    participant Fraud
+    participant Pey
+    Patient->>WhatsApp: Solicita cita / consulta su plan
+    WhatsApp->>Automation: Entrega mensaje
+    Automation->>Automation: Identifica paciente o completa alta nueva
+    Automation->>Treatments: Consulta plan/cotización autorizada
+    Treatments-->>Automation: Version, partidas, orden y precio
+    Automation->>Agenda: Consulta política de autoreserva y aparta cupo
+    alt Servicio preautorizado y autorreserva habilitada por clínica
+      Agenda-->>Automation: appointmentId y holdId (reserva automática)
+    else Requiere aprobación de cita
+      Agenda-->>Automation: requestId y holdId
+      Automation-->>Doctor: Notifica solicitud de cita
+      Doctor->>Agenda: Aprueba cita o propone alternativa
+      Agenda-->>Automation: appointment.request.resolved (evento async)
+    end
+    Automation-->>Doctor: Solicita aprobación médica del cobro
+    Doctor->>Payments: Aprueba solicitud de cobro (comando sync autenticado)
+    Payments-->>Automation: chargeApprovalId
+    Automation->>Payments: CreatePaymentIntent (comando sync con chargeApprovalId)
+    Payments->>Payments: Valida plan, precio, hold, permiso e invariantes duras
+    Payments->>Fraud: POST evaluación PRE_QR (HTTP sync)
+    Fraud-->>Payments: ALLOW, REVIEW o BLOCK + motivos/policyVersion
+    Payments->>Pey: Crea QR solo con ALLOW (HTTPS sync)
+    Pey-->>Payments: qrId, qrString, expiresAt
+    Payments-->>Automation: paymentIntentId, monto, QR y vencimiento
+    Automation-->>Patient: Muestra total, anticipo y QR
+  </div>
+  <h3>B. Webhook, riesgo asíncrono y confirmación o revisión</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Patient
+    participant Bank
+    participant Pey
+    participant Payments
+    participant DB as Payments DB
+    participant Outbox
+    participant Broker as RabbitMQ
+    participant Fraud as Python fraud worker
+    participant Agenda
+    participant Automation
+    participant Cash
+    participant Accounting
+    Patient->>Bank: Escanea y autoriza QR
+    Bank->>Pey: Liquida transferencia
+    Pey->>Payments: Webhook firmado
+    Payments->>Payments: Verifica firma, cuenta, QR, monto e idempotencia
+    Payments->>DB: Guarda transacción RECEIVED e intent RISK_PENDING
+    Payments->>Outbox: Persiste fraud.assessment.requested
+    Payments-->>Pey: HTTP 200 después de guardar durablemente
+    Outbox-->>Broker: Publica evento (async)
+    Broker-->>Fraud: Entrega evaluación de transacción
+    Fraud->>Fraud: Calcula score y reasonCodes
+    Fraud-->>Broker: Publica fraud.assessment.completed (async)
+    Broker-->>Payments: Entrega resultado idempotente
+    Payments->>DB: Guarda assessment y decide estado final
+    alt Decisión ALLOW y checks duros válidos
+      Payments->>Outbox: Guarda PAID + payment.codi.confirmed
+      Outbox-->>Broker: Publica confirmación (async)
+      Broker-->>Agenda: Confirma solo si hold vigente
+      Agenda-->>Broker: appointment.confirmed
+      Broker-->>Automation: Envía confirmación/comprobante
+      Broker-->>Cash: Crea ticket CODI de venta diaria
+      Cash->>Cash: Idempotencia por PaymentIntent, doctor y método CODI
+      Cash-->>Broker: Publica payment.registered (cashSessionId nulo)
+      Broker-->>Accounting: Registra asiento desde el evento de Cash
+    else REVIEW o riesgo alto
+      Payments->>Outbox: Guarda REVIEW_REQUIRED + payment.codi.review_required
+      Outbox-->>Broker: Publica revisión (async)
+      Broker-->>Automation: No afirmar que la cita está confirmada
+      Note over Payments,Cash: Clínica revisa el caso con el paciente. Pey no ofrece reembolso por API.
+    end
+  </div>
+  <h3>C. QR vencido o segundo pago para el mismo QR</h3>
+  <div class="mermaid">
+sequenceDiagram
+    participant Expirer
+    participant Payments
+    participant Pey
+    participant Broker as RabbitMQ
+    participant Agenda
+    participant Automation
+    participant Risk
+    Expirer->>Payments: Busca intentos pendientes vencidos
+    Payments->>Payments: Cambia PENDING a EXPIRED una sola vez
+    Payments-->>Broker: Publica payment.codi.expired por outbox
+    Broker-->>Agenda: Libera hold vigente (async)
+    Broker-->>Automation: Notifica vencimiento y opción de reintento (async)
+    Pey->>Payments: Webhook de transacción nueva para QR ya pagado
+    Payments->>Payments: Guarda transacción y detecta pago adicional
+    Payments-->>Broker: Publica payment.codi.review_required por outbox
+    Broker-->>Risk: Abre revisión/conciliación (async)
+    Note over Agenda,Automation: No confirma otra cita ni reutiliza la intención de pago
+  </div>
+  <h3>D. Alta/cambio de suscripción SaaS y asiento contable</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Admin
+    participant UI as Frontend
+    participant Billing
+    participant Stripe
+    participant DB as Subscription store
+    participant Broker as RabbitMQ
+    participant Entitlements
+    participant Accounting
+    Admin->>UI: Elige plan
+    UI->>Billing: POST checkout con planCode
+    Billing->>Billing: Resuelve priceId del catálogo servidor
+    Billing->>Stripe: Crea Checkout Session
+    Stripe-->>Billing: sessionId y checkoutUrl
+    Billing-->>UI: checkoutUrl y estado pendiente
+    UI-->>Admin: Redirige a Stripe Checkout
+    Stripe->>Billing: Webhook checkout.session.completed
+    Billing->>Billing: Verifica firma y vincula Checkout Session
+    Stripe->>Billing: Webhook invoice.paid
+    Billing->>Billing: Verifica firma e invoice.paid confirma el ingreso
+    Billing->>DB: Guarda estado de suscripción e invoice.paid + outbox
+    Billing-->>Stripe: HTTP 200 tras persistencia duradera
+    DB-->>Broker: Publica billing.subscription.changed (async)
+    DB-->>Broker: Publica billing.invoice.paid (async)
+    Broker-->>Entitlements: Actualiza plan y permisos
+    Broker-->>Accounting: Registra ingreso de suscripción Clinerya
+    Entitlements-->>UI: Devuelve permisos en la siguiente consulta
+  </div>
+  <h3>E. Falla de renovación y estado de plan</h3>
+  <div class="mermaid">
+sequenceDiagram
+    participant Stripe
+    participant Bill as Billing
+    participant DB as Suscripción
+    participant MQ as RabbitMQ
+    participant Ent as Entitlements
+    participant Notify as Notifications
+    actor Admin as Admin del consultorio
+    Stripe->>Bill: invoice.payment_failed firmado
+    Bill->>Bill: Validar firma y stripeEventId
+    Bill->>DB: Marcar PAST_DUE y calcular gracia
+    Bill->>MQ: billing.payment_failed (outbox, async)
+    MQ->>Notify: Avisar al administrador
+    Notify-->>Admin: Requiere actualizar medio de pago
+    Ent->>DB: Consultar status/graceEndsAt (sync al autorizar)
+    Ent-->>UI: Mantener o limitar feature según política
+  </div>
+  <h3>F. Consulta de cobros por doctor</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Admin
+    participant UI as Dashboard
+    participant Pay as Payments query
+    participant DB as PaymentIntent y transacciones
+    participant Agenda
+    Admin->>UI: Filtra periodo/doctor
+    UI->>Pay: GET summary?doctorId&from&to
+    Pay->>Pay: Verificar acceso y clinicId del usuario
+    Pay->>DB: Agregar transacciones confirmadas por doctor
+    DB-->>Pay: Totales y filas por cita
+    Pay-->>UI: Cobros confirmados, pendientes y revisión
+    UI-->>Admin: Tabla/exportación
+  </div>
+  <h3>G. Médico finaliza plan, Clinerya genera PDF y lo entrega</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Doctor
+    participant Treatments
+    participant Broker as RabbitMQ
+    participant Documents
+    participant Storage
+    participant Notify as Notifications
+    participant Email
+    participant WhatsApp
+    actor Patient
+    Doctor->>Treatments: Finaliza versión N del plan
+    Treatments->>Treatments: Congela partidas, orden, precios y vigencia
+    Treatments-->>Broker: treatment.plan.completed (outbox, async)
+    Broker-->>Documents: Solicita PDF de versión N
+    Documents->>Storage: Guarda PDF inmutable y checksum
+    Documents-->>Broker: treatment.plan.document.ready (outbox, async)
+    Broker-->>Notify: Entrega documento disponible
+    Notify->>Email: Envía PDF adjunto o enlace seguro según consentimiento
+    Notify->>WhatsApp: Envía aviso y enlace seguro con vencimiento
+    Email-->>Patient: Notifica plan listo
+    WhatsApp-->>Patient: Notifica plan listo
+  </div>
+  <h3>H. Consulta y aceptación/rechazo desde WhatsApp o correo</h3>
+  <div class="mermaid">
+sequenceDiagram
+    actor Patient
+    participant WhatsApp
+    participant Email
+    participant Automation
+    participant Web as Patient Web
+    participant Treatments
+    participant Broker as RabbitMQ
+    participant Agenda
+    alt Consulta por WhatsApp
+      Patient->>WhatsApp: Pregunta por su plan de tratamiento
+      WhatsApp->>Automation: Mensaje entrante
+      Automation->>Treatments: Consulta plan del paciente identificado
+      Treatments-->>Automation: Versión, tratamientos, piezas, orden, precio y estado
+      Automation-->>Patient: Resume plan y pregunta aceptar o rechazar
+      Patient->>WhatsApp: Responde explícitamente aceptar/rechazar
+      WhatsApp->>Automation: Entrega decisión vinculada a conversación
+      Automation->>Treatments: Registra decisión con planVersion
+    else Respuesta desde correo
+      Patient->>Email: Abre enlace con token de un solo uso
+      Email->>Web: Solicita documento/respuesta segura
+      Web->>Treatments: Valida token, paciente, versión y vigencia
+      Treatments-->>Web: Devuelve PDF y botones aceptar/rechazar
+      Patient->>Web: Confirma decisión
+      Web->>Treatments: Registra decisión con token y planVersion
+    end
+    Treatments->>Treatments: Guarda decisión, canal, fecha y versión
+    Treatments-->>Broker: treatment.plan.responded (outbox, async)
+    Broker-->>Automation: Notifica resultado para confirmación al paciente
+    Broker-->>Agenda: Habilita agendar partidas solo si aceptada y reglas médicas lo permiten
+  </div>
+</section>
+
+<section id="contratos">
+  <div class="section-head"><span class="num">08</span><div><h2>Endpoints y JSON</h2><p>Rutas propuestas; ninguna de las rutas nuevas existe hoy. Dentro del monolito, crear PaymentIntent puede ser un puerto/caso de uso síncrono en vez de HTTP interno.</p></div></div>
+  <details open>
+    <summary>1. Configurar credencial Pey por clínica</summary>
+    <div>
+      <p>Requiere permiso de administrar integraciones. Guardar clave cifrada; nunca incluirla en respuesta, log, evento o navegador. La clínica configura su cuenta destino en el flujo autorizado de Pey.</p>
+      <div class="json-label">PUT /api/v1/clinics/{clinicId}/integrations/pey</div>
+      <pre>{
+  "apiKey": "PEY_API_KEY",
+  "bankAccountId": "pey-bank-account-id"
+}</pre>
+      <div class="json-label">Respuesta 200 (sin secreto)</div>
+      <pre>{
+  "clinicId": "uuid",
+  "provider": "PEY",
+  "connectionStatus": "PENDING_TEST",
+  "maskedCredential": "••••••••7a21",
+  "lastTestAt": null
+}</pre>
+    </div>
+  </details>
+  <details>
+    <summary>2. Aprobar solicitud de cobro por el doctor</summary>
+    <div>
+      <p>Agenda registra la decisión del doctor autenticado, ligada a la cita y a la versión vigente del tratamiento/cotización. Este comando síncrono no genera QR; Payments exige el identificador aprobado y vigente antes de crear el intento.</p>
+      <div class="json-label">POST /api/v1/clinics/{clinicId}/appointments/{appointmentId}/charge-approvals</div>
+      <pre>{
+  "decision": "APPROVE",
+  "quotationId": "uuid",
+  "treatmentPlanVersionId": "uuid",
+  "idempotencyKey": "uuid"
+}</pre>
+      <div class="json-label">Respuesta 201</div>
+      <pre>{
+  "chargeApprovalId": "uuid",
+  "appointmentId": "uuid",
+  "doctorStaffId": "uuid",
+  "decision": "APPROVED",
+  "approvedAt": "2026-12-03T18:30:00-06:00",
+  "expiresAt": "2026-12-03T19:00:00-06:00"
+}</pre>
+    </div>
+  </details>
+  <details open>
+    <summary>3. Crear intento de anticipo y devolver QR</summary>
+    <div>
+      <p>No recibir el monto del chatbot/frontend como autoridad. Requiere un <code>chargeApprovalId</code> emitido por Agenda tras aprobación autenticada del doctor. Payments resuelve la cita, cotización aprobada, política del consultorio, doctor y regla de depósito. Si el servicio tiene precio variable sin cotización válida, responde conflicto y no emite QR.</p>
+      <div class="json-label">POST /api/v1/clinics/{clinicId}/appointments/{appointmentId}/payment-intents</div>
+      <pre>{
+  "purpose": "APPOINTMENT_DEPOSIT",
+  "chargeApprovalId": "uuid-de-aprobacion-de-agenda",
+  "idempotencyKey": "uuid"
+}</pre>
+      <div class="json-label">Respuesta 201</div>
+      <pre>{
+  "paymentIntentId": "uuid",
+  "appointmentId": "uuid",
+  "status": "PENDING",
+  "amount": "750.00",
+  "currency": "MXN",
+  "provider": "PEY",
+  "qr": {
+    "format": "CODI",
+    "value": "qrString-de-pey"
+  },
+  "expiresAt": "2026-12-03T19:00:00-06:00"
+}</pre>
+      <div class="json-label">Solicitud del adaptador a Pey (ejemplo)</div>
+      <pre>{
+  "amount": 750.00,
+  "concept": "Anticipo consulta",
+  "expiration": 600,
+  "numRef": "3812047",
+  "metadata": {
+    "clineryaPaymentId": "uuid",
+    "appointmentId": "uuid"
+  }
+}</pre>
+      <p class="subtle">La referencia visible de CoDi es numérica y corta; el UUID se conserva como metadata/mapeo interno, nunca se altera el QR. El QR tiene vencimiento; configurar mínimo compatible con Pey y el hold de agenda.</p>
+    </div>
+  </details>
+  <details>
+    <summary>4. Webhook Pey de pago recibido</summary>
+    <div>
+      <p>Endpoint público HTTPS. Validar firma Standard Webhooks sobre el cuerpo crudo, timestamp/replay y credencial dueña. Guardar inbox/idempotencia antes de responder; el downstream va por outbox.</p>
+      <div class="json-label">POST /api/v1/public/webhooks/pey · encabezados de firma</div>
+      <pre>webhook-id: wh_...
+webhook-timestamp: 1796320800
+webhook-signature: v1,...</pre>
+      <div class="json-label">Body reducido según el evento CoDi QR de Pey</div>
+      <pre>{
+  "type": "codi.qr.payment_received",
+  "amount": 750.00,
+  "apiKeyId": "pey-key-id",
+  "bankAccountId": "pey-bank-account-id",
+  "codiQrId": "pey-qr-id",
+  "transactionId": "pey-transaction-id",
+  "numRef": "3812047",
+  "datePaid": 1796320800,
+  "metadata": {
+    "externalMetadata": {
+      "clineryaPaymentId": "uuid",
+      "appointmentId": "uuid"
+    }
+  }
+}</pre>
+      <div class="json-label">Respuesta</div>
+      <pre>HTTP 200
+{ "received": true }</pre>
+      <p class="subtle">Si firma inválida: 401/400 sin cambiar estados. Si ya se procesó ese webhook/transacción: 200 idempotente. Si llega un transactionId diferente para el mismo QR: persistir y abrir revisión; no confirmar otra vez.</p>
+    </div>
+  </details>
+  <details>
+    <summary>5. Crear Checkout para plan de Clinerya</summary>
+    <div>
+      <p>Stripe price/product IDs se resuelven en backend por <code>planCode</code>; no aceptar precio ni plan arbitrario enviado por el cliente.</p>
+      <div class="json-label">POST /api/v1/clinics/{clinicId}/subscriptions/checkout</div>
+      <pre>{
+  "planCode": "MEDIUM",
+  "successUrl": "https://app.clinerya.mx/billing/success",
+  "cancelUrl": "https://app.clinerya.mx/billing/cancel"
+}</pre>
+      <div class="json-label">Respuesta 201</div>
+      <pre>{
+  "subscriptionId": "uuid",
+  "status": "PENDING_CHECKOUT",
+  "checkoutUrl": "https://checkout.stripe.com/...",
+  "stripeSessionId": "cs_..."
+}</pre>
+    </div>
+  </details>
+  <details>
+    <summary>6. Webhook Stripe y normalización interna</summary>
+    <div>
+      <p>Endpoint público distinto del webhook de Pey; validar firma Stripe y deduplicar por <code>event.id</code>. Stripe recomienda ejecutar fulfillment por webhook y no confiar solo en el retorno del navegador.</p>
+      <div class="json-label">POST /api/v1/public/webhooks/stripe · forma reducida</div>
+      <pre>{
+  "id": "evt_...",
+  "type": "invoice.paid",
+  "data": {
+    "object": {
+      "id": "in_...",
+      "customer": "cus_...",
+      "subscription": "sub_...",
+      "status": "paid"
+    }
+  }
+}</pre>
+      <p>Mapear como mínimo <code>checkout.session.completed</code>, <code>invoice.paid</code>, <code>invoice.payment_failed</code>, <code>customer.subscription.updated</code> y <code>customer.subscription.deleted</code> a una máquina de estados interna. Confirmar el set final de eventos al configurar Stripe.</p>
+    </div>
+  </details>
+  <details>
+    <summary>7. Consulta de permisos y tablero por doctor</summary>
+    <div>
+      <div class="json-label">GET /api/v1/clinics/{clinicId}/entitlements</div>
+      <pre>{
+  "planCode": "MEDIUM",
+  "subscriptionStatus": "ACTIVE",
+  "features": {
+    "whatsappAssistant": true,
+    "codiPayments": true,
+    "maxDoctors": 10,
+    "maxLocations": 2
+  },
+  "validThrough": "2027-01-03T00:00:00-06:00"
+}</pre>
+      <div class="json-label">GET /api/v1/clinics/{clinicId}/payments/summary?from=2026-12-01&to=2026-12-31&doctorId={uuid}</div>
+      <pre>{
+  "clinicId": "uuid",
+  "currency": "MXN",
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "confirmedTotal": "15250.00",
+  "pendingTotal": "750.00",
+  "reviewCount": 1,
+  "byDoctor": [
+    {
+      "doctorStaffId": "uuid",
+      "confirmedPayments": 14,
+      "confirmedTotal": "15250.00"
+    }
+  ]
+}</pre>
+    </div>
+  </details>
+  <details>
+    <summary>8. Consultar plan de tratamiento del paciente</summary>
+    <div>
+      <p>La llamada del agente es interna/autorizada y usa patientId resuelto por el flujo existente de WhatsApp. Para un número ligado a varias fichas, Automation debe pedir selección antes de consultar. No se busca por teléfono libre ni se revela expediente a terceros.</p>
+      <div class="json-label">GET /api/v1/clinics/{clinicId}/patients/{patientId}/treatment-plans?status=COMPLETED</div>
+      <pre>{
+  "items": [
+    {
+      "treatmentPlanId": "quotation-uuid",
+      "version": 3,
+      "status": "AWAITING_PATIENT_DECISION",
+      "doctorName": "Dra. Ejemplo",
+      "completedAt": "2026-12-03T18:42:00-06:00",
+      "validUntil": "2027-01-03T23:59:00-06:00",
+      "patientDecision": null,
+      "items": [
+        {
+          "catalogItemId": "uuid",
+          "displayName": "Resina",
+          "toothNumberFdi": 14,
+          "sequence": 1,
+          "patientChoiceAllowed": false,
+          "price": "1200.00",
+          "currency": "MXN"
+        }
+      ],
+      "document": {
+        "status": "READY",
+        "secureUrl": "https://app.clinerya.mx/plan/secure-token",
+        "expiresAt": "2026-12-03T19:42:00-06:00"
+      }
+    }
+  ]
+}</pre>
+    </div>
+  </details>
+  <details>
+    <summary>9. Finalizar plan y registrar decisión del paciente</summary>
+    <div>
+      <div class="json-label">PATCH /api/v1/clinics/{clinicId}/treatment-plans/{treatmentPlanId}/complete</div>
+      <pre>{
+  "expectedVersion": 3,
+  "validUntil": "2027-01-03T23:59:00-06:00"
+}</pre>
+      <p>El médico finaliza en servidor; la respuesta se persiste y emite <code>treatment.plan.completed</code>. El PDF se genera asíncronamente y no se afirma enviado hasta recibir <code>treatment.plan.document.ready</code>. Se envía a correo validado como adjunto o enlace seguro según consentimiento; por WhatsApp se envía enlace temporal.</p>
+      <div class="json-label">POST /api/v1/clinics/{clinicId}/treatment-plans/{treatmentPlanId}/responses · WhatsApp autenticado</div>
+      <pre>{
+  "version": 3,
+  "decision": "ACCEPTED",
+  "channel": "WHATSAPP",
+  "conversationId": "uuid",
+  "confirmationMessageId": "provider-message-id"
+}</pre>
+      <div class="json-label">POST /api/v1/public/treatment-plan-responses · desde enlace de correo</div>
+      <pre>{
+  "token": "single-use-signed-token",
+  "version": 3,
+  "decision": "REJECTED"
+}</pre>
+      <p>Respuesta 200: <code>treatmentPlanId</code>, <code>version</code>, decisión registrada y fecha. Rechazar token vencido/reutilizado y conflicto de versión; cambio clínico posterior crea nueva versión y requiere nueva decisión.</p>
+    </div>
+  </details>
+  <details>
+    <summary>10. Evaluación antifraude síncrona previa al QR</summary>
+    <div>
+      <p>Endpoint privado de <code>clinerya-fraud</code>; no público y no accesible desde el chatbot. Payments llama solo después de sus validaciones deterministas. El servicio no recibe secretos Pey, PII en claro ni expediente clínico.</p>
+      <div class="json-label">POST /internal/v1/fraud-assessments · service-to-service</div>
+      <pre>{
+  "assessmentId": "uuid",
+  "stage": "PRE_QR",
+  "clinicId": "uuid",
+  "paymentIntentId": "uuid",
+  "amount": "750.00",
+  "currency": "MXN",
+  "signals": {
+    "attemptsLast24h": 2,
+    "amountMatchesApprovedQuote": true,
+    "destinationMatchesClinic": true,
+    "subjectToken": "hmac-pseudonym"
+  }
+}</pre>
+      <div class="json-label">Respuesta 200</div>
+      <pre>{
+  "assessmentId": "uuid",
+  "decision": "ALLOW",
+  "riskScore": 12,
+  "reasonCodes": [],
+  "policyVersion": "rules-1",
+  "assessedAt": "2026-12-03T18:40:00Z"
+}</pre>
+      <p><code>ALLOW</code> permite seguir; <code>REVIEW</code> pausa y deriva a revisión; <code>BLOCK</code> no crea el QR. Timeout/error: cerrar sin generar QR y dejar reintento/revisión explícita; nunca fallar abierto.</p>
+    </div>
+  </details>
+</section>
+
+<section id="reglas">
+  <div class="section-head"><span class="num">09</span><div><h2>Controles, fraude y privacidad de datos</h2><p>La decisión de permitir el cobro es lógica determinista y auditable; no es una decisión del modelo generativo.</p></div></div>
+  <div class="grid two">
+    <div class="card"><h3>Controles antes de crear QR</h3><ul><li>Una sola intención activa por cita y finalidad; idempotency key única.</li><li>Clínica con plan activo y capacidad <code>codiPayments</code> habilitada.</li><li>API key Pey válida, asociada a la clínica/cuenta destino permitida.</li><li>Precio desde catálogo fijo o cotización válida; guardar snapshot de regla y monto.</li><li>Límites por clínica, teléfono y ventana; tasa de intentos y cambios de monto.</li><li>Python devuelve ALLOW/REVIEW/BLOCK y motivos; si el servicio falla o hay REVIEW/BLOCK, no se crea QR.</li><li>Hard checks de cuenta, monto, QR, firma e idempotencia permanecen en Payments; score no certifica pago.</li></ul></div>
+    <div class="card"><h3>Validación al recibir webhook</h3><ul><li>Firma y timestamp del proveedor; dedupe por webhook ID y <code>transactionId</code>.</li><li>Comparar QR, API key/cuenta destino, clinicId, importe y moneda.</li><li>Actualizar por transición condicional desde <code>PENDING</code>, nunca por upsert ciego.</li><li>Pago adicional, tardío o con monto distinto pasa a <code>REVIEW_REQUIRED</code>.</li><li>Consumidores del broker verifican <code>eventId</code> antes de cualquier efecto.</li><li>No guardar cuerpo de webhook con datos no necesarios; auditar IDs y decisiones.</li><li>Post-webhook: mantener RISK_PENDING hasta resultado; ALLOW confirma, REVIEW deriva a conciliación, nunca “deshace” el dinero recibido.</li></ul></div>
+    <div class="card"><h3>Guardas del chatbot</h3><ul><li>Paciente nuevo: ejecutar registro/consentimiento existente; puede agendar primera valoración.</li><li>Varias fichas ligadas al celular: pedir selección antes de usar datos de una ficha.</li><li>El doctor/cotización autoriza procedimientos; el paciente no cambia la secuencia por prompt.</li><li>El chatbot no envía importe; el backend lo devuelve junto con el QR.</li><li>La tool de crear pago solo aparece tras cumplir todas las guardas.</li><li>Confirmación oficial se redacta desde evento de agenda/pago, no desde texto libre.</li></ul></div>
+    <div class="card"><h3>Minimización de datos</h3><ul><li>Metadata Pey: UUID de pago/cita; nunca nombre, celular, diagnóstico ni procedimiento clínico.</li><li>Eventos: IDs de referencia, doctorId, monto, estado y tiempo; sin transcripción WhatsApp. Para frecuencia, usar subjectToken HMAC y no el celular en claro.</li><li>Python stateless sin acceso directo a DB/secretos; guardar score, policyVersion y reasonCodes en el módulo Payments.</li><li>Claves API: cifradas con el patrón existente; máscaras en vistas; nunca en broker/log.</li><li>El celular sirve como contacto/búsqueda; no es autenticación suficiente para revelar expediente.</li><li>Separar comprobante operativo de pago del CFDI/facturación del consultorio.</li></ul></div>
+  </div>
+  <div class="callout info"><strong>Planes clínicos:</strong> el PDF representa una versión inmutable de lo que el médico cerró. Si edita tratamientos, orden o precio después del envío, crear nueva versión, invalidar enlaces/respuestas anteriores y pedir una decisión nueva. Registrar paciente, versión, decisión, canal y hora.</div>
+  <div class="callout risk"><strong>Riesgo de conciliación:</strong> CoDi liquida a la cuenta destino y no permite que Pey revierta un pago ya liquidado. Definir quién puede devolverlo y cómo se atiende un pago duplicado/tardío antes de cobrar pacientes reales.</div>
+</section>
+
+<section id="implementacion">
+  <div class="section-head"><span class="num">10</span><div><h2>Plan de entrega por tres frentes</h2><p>Los tres frentes avanzan en paralelo dentro de tres sprints cortos y coordinados. La entrega de funcionalidad, integración y aceptación es el 11 de diciembre de 2026; el 12 de diciembre queda reservado para despliegue.</p></div></div>
+  <div class="callout info"><strong>Calendario común:</strong> Sprint 1 · 3–5 dic (cimientos/contratos) · Sprint 2 · 6–8 dic (flujos verticales) · Sprint 3 · 9–11 dic (integración, aceptación y readiness). En Jira los sprints están en el board de CLINYA. Los responsables son sugeridos, no asignaciones confirmadas.</div>
+
+  <h3>Frente 1 · Planes de Clinerya e integración con Stripe</h3>
+  <p class="subtle">Épica Jira: <a href="https://juliocuellar.atlassian.net/browse/CLINYA-1" target="_blank" rel="noreferrer">CLINYA-1</a> · Responsable sugerido: Dev A (usuario).</p>
+  <div class="grid two">
+    <div class="card"><span class="label">Sprint 1 · 3–5 dic · CLINYA-4</span><h4>Catálogo y contrato Billing</h4><ul><li>Definir planes, precios, límites y entitlements para clínicas pequeña, mediana y grande; dejar grupos médicos fuera de esta entrega.</li><li>Fijar política configurable de periodo de gracia y acción ante mora.</li><li>Documentar mapeo plan → features/limits y contratos de Checkout, invoice/subscription y <code>billing.invoice.paid</code>.</li></ul><p><strong>Salida:</strong> catálogo y permisos revisados; contrato con Accounting permite trabajo con mocks.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-4" target="_blank" rel="noreferrer">Abrir CLINYA-4</a></p></div>
+    <div class="card"><span class="label">Sprint 2 · 6–8 dic · CLINYA-5</span><h4>Checkout, suscripción y permisos</h4><ul><li>Implementar Stripe Checkout y persistencia de suscripciones e invoices.</li><li>Validar firma/idempotencia de webhooks de Stripe; el redirect no activa el plan.</li><li>Aplicar entitlements y acción de mora con la gracia configurada.</li></ul><p><strong>Salida:</strong> pago verificado activa permisos una sola vez; mora aplica la política.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-5" target="_blank" rel="noreferrer">Abrir CLINYA-5</a></p></div>
+    <div class="card"><span class="label">Sprint 3 · 9–11 dic · CLINYA-6</span><h4>Accounting y aceptación end-to-end</h4><ul><li>Emitir <code>billing.invoice.paid</code> y registrar recibo/asiento de ingresos SaaS en Accounting.</li><li>Conciliar Stripe, permisos y métricas de suscripción sin mezclarlos con ventas CoDi.</li><li>Demostrar plan → Checkout → webhook → entitlements → Accounting.</li></ul><p><strong>Salida:</strong> flujo idempotente y listo para entrega del 11-dic.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-6" target="_blank" rel="noreferrer">Abrir CLINYA-6</a></p></div>
+  </div>
+
+  <h3>Frente 2 · API Pey, chatbot y módulos conectados</h3>
+  <p class="subtle">Épica Jira: <a href="https://juliocuellar.atlassian.net/browse/CLINYA-2" target="_blank" rel="noreferrer">CLINYA-2</a> · Responsable sugerido: Dev B con colaboración de Dev C para Agenda, Treatments y Automation.</p>
+  <div class="grid two">
+    <div class="card"><span class="label">Sprint 1 · 3–5 dic · CLINYA-7</span><h4>Estados, contratos y políticas clínicas</h4><ul><li>Revisar la rama de Automatización agéntica y documentar las herramientas existentes.</li><li>Congelar estados/eventos y JSON de doctor → aprobación del cobro → CreatePaymentIntent con <code>chargeApprovalId</code>.</li><li>Definir la API key/cuenta Pey por clínica, anticipo/hold configurables, UUID, idempotencia y migrations V76–V81 por módulo dueño.</li><li>Conservar registro/consentimiento existente para pacientes nuevos y ruta configurable de autorreserva preautorizada.</li></ul><p><strong>Salida:</strong> contratos revisados; el LLM no calcula montos ni transiciona pagos/citas.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-7" target="_blank" rel="noreferrer">Abrir CLINYA-7</a></p></div>
+    <div class="card"><span class="label">Sprint 2 · 6–8 dic · CLINYA-8</span><h4>Agendamiento, tratamiento y QR</h4><ul><li>Conectar chatbot con Treatments, catálogo/cotización y Agenda.</li><li>Permitir consulta de plan versionado y aceptar/rechazar por WhatsApp o correo; habilitar PDF entregable.</li><li>Implementar aprobación médica del cobro, API Pey cifrada y creación de PaymentIntent/QR.</li><li>Mostrar precio calculado en servidor, anticipo y vigencia del QR.</li></ul><p><strong>Salida:</strong> no se muestra QR sin aprobación médica, hold y política antifraude ALLOW.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-8" target="_blank" rel="noreferrer">Abrir CLINYA-8</a></p></div>
+    <div class="card"><span class="label">Sprint 3 · 9–11 dic · CLINYA-9</span><h4>Confirmación, ticket Cash y comunicación</h4><ul><li>Verificar webhook Pey y confirmar la cita únicamente con pago y hold vigentes.</li><li>Crear ticket CODI único en Cash, visible en ventas diarias y atribuido a clínica, doctor, cita y PaymentIntent.</li><li>Cash emite <code>payment.registered</code> hacia Accounting; notificar confirmación y comprobante.</li><li>Mandar duplicados/pagos tardíos a revisión de la clínica; no ofrecer reembolso por API.</li></ul><p><strong>Salida:</strong> webhook repetido no duplica cita, ticket ni asiento; flujo end-to-end aceptado el 11-dic.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-9" target="_blank" rel="noreferrer">Abrir CLINYA-9</a></p></div>
+  </div>
+
+  <h3>Frente 3 · Detección antifraude con Python</h3>
+  <p class="subtle">Épica Jira: <a href="https://juliocuellar.atlassian.net/browse/CLINYA-3" target="_blank" rel="noreferrer">CLINYA-3</a> · Responsable sugerido: Dev C con coordinación de Dev B/Payments.</p>
+  <div class="grid two">
+    <div class="card"><span class="label">Sprint 1 · 3–5 dic · CLINYA-10</span><h4>Contrato y servicio privado</h4><ul><li>Definir contrato versionado, señales, reason codes y policyVersion.</li><li>Crear interfaz privada service-to-service; Python sin acceso a DB ni credenciales Pey.</li><li>Definir PRE_QR síncrono, POST_WEBHOOK asíncrono y pseudónimo HMAC minimizado.</li></ul><p><strong>Salida:</strong> ALLOW/REVIEW/BLOCK documentado; timeout y error PRE_QR son fail-closed.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-10" target="_blank" rel="noreferrer">Abrir CLINYA-10</a></p></div>
+    <div class="card"><span class="label">Sprint 2 · 6–8 dic · CLINYA-11</span><h4>Evaluaciones PRE_QR y worker asíncrono</h4><ul><li>Implementar servicio Python interno y señales/reglas iniciales.</li><li>Integrar evaluación PRE_QR antes de pedir QR; solo ALLOW continúa.</li><li>Consumir <code>fraud.assessment.requested</code> y publicar <code>fraud.assessment.completed</code> para la fase de webhook.</li></ul><p><strong>Salida:</strong> el webhook se persiste antes de responder; Payments conserva <code>RISK_PENDING</code> hasta decisión.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-11" target="_blank" rel="noreferrer">Abrir CLINYA-11</a></p></div>
+    <div class="card"><span class="label">Sprint 3 · 9–11 dic · CLINYA-12</span><h4>Resiliencia y calibración</h4><ul><li>Agregar retry/backoff, DLQ y replay seguro; resultados idempotentes.</li><li>Completar revisión humana para pagos duplicados/tardíos y monitoreo de scores, latencia, falsos positivos y volumen en revisión.</li><li>Validar que el servicio caído nunca cause fail-open ni confirme una cita.</li></ul><p><strong>Salida:</strong> pruebas integradas y criterios de readiness cumplidos antes del 11-dic.</p><p><a href="https://juliocuellar.atlassian.net/browse/CLINYA-12" target="_blank" rel="noreferrer">Abrir CLINYA-12</a></p></div>
+  </div>
+
+  <div class="card"><span class="label">12 de diciembre · Despliegue</span><h3>Ventana exclusiva para despliegue</h3><ul><li>Confirmar checklist firmado del 11-dic y configurar secretos/credenciales productivas por clínica.</li><li>Aplicar migraciones aprobadas y verificar listeners/webhooks, permisos Stripe, cuenta destino Pey y acceso privado al servicio Python.</li><li>Ejecutar smoke tests de Stripe y CoDi con datos/cuenta de prueba autorizados, Cash → Accounting, notificaciones y rollback/monitoreo.</li></ul><p><strong>Condición de entrada:</strong> los tres frentes entregados y aceptados antes de cerrar el 11-dic; el día 12 no se reserva para completar funcionalidades pendientes.</p></div>
+
+  <h3>Dependencias para trabajar en paralelo</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Frente</th><th>Depende de</th><th>Bloqueo que se debe resolver temprano</th></tr></thead>
+    <tbody>
+      <tr><td>Planes y Stripe</td><td>Catálogo, precios, entitlements y eventos.</td><td>Precios/feature limits y cuentas contables de ingresos SaaS.</td></tr>
+      <tr><td>Pey y chatbot</td><td>Contrato de Payments, estados de Agenda y aprobación médica.</td><td>Acceso Pey, expiración QR/hold, herramientas actuales del chatbot y ownership del ticket Cash.</td></tr>
+      <tr><td>Python antifraude</td><td>Contrato Payments, señales anonimizadas y broker.</td><td>Timeout/ruta de revisión, políticas iniciales y credencial service-to-service.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout risk"><strong>Fecha de entrega:</strong> los tres frentes deben cerrar criterios de aceptación, integración y demo el 11 de diciembre. El 12 se usa para desplegar lo ya aceptado.</div>
+</section>
+
+<section id="decisiones">
+  <div class="section-head"><span class="num">11</span><div><h2>Decisiones confirmadas por Clinerya</h2><p>Estas respuestas quedan incorporadas como políticas iniciales del diseño. Los valores que la clínica debe elegir se administran en configuración tenant.</p></div></div>
+  <div class="panel">
+    <div class="decision-row"><strong>1. Cuenta Pey</strong><br><span>Una cuenta y credencial por clínica. Grupos médicos quedan fuera del alcance actual.</span></div>
+    <div class="decision-row"><strong>2. Autorreserva y aprobación</strong><br><span>Cada clínica puede habilitar autorreserva únicamente para servicios preautorizados. La autorreserva no elimina la aprobación médica de la solicitud de cobro antes de emitir el QR.</span></div>
+    <div class="decision-row"><strong>3. Anticipo</strong><br><span>Configurable por clínica: modo de cálculo y valor se almacenan en <code>clinic_payment_policies</code>; Payments calcula el monto, nunca el chatbot.</span></div>
+    <div class="decision-row"><strong>4. Apartado y vencimiento</strong><br><span>La clínica decide cuánto dura el hold. La expiración del QR debe caber dentro del hold y respetar el mínimo del proveedor.</span></div>
+    <div class="decision-row"><strong>5. Duplicados/reembolsos</strong><br><span>El paciente los consulta con la clínica. Pey no ofrece mecanismo de reembolso por API; Clinerya no promete ni ejecuta devoluciones automáticas. Duplicados/tardíos quedan para conciliación clínica.</span></div>
+    <div class="decision-row"><strong>6. Orden de tratamientos</strong><br><span>Configurable por clínica: el paciente puede elegir entre partidas preautorizadas o debe respetar la secuencia del doctor. La configuración se congela en cada versión del plan.</span></div>
+    <div class="decision-row"><strong>7. Suscripción vencida</strong><br><span>Periodo de gracia y acción ante mora configurables por clínica; las acciones y permisos se aplican en Billing.</span></div>
+    <div class="decision-row"><strong>8. Registro de venta</strong><br><span>Cada pago CoDi confirmado crea ticket en Cash para que aparezca en ventas del día. Cash publica el <code>payment.registered</code> existente hacia Accounting. La venta Stripe de suscripción sigue su evento separado.</span></div>
+  </div>
+  <h3>Riesgos y mitigación</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Riesgo</th><th>Impacto</th><th>Mitigación del plan</th></tr></thead>
+    <tbody>
+      <tr><td>Webhook repetido o fuera de orden</td><td>Confirmación duplicada o asiento duplicado</td><td>Inbox idempotente, transacción DB + outbox, clave por provider transaction ID y consumers idempotentes.</td></tr>
+      <tr><td>Pago confirmado después de vencer el apartado</td><td>Pago recibido pero horario ya ocupado</td><td>Estado REVIEW_REQUIRED; nunca forzar confirmación; operación de reacomodo/devolución.</td></tr>
+      <tr><td>Precio variable tratado como precio fijo</td><td>Cobro indebido</td><td>Crear intent solo con precio fijo vigente o cotización válida aceptada.</td></tr>
+      <tr><td>QR pagado dos veces</td><td>Cobro excedente</td><td>Un PaymentIntent por operación; QR con vencimiento; registrar cada transactionId; bloquear efectos repetidos y abrir revisión.</td></tr>
+      <tr><td>Ticket CoDi duplicado o fuera del turno</td><td>Venta duplicada o ausente en el corte diario</td><td>Unique external_payment_intent_id; origen ONLINE_CODI fuera de sesión física; deduplicar payment.registered.</td></tr>
+      <tr><td>Clave Pey filtrada o usada en otra clínica</td><td>Desvío de pagos</td><td>Cifrado, permisos, máscara, auditoría de cambio, no exponer al LLM/log/broker y prueba de cuenta destino.</td></tr>
+      <tr><td>Stripe redirect usado como comprobante</td><td>Plan activado sin pago real</td><td>Activar solo desde webhook firmado/deduplicado y verificar estado en Stripe si hay discrepancia.</td></tr>
+      <tr><td>Python antifraude no disponible</td><td>QR emitido sin evaluación o pago atascado</td><td>Fail-closed para PRE_QR; POST_WEBHOOK persiste y reintenta desde broker, sin confirmar cita hasta una decisión.</td></tr>
+      <tr><td>Modelo/reglas con falsos positivos</td><td>Paciente legítimo enviado a revisión</td><td>Motivos explicables, override humano, medición por canal y versionado de policy/modelo.</td></tr>
+      <tr><td>Entitlement desactualizado</td><td>Función bloqueada o uso no pagado</td><td>Checar permiso síncrono para acciones críticas; broker actualiza proyecciones y pantallas, no es la única autoridad.</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Criterios de aceptación del plan</h3>
+  <ul class="cols">
+    <li>Paciente nuevo puede completar alta existente y solicitar primera cita sin un paso de verificación de expediente.</li>
+    <li>Stripe invoice.paid llega a Accounting una sola vez y no activa el plan por redirect del navegador.</li>
+    <li>Una cita solo expone acción de cobro después de las guardas clínicas, de precio y de agenda.</li>
+    <li>El monto no lo aporta el modelo ni el navegador; se deriva del catálogo/cotización.</li>
+    <li>El webhook se responde tras persistencia; solo Payments, después de hard checks y ALLOW antifraude, confirma como máximo un intento/cita elegible.</li>
+    <li>Un payment.codi.confirmed crea como máximo un ticket CODI en Cash y ese ticket llega a Accounting vía payment.registered.</li>
+    <li>Cuenta Pey, anticipo, autorreserva, hold, reglas de selección y mora respetan el ámbito configurable por clínica acordado.</li>
+    <li>Pagos adicionales, tardíos o inconsistentes quedan visibles para conciliación manual.</li>
+    <li>El tablero atribuye cobros confirmados a clinic y doctor a través de la cita.</li>
+    <li>Suscripción Stripe y pagos CoDi de pacientes usan estados, claves y reportes separados; ambos concilian con Accounting mediante eventos distintos.</li>
+    <li>El médico finaliza un plan versionado; se genera y entrega PDF por correo/WhatsApp.</li>
+    <li>El paciente puede consultar y aceptar/rechazar una versión por WhatsApp o correo con identidad, versión y auditoría comprobables; cualquier edición del médico exige nueva respuesta.</li>
+    <li>Eventos nuevos aparecen en routing keys, colas, DLX, listeners y contrato JSON documentado.</li>
+  </ul>
+  <div class="panel">
+    <span class="label">Referencias técnicas</span>
+    <p><a href="https://docs.pey.mx/docs/api/create-qr/" target="_blank" rel="noreferrer">Pey · Crear QR CoDi</a> ·
+       <a href="https://docs.pey.mx/docs/webhooks/codi/qr/" target="_blank" rel="noreferrer">Pey · Webhook de pago QR</a> ·
+       <a href="https://docs.pey.mx/docs/webhooks/introduction/" target="_blank" rel="noreferrer">Pey · Firma de webhooks</a> ·
+       <a href="https://docs.stripe.com/payments/existing-customers?platform=web&ui=stripe-hosted" target="_blank" rel="noreferrer">Stripe · Checkout y suscripciones</a> ·
+       <a href="https://docs.stripe.com/api/events/retrieve" target="_blank" rel="noreferrer">Stripe · Tipos de evento</a> ·
+       <a href="https://hackatonmexico.com/reglas" target="_blank" rel="noreferrer">Hackatón México · Reglas</a></p>
+    <p class="subtle">Los endpoints y eventos marcados “propuestos” son contratos de diseño para revisión, no funcionalidades existentes. Confirmar contra documentación vigente de proveedores antes de implementar.</p>
+  </div>
+  <div class="callout"><strong>Estado del trabajo:</strong> plan preparado para revisión. No se modificó código; los sprints están propuestos y pendientes de aprobación para implementación. Los sprints están propuestos para revisión del equipo; la implementación queda fuera de este documento.</div>
+</section>
+</main>
+</div>
+<div class="footer">Clinerya · Plan técnico colaborativo · 3 de diciembre de 2026 · Generado para compartir con el equipo</div>
+</body>
+</html>

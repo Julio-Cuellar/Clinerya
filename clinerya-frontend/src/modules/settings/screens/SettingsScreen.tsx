@@ -22,7 +22,21 @@ import { OnlineBookingRulesCard } from "@modules/automation/components/OnlineBoo
 import { MyWhatsAppNoticesCard } from "@modules/automation/components/MyWhatsAppNoticesCard";
 import { PeyPaymentsCard } from "@modules/payments/components/PeyPaymentsCard";
 
-type TabId = "profile" | "clinic" | "plan" | "security" | "appearance" | "system";
+type TabId = "profile" | "clinic" | "integrations" | "plan" | "security" | "appearance" | "system";
+
+function settingsTabFromLocation(): TabId | null {
+  if (window.location.pathname.replace(/\/$/, "") !== "/configuracion") return null;
+  const section = new URLSearchParams(window.location.search).get("section")?.toLowerCase();
+  if (!section) return "profile";
+  if (section === "plan" || section === "billing" || section === "facturacion" || section === "plan-y-facturacion") return "plan";
+  if (section === "clinic" || section === "clinica") return "clinic";
+  if (section === "integrations" || section === "integraciones") return "integrations";
+  if (section === "security" || section === "seguridad") return "security";
+  if (section === "appearance" || section === "apariencia") return "appearance";
+  if (section === "system" || section === "respaldos") return "system";
+  if (section === "profile" || section === "perfil") return "profile";
+  return "profile";
+}
 
 interface PaletteOption {
   id: string;
@@ -60,7 +74,17 @@ export function SettingsScreen({
   colorPalette: string;
   setColorPalette: (color: string) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<TabId>("profile");
+  const [activeTab, setActiveTab] = useState<TabId>(() => settingsTabFromLocation() ?? "profile");
+  const [integrationGroup, setIntegrationGroup] = useState<"agenda" | "communication" | "payments">("agenda");
+
+  useEffect(() => {
+    const syncTabWithRoute = () => {
+      const routeTab = settingsTabFromLocation();
+      if (routeTab) setActiveTab(routeTab);
+    };
+    window.addEventListener("popstate", syncTabWithRoute);
+    return () => window.removeEventListener("popstate", syncTabWithRoute);
+  }, []);
 
   // Google Calendar Integration states
   const [calendarLoading, setCalendarLoading] = useState(true);
@@ -302,7 +326,15 @@ export function SettingsScreen({
               onClick={() => setActiveTab("clinic")}
             >
               <IconBuildingHospital size={18} aria-hidden="true" />
-              Clínica e Integraciones
+              Clínica
+            </button>
+            <button
+              className={`settings-tab-btn ${activeTab === "integrations" ? "active" : ""}`}
+              type="button"
+              onClick={() => setActiveTab("integrations")}
+            >
+              <IconBrandGoogle size={18} aria-hidden="true" />
+              Integraciones
             </button>
             <button
               className={`settings-tab-btn ${activeTab === "plan" ? "active" : ""}`}
@@ -386,25 +418,72 @@ export function SettingsScreen({
             {activeTab === "clinic" && (
               <div className="settings-section">
                 <div>
-                  <h3>Clínica e Integraciones</h3>
+                  <h3>Clínica</h3>
                   <p className="description" style={{ fontSize: "12px", color: "var(--color-text-3)", marginTop: "4px" }}>
-                    Configuración de clínicas vinculadas y conexiones con plataformas externas.
+                    Datos, identidad y propiedades operativas de la clínica activa.
                   </p>
                 </div>
 
                 <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                  <div className="settings-info-item" style={{ background: "var(--color-surface)" }}>
+                  <div className="settings-info-item settings-active-clinic">
                     <label>Clínica Activa</label>
                     <span>{user.clinics?.[0]?.name ?? "Sin clínica activa"}</span>
                   </div>
 
                   <ClinicConfigurationPanel clinicId={clinicId} onClinicUpdated={onClinicUpdated} />
+                </div>
+              </div>
+            )}
 
-                  {clinicId && <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />}
-                  {clinicId && <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />}
-                  {clinicId && <OnlineBookingRulesCard clinicId={clinicId} canManage={can("MANAGE_AGENDA")} />}
+            {activeTab === "integrations" && (
+              <div className="settings-section">
+                <div>
+                  <h3>Integraciones</h3>
+                  <p className="description" style={{ fontSize: "12px", color: "var(--color-text-3)", marginTop: "4px" }}>
+                    Administra conexiones externas y automatizaciones por área de trabajo.
+                  </p>
+                </div>
 
-                  <div className="panel" style={{ padding: "16px", background: "var(--color-card)" }}>
+                <nav className="settings-integration-nav" aria-label="Secciones de integraciones">
+                  <button
+                    className={`settings-integration-nav-item ${integrationGroup === "agenda" ? "active" : ""}`}
+                    type="button"
+                    aria-pressed={integrationGroup === "agenda"}
+                    onClick={() => setIntegrationGroup("agenda")}
+                  >
+                    <span>Agenda y citas</span>
+                    <small>Calendario y reglas de horarios</small>
+                  </button>
+                  <button
+                    className={`settings-integration-nav-item ${integrationGroup === "communication" ? "active" : ""}`}
+                    type="button"
+                    aria-pressed={integrationGroup === "communication"}
+                    onClick={() => setIntegrationGroup("communication")}
+                  >
+                    <span>Comunicación</span>
+                    <small>Asistente y canales de WhatsApp</small>
+                  </button>
+                  <button
+                    className={`settings-integration-nav-item ${integrationGroup === "payments" ? "active" : ""}`}
+                    type="button"
+                    aria-pressed={integrationGroup === "payments"}
+                    onClick={() => setIntegrationGroup("payments")}
+                  >
+                    <span>Pagos y cobros</span>
+                    <small>CoDi y cuenta Pey de la clínica</small>
+                  </button>
+                </nav>
+
+                {integrationGroup === "agenda" ? (
+                  <section className="settings-integration-section" aria-label="Integraciones de agenda y citas">
+                    <div className="settings-integration-heading">
+                      <div>
+                        <h4>Agenda y citas</h4>
+                        <p>Sincroniza calendarios y define qué horarios puede ofrecer el asistente.</p>
+                      </div>
+                    </div>
+                    {clinicId && <OnlineBookingRulesCard clinicId={clinicId} canManage={can("MANAGE_AGENDA")} />}
+                    <div className="panel settings-calendar-card">
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <div>
                         <strong style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "14px" }}>
@@ -460,7 +539,36 @@ export function SettingsScreen({
 
                     {calendarError && <p className="alert error" style={{ marginTop: "12px" }}>{calendarError}</p>}
                   </div>
-                </div>
+                  </section>
+                ) : integrationGroup === "communication" ? (
+                  <section className="settings-integration-section" aria-label="Integraciones de comunicación">
+                    <div className="settings-integration-heading">
+                      <div>
+                        <h4>Comunicación</h4>
+                        <p>Configura los canales que ayudan a responder y dar seguimiento a pacientes.</p>
+                      </div>
+                    </div>
+                    {clinicId ? (
+                      <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
+                    ) : (
+                      <p className="alert error">Selecciona una clínica para administrar sus integraciones.</p>
+                    )}
+                  </section>
+                ) : (
+                  <section className="settings-integration-section" aria-label="Integraciones de pagos y cobros">
+                    <div className="settings-integration-heading">
+                      <div>
+                        <h4>Pagos y cobros</h4>
+                        <p>Conecta la cuenta de Pey que pertenece a la clínica activa para emitir y verificar sus QR CoDi.</p>
+                      </div>
+                    </div>
+                    {clinicId ? (
+                      <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
+                    ) : (
+                      <p className="alert error">Selecciona una clínica para configurar sus cobros con Pey.</p>
+                    )}
+                  </section>
+                )}
               </div>
             )}
 

@@ -45,7 +45,6 @@ public class TicketEntity {
 
     @Column(name = "source_ref")
     private UUID sourceRef;
-
     @Column(name = "cash_session_id")
     private UUID cashSessionId;
 
@@ -95,6 +94,9 @@ public class TicketEntity {
 
     @Column(name = "discount_reason")
     private String discountReason;
+
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
 
     @Builder.Default
     @OneToMany(mappedBy = "ticket", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)

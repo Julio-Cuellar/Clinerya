@@ -1,14 +1,20 @@
 package com.jclinical.cash.infra.adapters.in.web;
 
 import com.jclinical.cash.domain.model.PaymentLine;
+import com.jclinical.cash.domain.model.PaymentMethod;
 import com.jclinical.cash.domain.model.Ticket;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase;
 import com.jclinical.cash.domain.ports.in.ManagePendingAppointmentChargesUseCase;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.PaymentLineCommand;
+import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.CollectPendingTicketCommand;
+import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.CreatePendingTicketCommand;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.QuotationBalance;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.RegisterTicketCommand;
 import com.jclinical.cash.domain.ports.in.ManageTicketsUseCase.VoidTicketCommand;
 import com.jclinical.cash.infra.adapters.in.web.dto.PaymentLineResponse;
+import com.jclinical.cash.infra.adapters.in.web.dto.PaymentLineRequest;
+import com.jclinical.cash.infra.adapters.in.web.dto.CollectPendingTicketRequest;
+import com.jclinical.cash.infra.adapters.in.web.dto.CreatePendingTicketRequest;
 import com.jclinical.cash.infra.adapters.in.web.dto.PendingAppointmentChargeResponse;
 import com.jclinical.cash.infra.adapters.in.web.dto.QuotationBalanceResponse;
 import com.jclinical.cash.infra.adapters.in.web.dto.RegisterTicketRequest;
@@ -25,6 +31,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
@@ -44,6 +51,7 @@ public class TicketController {
     public ResponseEntity<TicketResponse> registerTicket(
             @PathVariable UUID clinicId,
             @RequestBody RegisterTicketRequest request) {
+        rejectPublicCodi(request.paymentLines());
         List<PaymentLineCommand> paymentLines = request.paymentLines() == null
                 ? List.of()
                 : request.paymentLines().stream()
@@ -61,6 +69,42 @@ public class TicketController {
         );
         Ticket ticket = ticketsUseCase.registerTicket(currentUserResolver.getCurrentUserId(), clinicId, command);
         return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(ticket));
+    }
+
+    @PostMapping("/pending")
+    public ResponseEntity<TicketResponse> createPendingTicket(
+            @PathVariable UUID clinicId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody CreatePendingTicketRequest request) {
+        Ticket ticket = ticketsUseCase.createPendingTicket(
+                currentUserResolver.getCurrentUserId(), clinicId,
+                new CreatePendingTicketCommand(request.patientId(), request.quotationId(), request.concept(),
+                        request.createdByStaffId(), request.amount(), idempotencyKey));
+        return ResponseEntity.status(HttpStatus.CREATED).body(toResponse(ticket));
+    }
+
+    @GetMapping("/pending")
+    public ResponseEntity<List<TicketResponse>> listPendingTickets(@PathVariable UUID clinicId) {
+        return ResponseEntity.ok(ticketsUseCase.listPendingTickets(
+                        currentUserResolver.getCurrentUserId(), clinicId).stream()
+                .map(this::toResponse)
+                .toList());
+    }
+
+    @PostMapping("/{ticketId}/collect")
+    public ResponseEntity<TicketResponse> collectPendingTicket(
+            @PathVariable UUID clinicId,
+            @PathVariable UUID ticketId,
+            @RequestBody CollectPendingTicketRequest request) {
+        rejectPublicCodi(request.paymentLines());
+        List<PaymentLineCommand> paymentLines = request.paymentLines() == null
+                ? List.of()
+                : request.paymentLines().stream()
+                        .map(line -> new PaymentLineCommand(line.method(), line.amount(), line.reference(), line.bankAccountId()))
+                        .toList();
+        Ticket ticket = ticketsUseCase.collectPendingTicket(currentUserResolver.getCurrentUserId(), ticketId, clinicId,
+                new CollectPendingTicketCommand(request.staffId(), paymentLines));
+        return ResponseEntity.ok(toResponse(ticket));
     }
 
     @GetMapping("/{ticketId}")
@@ -180,7 +224,8 @@ public class TicketController {
                 ticket.getDiscountAmount(),
                 ticket.getDiscountAuthorizedByStaffId(),
                 ticket.getDiscountReason(),
-                paymentLines
+                paymentLines,
+                ticket.paymentStatus()
         );
     }
 
@@ -191,5 +236,11 @@ public class TicketController {
                 paymentLine.getAmount(),
                 paymentLine.getReference(),
                 paymentLine.getBankAccountId());
+    }
+
+    private void rejectPublicCodi(List<PaymentLineRequest> paymentLines) {
+        if (paymentLines != null && paymentLines.stream().anyMatch(line -> line != null && line.method() == PaymentMethod.CODI)) {
+            throw new IllegalArgumentException("Los pagos CODI solo se registran cuando el backend confirma el QR como pagado.");
+        }
     }
 }

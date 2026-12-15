@@ -1,0 +1,409 @@
+.digital-payments {
+  display: grid;
+  gap: 18px;
+  padding: clamp(16px, 2vw, 28px);
+  color: var(--color-text-1);
+}
+
+.digital-payments-header,
+.digital-payment-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.digital-payments-eyebrow {
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+
+.digital-payments-header h2,
+.digital-payment-detail-header h3 {
+  margin: 5px 0 4px;
+  font-size: 22px;
+  letter-spacing: -.02em;
+}
+
+.digital-payments-header p,
+.digital-payment-detail-header p {
+  margin: 0;
+  color: var(--color-text-2);
+  line-height: 1.5;
+}
+
+.digital-payments-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.digital-payments-spinning {
+  animation: digital-payments-spin .85s linear infinite;
+}
+
+@keyframes digital-payments-spin {
+  to { transform: rotate(360deg); }
+}
+
+.digital-payments-error,
+.digital-payments-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 13px;
+  border: 1px solid var(--color-error);
+  border-radius: 9px;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.digital-payments-error button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.digital-payments-note {
+  border-color: var(--color-warning);
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.digital-payments-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.digital-payments-summary-card {
+  display: grid;
+  gap: 7px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 9px;
+  background: var(--color-card);
+}
+
+.digital-payments-summary-card span {
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.digital-payments-summary-card strong {
+  font-size: 22px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.digital-payments-summary-card.is-issued { border-left-color: var(--color-progress); }
+.digital-payments-summary-card.is-paid { border-left-color: var(--color-success); }
+.digital-payments-summary-card.is-review { border-left-color: var(--color-warning); }
+.digital-payments-summary-card.is-expired { border-left-color: var(--color-text-3); }
+
+.digital-payments-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-card);
+}
+
+.digital-payments-filters label {
+  display: grid;
+  gap: 5px;
+  min-width: 160px;
+  color: var(--color-text-2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.digital-payments-filters select,
+.digital-payments-filters input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-card);
+  color: var(--color-text-1);
+}
+
+.digital-payments-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.digital-payments-clear:hover:not(:disabled) {
+  border-color: var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-1);
+}
+
+.digital-payments-clear:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.digital-payments-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-card);
+}
+
+.digital-payments-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+}
+
+.digital-payments-table th {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-2);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .06em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.digital-payments-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-1);
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+.digital-payments-table tbody tr:last-child td { border-bottom: 0; }
+.digital-payments-table tbody tr.is-selected { background: color-mix(in srgb, var(--color-primary) 7%, var(--color-card)); }
+
+.digital-payments-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  color: var(--color-text-2);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.digital-payments-status i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-text-3);
+}
+
+.digital-payments-status.is-issued { color: var(--color-progress); }
+.digital-payments-status.is-issued i { background: var(--color-progress); }
+.digital-payments-status.is-paid { color: var(--color-success); }
+.digital-payments-status.is-paid i { background: var(--color-success); }
+.digital-payments-status.is-review { color: var(--color-warning); }
+.digital-payments-status.is-review i { background: var(--color-warning); }
+.digital-payments-status.is-expired { color: var(--color-text-2); }
+
+.digital-payments-amount {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.digital-payments-patient { font-weight: 650; }
+.digital-payments-date { color: var(--color-text-2); white-space: nowrap; }
+
+.digital-payments-detail-button {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-card);
+  color: var(--color-text-1);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.digital-payments-detail-button:hover,
+.digital-payments-detail-button:focus-visible {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.digital-payments-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 110px;
+  padding: 22px;
+  color: var(--color-text-2);
+  text-align: center;
+}
+
+.digital-payments-loader {
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: digital-payments-spin .75s linear infinite;
+}
+
+.digital-payment-detail {
+  display: grid;
+  gap: 18px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 5%);
+}
+
+.digital-payment-detail-header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.digital-payment-detail-header h3 { margin-top: 9px; font-size: 18px; }
+.digital-payment-detail-header p { font-size: 12px; }
+
+.digital-payment-detail-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-card);
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+
+.digital-payment-timeline {
+  display: grid;
+  gap: 0;
+  max-width: 760px;
+  padding-left: 4px;
+}
+
+.digital-payment-timeline-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 72px;
+}
+
+.digital-payment-timeline-item:not(:last-child)::before {
+  position: absolute;
+  top: 15px;
+  bottom: -1px;
+  left: 6px;
+  width: 1px;
+  background: var(--color-border);
+  content: "";
+}
+
+.digital-payment-timeline-marker {
+  z-index: 1;
+  width: 13px;
+  height: 13px;
+  margin-top: 2px;
+  border: 2px solid var(--color-progress);
+  border-radius: 50%;
+  background: var(--color-card);
+}
+
+.digital-payment-timeline-item.is-complete .digital-payment-timeline-marker {
+  border-color: var(--color-success);
+  background: var(--color-success);
+  box-shadow: inset 0 0 0 2px var(--color-card);
+}
+
+.digital-payment-timeline-item.is-attention .digital-payment-timeline-marker {
+  border-color: var(--color-warning);
+  background: var(--color-warning);
+}
+
+.digital-payment-timeline-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.digital-payment-timeline-meta strong { font-size: 12px; }
+.digital-payment-timeline-meta time { color: var(--color-text-3); font-size: 11px; }
+.digital-payment-timeline-item p { margin: 4px 0 15px; color: var(--color-text-2); font-size: 11px; line-height: 1.45; }
+
+.digital-payment-technical {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+}
+
+.digital-payment-technical summary {
+  color: var(--color-text-2);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.digital-payment-technical dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+}
+
+.digital-payment-technical dl > div { min-width: 0; }
+.digital-payment-technical dt { margin-bottom: 4px; color: var(--color-text-3); font-size: 10px; }
+.digital-payment-technical dd { margin: 0; overflow-wrap: anywhere; color: var(--color-text-2); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; }
+
+.digital-payments-footer { color: var(--color-text-3); font-size: 11px; text-align: right; }
+
+@media (max-width: 760px) {
+  .digital-payments { padding: 14px; }
+  .digital-payments-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .digital-payments-filters { align-items: stretch; }
+  .digital-payments-filters label { min-width: min(100%, 180px); flex: 1 1 45%; }
+  .digital-payments-clear { justify-content: flex-start; }
+  .digital-payment-technical dl { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .digital-payments-header { align-items: flex-start; }
+  .digital-payments-header h2 { font-size: 19px; }
+  .digital-payments-refresh { width: 36px; min-width: 36px; overflow: hidden; gap: 9px; white-space: nowrap; }
+}

@@ -5,6 +5,7 @@ import { TreatmentCatalogPanel } from "@modules/treatments/components/TreatmentC
 import type { ClinicResponse } from "@modules/clinics/types";
 import type { PatientResponse } from "@modules/patients/types";
 import { getClinicProfileFor } from "@shared/utils/clinicProfile";
+import "@modules/treatments/components/treatmentsViews.css";
 
 type Tab = "catalogo" | "cotizaciones";
 
@@ -43,13 +44,13 @@ export function TratamientosScreen({
   }, [patients, search]);
 
   return (
-    <section className="dashboard-grid">
+    <section className="dashboard-grid treatments-page">
       {canSeeQuotations && (
-        <div className="tab-switch">
-          <button className={tab === "catalogo" ? "active" : ""} type="button" onClick={() => setTab("catalogo")}>
+        <div className="tab-switch treatments-page-tabs" role="group" aria-label="Catálogo y cotizaciones">
+          <button className={tab === "catalogo" ? "active" : ""} aria-pressed={tab === "catalogo"} type="button" onClick={() => setTab("catalogo")}>
             Catálogo
           </button>
-          <button className={tab === "cotizaciones" ? "active" : ""} type="button" onClick={() => setTab("cotizaciones")}>
+          <button className={tab === "cotizaciones" ? "active" : ""} aria-pressed={tab === "cotizaciones"} type="button" onClick={() => setTab("cotizaciones")}>
             Cotizaciones
           </button>
         </div>
@@ -66,10 +67,14 @@ export function TratamientosScreen({
             onChangePatient={() => setSelectedPatient(null)}
           />
         ) : (
-          <article className="panel full">
-            <div className="panel-heading">
-              <h2>Selecciona un paciente</h2>
-              <span className="badge neutral">{patients.length}</span>
+          <article className="panel full treatment-patient-picker">
+            <div className="treatment-picker-heading">
+              <div>
+                <span className="treatment-eyebrow">Cotizaciones</span>
+                <h2>Elige un paciente</h2>
+                <p>Busca por nombre o CURP para ver sus propuestas de tratamiento.</p>
+              </div>
+              <span className="treatment-count-pill">{patients.length} pacientes</span>
             </div>
 
             {!hasClinic && (
@@ -82,12 +87,13 @@ export function TratamientosScreen({
             )}
 
             {hasClinic && patients.length > 0 && (
-              <div className="table-toolbar">
+              <div className="treatment-catalog-toolbar treatment-patient-search">
                 <label className="search-field">
                   <IconSearch size={16} aria-hidden="true" />
                   <input
                     type="search"
-                    placeholder="Buscar paciente por nombre o CURP"
+                    placeholder="Nombre o CURP"
+                    aria-label="Buscar paciente por nombre o CURP"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                   />
@@ -105,34 +111,24 @@ export function TratamientosScreen({
             )}
 
             {hasClinic && patients.length > 0 && (
-              <div className="table-wrapper">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Paciente</th>
-                      <th>CURP</th>
-                      <th>Contacto</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredPatients.map((patient) => (
-                      <tr key={patient.id} onClick={() => setSelectedPatient(patient)}>
-                        <td>
-                          <strong>
-                            {patient.firstName} {patient.lastNamePaterno} {patient.lastNameMaterno}
-                          </strong>
-                        </td>
-                        <td>{patient.curp || "Sin registrar"}</td>
-                        <td>{patient.phone || patient.email || "Sin contacto"}</td>
-                      </tr>
-                    ))}
-                    {filteredPatients.length === 0 && (
-                      <tr>
-                        <td colSpan={3}>Sin resultados para "{search}"</td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+              <div className="treatment-patient-grid">
+                {filteredPatients.map((patient) => (
+                  <button className="treatment-patient-card" type="button" key={patient.id} onClick={() => setSelectedPatient(patient)}>
+                    <span className="treatment-patient-avatar" aria-hidden="true">{patient.firstName.slice(0, 1)}{patient.lastNamePaterno.slice(0, 1)}</span>
+                    <span className="treatment-patient-card-copy">
+                      <strong>{patient.firstName} {patient.lastNamePaterno} {patient.lastNameMaterno}</strong>
+                      <small>{patient.curp || "CURP sin registrar"}</small>
+                      <small>{patient.phone || patient.email || "Sin contacto registrado"}</small>
+                    </span>
+                    <span className="treatment-patient-card-cta">Ver cotizaciones →</span>
+                  </button>
+                ))}
+                {filteredPatients.length === 0 && (
+                  <div className="treatment-filter-empty">
+                    <strong>Sin resultados para “{search}”</strong>
+                    <span>Prueba con otro nombre o CURP.</span>
+                  </div>
+                )}
               </div>
             )}
           </article>

@@ -1,0 +1,359 @@
+.cash-pending-charges {
+  margin: 0 var(--space-6) var(--space-6);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-card);
+}
+
+.cash-pending-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-warning-bg) 38%, var(--color-card));
+}
+
+.cash-pending-eyebrow {
+  color: var(--color-warning);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.cash-pending-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 4px 0;
+  color: var(--color-text-1);
+  font-size: 16px;
+}
+
+.cash-pending-heading h3 span {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: 12px;
+}
+
+.cash-pending-heading p {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.cash-pending-total {
+  color: var(--color-text-1);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-pending-list {
+  display: grid;
+}
+
+.cash-pending-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 76px;
+  padding: var(--space-3) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.cash-pending-row:last-child {
+  border-bottom: 0;
+}
+
+.cash-pending-patient-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cash-pending-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cash-pending-info strong {
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cash-pending-info span {
+  overflow: hidden;
+  color: var(--color-text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cash-pending-amount {
+  color: var(--color-text-1);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.cash-pending-action {
+  min-width: 100px;
+}
+
+.cash-collect-pending {
+  max-width: 780px;
+}
+
+.cash-pending-payment-lines {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cash-pending-payment-line {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(110px, 0.7fr) minmax(150px, 1fr) minmax(130px, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.cash-pending-payment-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.cash-pending-balance-hint {
+  margin: calc(var(--space-3) * -1) 0 var(--space-3);
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.cash-collection-modes {
+  display: flex;
+  gap: 4px;
+  margin: var(--space-4) 0;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.cash-collection-modes button {
+  flex: 1;
+  min-height: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cash-collection-modes button.active {
+  background: var(--color-card);
+  color: var(--color-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.cash-codi-checkout {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.cash-codi-intro {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.cash-codi-intro strong {
+  color: var(--color-text-1);
+  font-size: 15px;
+}
+
+.cash-codi-live {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.cash-codi-qr-frame {
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  padding: var(--space-3);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.cash-codi-qr-frame img {
+  display: block;
+  width: min(100%, 220px);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.cash-codi-no-image {
+  color: #334155;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.cash-codi-copy {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cash-codi-copy > strong {
+  color: var(--color-text-1);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-codi-copy p,
+.cash-codi-copy small {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: 12px;
+}
+
+.cash-codi-copy textarea {
+  width: 100%;
+  min-height: 64px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.cash-codi-waiting,
+.cash-codi-review {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.cash-codi-waiting strong,
+.cash-codi-review strong {
+  color: var(--color-text-1);
+  font-size: 16px;
+}
+
+.cash-codi-waiting p,
+.cash-codi-review p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cash-codi-success-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.cash-codi-review code {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--color-text-2);
+}
+
+.cash-pending-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.cash-pending-summary div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cash-pending-summary small {
+  color: var(--color-text-2);
+  font-size: 11px;
+}
+
+.cash-pending-summary strong {
+  overflow: hidden;
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .cash-pending-charges { margin: 0 var(--space-3) var(--space-4); }
+  .cash-pending-heading { align-items: flex-start; padding: var(--space-4); }
+  .cash-pending-total { font-size: 17px; }
+  .cash-pending-row {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .cash-pending-row > .badge { grid-column: 2; justify-self: start; }
+  .cash-pending-amount { grid-column: 3; grid-row: 1; }
+  .cash-pending-action { grid-column: 2 / 4; width: 100%; }
+  .cash-pending-summary { grid-template-columns: 1fr 1fr; }
+  .cash-pending-summary div:last-child { grid-column: 1 / -1; }
+  .cash-pending-payment-line { grid-template-columns: 1fr 1fr; }
+  .cash-pending-payment-line > button { justify-self: end; }
+  .cash-pending-payment-total { align-items: flex-start; flex-direction: column; }
+  .cash-codi-live { grid-template-columns: 1fr; }
+  .cash-codi-qr-frame { min-height: 190px; }
+  .cash-codi-qr-frame img { width: min(100%, 190px); }
+}

@@ -20,8 +20,19 @@ ALTER TABLE automation.outbound_messages
     ADD COLUMN IF NOT EXISTS failed_at           timestamp,
     ADD COLUMN IF NOT EXISTS delivery_status     varchar(20);
 
-ALTER TABLE automation.outbound_messages
-    ADD CONSTRAINT ck_outbound_messages_audience CHECK (audience IN ('PATIENT', 'DOCTOR'));
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = 'automation.outbound_messages'::regclass
+          AND conname = 'ck_outbound_messages_audience'
+    ) THEN
+        ALTER TABLE automation.outbound_messages
+            ADD CONSTRAINT ck_outbound_messages_audience
+            CHECK (audience IN ('PATIENT', 'DOCTOR'));
+    END IF;
+END $$;
 
 DROP INDEX IF EXISTS automation.idx_outbound_messages_pending;
 

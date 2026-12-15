@@ -34,6 +34,23 @@ public class SqlTicketRepository implements TicketRepositoryPort {
     }
 
     @Override
+    public Optional<Ticket> findByClinicIdAndIdempotencyKey(UUID clinicId, String idempotencyKey) {
+        return springRepository.findByClinicIdAndIdempotencyKey(clinicId, idempotencyKey).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<Ticket> findPendingByIdAndClinicIdForUpdate(UUID ticketId, UUID clinicId) {
+        return springRepository.findPendingByIdAndClinicIdForUpdate(ticketId, clinicId, TicketStatus.ACTIVE)
+                .map(mapper::toDomain);
+    }
+
+    @Override
+    public List<Ticket> findPendingByClinicId(UUID clinicId) {
+        return springRepository.findPendingByClinicId(clinicId, TicketStatus.ACTIVE)
+                .stream().map(mapper::toDomain).toList();
+    }
+
+    @Override
     public Optional<Ticket> findByIdAndClinicId(UUID ticketId, UUID clinicId) {
         return springRepository.findByIdAndClinicId(ticketId, clinicId).map(mapper::toDomain);
     }
@@ -79,6 +96,12 @@ public class SqlTicketRepository implements TicketRepositoryPort {
     @Override
     public BigDecimal sumActiveAmountByQuotation(UUID quotationId, UUID clinicId) {
         BigDecimal sum = springRepository.sumActiveAmountByQuotation(quotationId, clinicId, TicketStatus.ACTIVE);
+        return sum != null ? sum : BigDecimal.ZERO;
+    }
+
+    @Override
+    public BigDecimal sumActiveCollectedAmountByQuotation(UUID quotationId, UUID clinicId) {
+        BigDecimal sum = springRepository.sumActiveCollectedAmountByQuotation(quotationId, clinicId, TicketStatus.ACTIVE);
         return sum != null ? sum : BigDecimal.ZERO;
     }
 
