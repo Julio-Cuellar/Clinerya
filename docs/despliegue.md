@@ -5,8 +5,8 @@ nginx del servidor no están en este repositorio (ver `.gitignore`); esta guía 
 
 ## Antes de publicar
 
-- [ ] Completar en `clinerya-frontend/src/modules/legal/content.ts` el **nombre y domicilio del responsable y
-      un correo de contacto**. El aviso de privacidad todavía no los incluye.
+- [ ] Construir la web con `VITE_LEGAL_OWNER_NAME`, `VITE_LEGAL_OWNER_ADDRESS` y `VITE_LEGAL_CONTACT_EMAIL`:
+      nombre y domicilio del responsable y correo de contacto del aviso de privacidad. No van en el repositorio.
 - [ ] Elegir cómo entrará el jurado (sección "Acceso para la evaluación").
 - [ ] Generar secretos nuevos. No reutilizar los de `application-local.yml` ni los de pruebas.
 - [ ] Confirmar que el CI de `main` está en verde.

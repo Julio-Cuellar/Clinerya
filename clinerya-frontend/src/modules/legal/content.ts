@@ -13,6 +13,21 @@ export const TERMS_PATH = "/terminos";
 export const PRIVACY_PATH = "/privacidad";
 
 const UPDATED_AT = "15 de diciembre de 2026";
+// Último día en que el jurado usará el despliegue de prueba.
+const EVALUATION_END = "31 de enero de 2027";
+
+// Datos del responsable: se definen al construir (VITE_LEGAL_*) para no publicarlos en el repositorio.
+const OWNER_NAME = import.meta.env.VITE_LEGAL_OWNER_NAME?.trim();
+const OWNER_ADDRESS = import.meta.env.VITE_LEGAL_OWNER_ADDRESS?.trim();
+const CONTACT_EMAIL = import.meta.env.VITE_LEGAL_CONTACT_EMAIL?.trim();
+
+const OWNER =
+  OWNER_NAME && OWNER_ADDRESS
+    ? `${OWNER_NAME}, con domicilio en ${OWNER_ADDRESS},`
+    : "El equipo de desarrollo de Clinerya";
+const CONTACT = CONTACT_EMAIL
+  ? `escribe a ${CONTACT_EMAIL}`
+  : "contacta al equipo de Clinerya por el mismo medio por el que recibiste acceso a la prueba";
 
 export const termsDocument: LegalDocument = {
   title: "Términos y condiciones",
@@ -26,7 +41,7 @@ export const termsDocument: LegalDocument = {
       title: "1. Despliegue de prueba y eliminación de datos",
       paragraphs: [
         "El despliegue actual de Clinerya es una prueba, disponible únicamente para realizar pruebas y para la evaluación del jurado. No es un servicio comercial definitivo.",
-        "Por lo tanto, los datos serán eliminados al terminar las pruebas y la evaluación del jurado. Esto incluye cuentas de usuario, clínicas, personal, pacientes, citas, expedientes, archivos adjuntos y registros de caja, inventario y contabilidad.",
+        `La evaluación está prevista hasta el ${EVALUATION_END}. Por lo tanto, los datos serán eliminados al terminar las pruebas y la evaluación del jurado. Esto incluye cuentas de usuario, clínicas, personal, pacientes, citas, expedientes, archivos adjuntos y registros de caja, inventario y contabilidad.`,
         "Después de la eliminación no será posible recuperar la información. Si necesitas conservar algo, guarda tu propia copia antes de que termine la evaluación."
       ],
       items: [
@@ -98,7 +113,7 @@ export const termsDocument: LegalDocument = {
       paragraphs: [
         "Si estos términos cambian, publicaremos la nueva versión en esta página con su fecha de actualización.",
         "Se rigen por las leyes de los Estados Unidos Mexicanos. Cualquier controversia se someterá a los tribunales que resulten competentes conforme a la ley.",
-        "Para dudas sobre estos términos, contacta al equipo de Clinerya por el mismo medio por el que recibiste acceso a la prueba."
+        `Para dudas sobre estos términos, ${CONTACT}.`
       ]
     }
   ]
@@ -115,7 +130,7 @@ export const privacyDocument: LegalDocument = {
     {
       title: "1. Quién es responsable",
       paragraphs: [
-        "El equipo de desarrollo de Clinerya es responsable de los datos de las cuentas de usuario de este despliegue de prueba.",
+        `${OWNER} es responsable de los datos de las cuentas de usuario de este despliegue de prueba.`,
         "Cada clínica es responsable de los datos de sus pacientes y de su personal. Clinerya los trata por cuenta de la clínica, que debe entregar a sus pacientes su propio aviso de privacidad."
       ]
     },
@@ -153,6 +168,7 @@ export const privacyDocument: LegalDocument = {
         "El jurado y el equipo de Clinerya pueden ver la información de este despliegue en la medida necesaria para evaluarlo y operarlo. Además, según las funciones que se activen, se envían los datos necesarios a estos proveedores:"
       ],
       items: [
+        "Alojamiento: Amazon Web Services, en servidores ubicados en Estados Unidos.",
         "Pagos: Pey (cobros CoDi) y Stripe (suscripciones).",
         "Calendario: Google Calendar, si un usuario conecta su cuenta.",
         "Mensajería: WhatsApp (Meta), Telegram y el proveedor de correo electrónico.",
@@ -163,7 +179,7 @@ export const privacyDocument: LegalDocument = {
     {
       title: "6. Transferencias fuera de México",
       paragraphs: [
-        "Algunos de estos proveedores pueden procesar datos fuera de México, conforme a sus propias políticas. También podemos entregar información cuando una autoridad competente lo exija conforme a la ley."
+        "La aplicación y su base de datos se alojan en Estados Unidos. Algunos de los demás proveedores también pueden procesar datos fuera de México, conforme a sus propias políticas. También podemos entregar información cuando una autoridad competente lo exija conforme a la ley."
       ]
     },
     {
@@ -176,7 +192,7 @@ export const privacyDocument: LegalDocument = {
     {
       title: "8. Conservación y eliminación",
       paragraphs: [
-        "Conservaremos los datos solo mientras duren las pruebas y la evaluación del jurado. Al terminar, serán eliminados y no podrán recuperarse.",
+        `Conservaremos los datos solo mientras duren las pruebas y la evaluación del jurado, previstas hasta el ${EVALUATION_END}. Al terminar, serán eliminados y no podrán recuperarse.`,
         "La información enviada a proveedores externos, o guardada en tu propio navegador, no se borra con esa eliminación: se rige por las políticas de cada proveedor y por la configuración de tu navegador."
       ]
     },
@@ -190,7 +206,7 @@ export const privacyDocument: LegalDocument = {
       title: "10. Tus derechos",
       paragraphs: [
         "Puedes solicitar el acceso, la rectificación o la cancelación de tus datos, oponerte a su tratamiento (derechos ARCO) o revocar tu consentimiento. Atenderemos tu solicitud en los plazos que marca la ley.",
-        "Si eres paciente, dirige la solicitud a tu clínica. Si tienes una cuenta en Clinerya, contacta al equipo por el mismo medio por el que recibiste acceso a la prueba, indicando tu nombre, el correo de la cuenta y lo que solicitas.",
+        `Si eres paciente, dirige la solicitud a tu clínica. Si tienes una cuenta en Clinerya, ${CONTACT}, indicando tu nombre, el correo de la cuenta y lo que solicitas.`,
         "Si consideras que tu derecho no fue respetado, puedes acudir a la Secretaría Anticorrupción y Buen Gobierno."
       ]
     },

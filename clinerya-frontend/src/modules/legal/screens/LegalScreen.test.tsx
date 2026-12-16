@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LegalLinks } from "../components/LegalLinks";
 import { LegalScreen } from "./LegalScreen";
 
@@ -21,6 +21,22 @@ describe("Legal documents", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Política de privacidad" })).toBeTruthy();
     expect(screen.getByText(/derechos ARCO/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Términos y condiciones" }).getAttribute("href")).toBe("/terminos");
+  });
+
+  it("shows the owner and contact details configured at build time", async () => {
+    vi.stubEnv("VITE_LEGAL_OWNER_NAME", "Persona Ejemplo");
+    vi.stubEnv("VITE_LEGAL_OWNER_ADDRESS", "Calle Ejemplo 1, Puebla");
+    vi.stubEnv("VITE_LEGAL_CONTACT_EMAIL", "contacto@ejemplo.test");
+    vi.resetModules();
+    try {
+      const { privacyDocument, termsDocument } = await import("../content");
+      expect(JSON.stringify(privacyDocument)).toContain("Persona Ejemplo, con domicilio en Calle Ejemplo 1, Puebla, es responsable");
+      expect(JSON.stringify(privacyDocument)).toContain("escribe a contacto@ejemplo.test, indicando");
+      expect(JSON.stringify(termsDocument)).toContain("escribe a contacto@ejemplo.test.");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 
   it("opens the documents in another tab so the form is not lost", () => {
