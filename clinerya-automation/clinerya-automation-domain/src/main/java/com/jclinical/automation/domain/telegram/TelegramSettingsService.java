@@ -26,7 +26,7 @@ public class TelegramSettingsService {
     }
 
     public TelegramSettingsView get(UUID user, UUID clinic) {
-        require(user, clinic, StaffPermission.VIEW_CLINIC_SETTINGS, StaffPermission.MANAGE_INTEGRATIONS);
+        require(user, clinic, StaffPermission.VIEW_CLINIC_SETTINGS, StaffPermission.MANAGE_CHATBOT);
         return repository.findByClinicId(clinic).map(TelegramSettingsService::view).orElseGet(TelegramSettingsView::empty);
     }
 
@@ -127,7 +127,7 @@ public class TelegramSettingsService {
     private static IllegalArgumentException invalidPublicOrigin() {
         return new IllegalArgumentException("Telegram necesita una URL pública con HTTPS. Configura APP_PUBLIC_BASE_URL con la dirección pública de Clinerya (por ejemplo la de ngrok).");
     }
-    private void requireManage(UUID user, UUID clinic) { require(user, clinic, StaffPermission.MANAGE_INTEGRATIONS); }
+    private void requireManage(UUID user, UUID clinic) { require(user, clinic, StaffPermission.MANAGE_CHATBOT); }
     private void require(UUID user, UUID clinic, StaffPermission... accepted) {
         for (StaffPermission permission : accepted) if (permissions.hasPermission(clinic, user, permission)) return;
         throw new ClinicAccessDeniedException("No tienes permiso para administrar Telegram en esta clínica.");

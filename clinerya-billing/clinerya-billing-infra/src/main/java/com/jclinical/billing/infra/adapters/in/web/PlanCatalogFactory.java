@@ -14,8 +14,8 @@ import java.util.OptionalInt;
 public final class PlanCatalogFactory {
 
     private static final Map<ClinicPlanCode, Integer> MONTHLY_PRICE_MXN = Map.of(
-            ClinicPlanCode.PLUS, 299,
-            ClinicPlanCode.PRO, 599,
+            ClinicPlanCode.PLUS, 399,
+            ClinicPlanCode.PRO, 899,
             ClinicPlanCode.MAX, 2900);
 
     private static final int EXTRA_USER_MONTHLY_MXN = 50;
@@ -58,10 +58,12 @@ public final class PlanCatalogFactory {
         modules.put("Tratamientos", StaffPermission.VIEW_TREATMENTS);
         modules.put("Caja", StaffPermission.VIEW_CASH);
         modules.put("Contabilidad (registro)", StaffPermission.VIEW_JOURNAL_ENTRIES);
+        modules.put("Chatbot", StaffPermission.MANAGE_CHATBOT);
         modules.put("Inventario", StaffPermission.VIEW_INVENTORY);
         modules.put("Contabilidad completa y bancos", StaffPermission.MANAGE_BANK_ACCOUNTS);
         modules.put("Permisos del personal", StaffPermission.MANAGE_STAFF_PERMISSIONS);
         modules.put("Integraciones", StaffPermission.MANAGE_INTEGRATIONS);
+        modules.put("Pagos con CoDi", StaffPermission.MANAGE_CODI_PAYMENTS);
         modules.put("Compras y lotes", StaffPermission.MANAGE_PURCHASES);
         modules.put("Reportes avanzados", StaffPermission.VIEW_ADVANCED_REPORTS);
         modules.put("Nómina", StaffPermission.VIEW_PAYROLL);

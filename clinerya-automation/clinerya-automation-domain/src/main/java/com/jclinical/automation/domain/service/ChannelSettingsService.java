@@ -71,7 +71,7 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
 
     @Override
     public ChannelSettingsView getSettings(UUID actingUserId, UUID clinicId) {
-        boolean manages = can(actingUserId, clinicId, StaffPermission.MANAGE_INTEGRATIONS);
+        boolean manages = can(actingUserId, clinicId, StaffPermission.MANAGE_CHATBOT);
         if (!manages && !can(actingUserId, clinicId, StaffPermission.VIEW_CLINIC_SETTINGS)) {
             throw new ClinicAccessDeniedException("No tienes permiso para ver la configuración de la clínica.");
         }
@@ -349,7 +349,7 @@ public class ChannelSettingsService implements ManageChannelSettingsUseCase {
     }
 
     private void requireManage(UUID actingUserId, UUID clinicId) {
-        if (!can(actingUserId, clinicId, StaffPermission.MANAGE_INTEGRATIONS)) {
+        if (!can(actingUserId, clinicId, StaffPermission.MANAGE_CHATBOT)) {
             throw new ClinicAccessDeniedException("Solo quien administra las integraciones puede configurar el asistente.");
         }
     }

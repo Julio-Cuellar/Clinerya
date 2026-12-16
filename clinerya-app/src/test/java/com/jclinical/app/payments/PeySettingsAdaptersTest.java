@@ -41,13 +41,20 @@ class PeySettingsAdaptersTest {
     }
 
     @Test
-    void permissionDelegatesToTheSameClinicCheckAsAutomation() {
+    void permissionDelegatesToClinicIntegrationsCheck() {
         var staff = mock(StaffPermissionCheckerPort.class);
         when(staff.hasPermission(CLINIC, USER, StaffPermission.MANAGE_INTEGRATIONS)).thenReturn(true);
         var adapter = new PeySettingsPermissionAdapter(staff);
         assertTrue(adapter.canManageIntegrations(USER, CLINIC));
         assertFalse(adapter.canManageIntegrations(USER, UUID.randomUUID()));
         verify(staff).hasPermission(CLINIC, USER, StaffPermission.MANAGE_INTEGRATIONS);
+    }
+
+    @Test
+    void codiPaymentsPermissionAloneCannotManagePeySettings() {
+        var staff = mock(StaffPermissionCheckerPort.class);
+        when(staff.hasPermission(CLINIC, USER, StaffPermission.MANAGE_CODI_PAYMENTS)).thenReturn(true);
+        assertFalse(new PeySettingsPermissionAdapter(staff).canManageIntegrations(USER, CLINIC));
     }
 
     @Test

@@ -549,7 +549,7 @@ export function SettingsScreen({
                       </div>
                     </div>
                     {clinicId ? (
-                      <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
+                      <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_CHATBOT")} />
                     ) : (
                       <p className="alert error">Selecciona una clínica para administrar sus integraciones.</p>
                     )}

@@ -41,14 +41,17 @@ public final class ClinicPlanCatalog {
             // Contabilidad: registro de movimientos y estado de resultados
             VIEW_ACCOUNTING, VIEW_JOURNAL_ENTRIES, CREATE_JOURNAL_ENTRIES, VIEW_FINANCIAL_REPORTS,
             // Personal y clínica
-            MANAGE_STAFF, VIEW_STAFF, MANAGE_CLINIC, VIEW_CLINIC_SETTINGS);
+            MANAGE_STAFF, VIEW_STAFF, MANAGE_CLINIC, VIEW_CLINIC_SETTINGS,
+            // Chatbot (incluido en todos los planes)
+            MANAGE_CHATBOT);
 
     private static final Set<StaffPermission> PRO_ONLY = EnumSet.of(
             ASSIGN_ROOM_STAFF,
             MANAGE_INVENTORY, VIEW_INVENTORY, MANAGE_MATERIALS, MANAGE_INVENTORY_MOVEMENTS,
             MANAGE_ACCOUNTING, MANAGE_BANK_ACCOUNTS,
             MANAGE_STAFF_PERMISSIONS, MANAGE_ATTENDANCE, MANAGE_STAFF_ACTIVITY,
-            MANAGE_INTEGRATIONS);
+            MANAGE_INTEGRATIONS,
+            MANAGE_CODI_PAYMENTS);
 
     private static final Set<StaffPermission> MAX_ONLY = EnumSet.of(
             MANAGE_PURCHASES, MANAGE_INVENTORY_LOTS,

@@ -63,7 +63,7 @@ class ChannelSettingsServiceTest {
             public CheckResult checkGemini(String key,String model){return new CheckResult(true,"ok");}
             public CheckResult checkAgent(AgentProvider p,String key,String model){return new CheckResult(true,"ok");}
         };
-        StaffPermissionCheckerPort permissions = (c,u,p) -> p == StaffPermission.MANAGE_INTEGRATIONS;
+        StaffPermissionCheckerPort permissions = (c,u,p) -> p == StaffPermission.MANAGE_CHATBOT;
         service = new ChannelSettingsService(repository,(c,u,a,t)->{},checks,permissions,()->"random",Clock.fixed(
                 LocalDateTime.of(2026,12,15,10,0).toInstant(ZoneOffset.UTC),ZoneOffset.UTC),catalog,creds,id->false);
     }

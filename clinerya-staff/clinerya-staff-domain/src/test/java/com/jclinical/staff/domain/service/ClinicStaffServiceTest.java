@@ -255,6 +255,19 @@ class ClinicStaffServiceTest {
     }
 
     @Test
+    void receptionistCanOperateCodiPaymentsButNotConfigureIntegrations() {
+        UUID clinicId = UUID.randomUUID();
+        plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PRO, PlanStatus.ACTIVE, 0, 0L));
+        StaffSummary receptionist = service.addStaff(clinicId,
+                emailFor(userDirectory.addUser("reception-codi@clinerya.com", "Recepcion")), StaffRole.RECEPTIONIST);
+
+        PermissionSummary summary = service.getPermissions(clinicId, receptionist.staffId());
+
+        assertTrue(enabled(summary, StaffPermission.MANAGE_CODI_PAYMENTS));
+        assertFalse(enabled(summary, StaffPermission.MANAGE_INTEGRATIONS));
+    }
+
+    @Test
     void adminKeepsRoleAuthorityButIsCappedByThePlan() {
         UUID clinicId = UUID.randomUUID();
         plans.put(clinicId, new PlanSnapshot(ClinicPlanCode.PLUS, PlanStatus.ACTIVE, 0, 0L));

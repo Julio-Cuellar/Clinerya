@@ -129,7 +129,7 @@ public class DoctorChannelService implements ManageDoctorChannelUseCase {
     private void requireSelfOrIntegrationManager(UUID actingUserId, UUID clinicId, UUID staffId) {
         boolean self = staffIdOf(actingUserId, clinicId).map(staffId::equals).orElse(false);
         boolean manager = actingUserId != null
-                && permissions.hasPermission(clinicId, actingUserId, StaffPermission.MANAGE_INTEGRATIONS);
+                && permissions.hasPermission(clinicId, actingUserId, StaffPermission.MANAGE_CHATBOT);
         if (!self && !manager) {
             throw new ClinicAccessDeniedException(
                     "Solo el propio médico o quien administra las integraciones puede ver o cambiar este número.");

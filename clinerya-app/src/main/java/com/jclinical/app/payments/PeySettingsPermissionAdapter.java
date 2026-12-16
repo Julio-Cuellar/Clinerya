@@ -7,7 +7,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/** Aplica el mismo permiso de gestión de integraciones que usa Automation. */
+/**
+ * Autoriza la configuración de Pey (API key, cuenta receptora y anticipos) con MANAGE_INTEGRATIONS.
+ * MANAGE_CODI_PAYMENTS solo permite operar cobros: recepción lo tiene por defecto y no debe poder
+ * cambiar la cuenta que recibe el dinero.
+ */
 @Component
 public class PeySettingsPermissionAdapter implements PeySettingsPermissionPort {
 
