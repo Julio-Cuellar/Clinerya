@@ -42,7 +42,7 @@ class CheckoutParamsFactoryTest {
         Map<String, Object> item = (Map<String, Object>) items.get(0);
         Map<String, Object> priceData = (Map<String, Object>) item.get("price_data");
         assertEquals("mxn", priceData.get("currency"));
-        assertEquals(59900L, ((Number) priceData.get("unit_amount")).longValue());
+        assertEquals(89900L, ((Number) priceData.get("unit_amount")).longValue());
         Map<String, Object> recurring = (Map<String, Object>) priceData.get("recurring");
         assertEquals("month", recurring.get("interval"));
     }

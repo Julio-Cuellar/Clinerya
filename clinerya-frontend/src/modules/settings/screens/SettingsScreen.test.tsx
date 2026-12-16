@@ -123,8 +123,8 @@ describe("SettingsScreen workflows", () => {
     expect(await screen.findByText("Vincula tu agenda médica de la clínica con tu cuenta de Google Calendar.")).toBeTruthy();
   });
 
-  it.each([true, false])("mounts Pey in clinic integrations with MANAGE_INTEGRATIONS = %s", async (canManage) => {
-    const permissions = canManage ? ["MANAGE_INTEGRATIONS"] : ["MANAGE_AGENDA"];
+  it.each([true, false])("mounts Pey in clinic integrations with MANAGE_CODI_PAYMENTS = %s", async (canManage) => {
+    const permissions = canManage ? ["MANAGE_CODI_PAYMENTS"] : ["MANAGE_AGENDA"];
     renderSettings({ ...user, clinics: [{ ...user.clinics[0], permissions }] });
     expect(peyCard).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Integraciones" }));

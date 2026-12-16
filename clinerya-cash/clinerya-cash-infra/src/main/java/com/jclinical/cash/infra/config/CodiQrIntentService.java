@@ -59,6 +59,8 @@ public class CodiQrIntentService {
     @Transactional
     public CodiQrResponse createQr(UUID actingUserId, UUID clinicId, UUID ticketId, UUID staffId, UUID bankAccountId,
                                    BigDecimal requestedAmount) {
+        requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_CODI_PAYMENTS,
+                "Los pagos con CoDi están disponibles a partir del plan Pro.");
         requirePermission(clinicId, actingUserId, StaffPermission.CREATE_CHARGES,
                 "No tienes permiso para crear cobros en esta clínica.");
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
@@ -130,6 +132,8 @@ public class CodiQrIntentService {
     }
 
     public CodiQrResponse getQrStatus(UUID actingUserId, UUID clinicId, UUID ticketId) {
+        requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_CODI_PAYMENTS,
+                "Los pagos con CoDi están disponibles a partir del plan Pro.");
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
                 "No tienes permiso para consultar la caja de esta clínica.");
         requirePermission(clinicId, actingUserId, StaffPermission.CREATE_CHARGES,
@@ -234,6 +238,8 @@ public class CodiQrIntentService {
 
     @Transactional(readOnly = true)
     public List<CodiQrAttemptResponse> listAttempts(UUID actingUserId, UUID clinicId) {
+        requirePermission(clinicId, actingUserId, StaffPermission.MANAGE_CODI_PAYMENTS,
+                "Los pagos con CoDi están disponibles a partir del plan Pro.");
         requirePermission(clinicId, actingUserId, StaffPermission.VIEW_CASH,
                 "No tienes permiso para consultar la caja de esta clínica.");
         return intentRepository.findByClinicIdOrderByCreatedAtDesc(clinicId).stream()

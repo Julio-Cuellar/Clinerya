@@ -48,18 +48,28 @@ class PlanControllersTest {
         var plus = catalog.plans().get(0);
         assertEquals("PLUS", plus.code());
         assertEquals("Plus", plus.name());
-        assertEquals(299, plus.monthlyPriceMxn());
+        assertEquals(399, plus.monthlyPriceMxn());
         assertEquals(2, plus.includedUsers());
         assertEquals(1, plus.maxRooms());
         assertEquals(10 * GIB, plus.includedStorageBytes());
-        assertEquals(51, plus.permissionCount());
+        assertEquals(52, plus.permissionCount());
         assertTrue(plus.modules().contains("Agenda"));
+        assertTrue(plus.modules().contains("Chatbot"));
+        assertFalse(plus.modules().contains("Pagos con CoDi"));
         assertFalse(plus.modules().contains("Nómina"));
+
+        var pro = catalog.plans().get(1);
+        assertEquals("PRO", pro.code());
+        assertEquals(899, pro.monthlyPriceMxn());
+        assertTrue(pro.modules().contains("Chatbot"));
+        assertTrue(pro.modules().contains("Pagos con CoDi"));
 
         var max = catalog.plans().get(2);
         assertEquals(2900, max.monthlyPriceMxn());
         assertNull(max.maxRooms());
         assertEquals(500 * GIB, max.includedStorageBytes());
+        assertTrue(max.modules().contains("Chatbot"));
+        assertTrue(max.modules().contains("Pagos con CoDi"));
         assertTrue(max.modules().contains("Nómina"));
         assertEquals(50, catalog.extraUserMonthlyMxn());
         assertEquals(4, catalog.storagePackages().size());

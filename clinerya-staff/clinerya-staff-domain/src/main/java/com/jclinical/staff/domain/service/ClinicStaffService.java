@@ -456,6 +456,7 @@ public class ClinicStaffService implements ManageClinicStaffUseCase {
                     StaffPermission.MANAGE_CASH,
                     StaffPermission.VIEW_CASH,
                     StaffPermission.CREATE_CHARGES,
+                    StaffPermission.MANAGE_CODI_PAYMENTS,
                     StaffPermission.VIEW_TREATMENTS,
                     StaffPermission.MANAGE_QUOTATIONS,
                     StaffPermission.VIEW_ROOMS);

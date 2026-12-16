@@ -549,7 +549,7 @@ export function SettingsScreen({
                       </div>
                     </div>
                     {clinicId ? (
-                      <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
+                      <WhatsAppAssistantCard clinicId={clinicId} canManage={can("MANAGE_CHATBOT")} />
                     ) : (
                       <p className="alert error">Selecciona una clínica para administrar sus integraciones.</p>
                     )}
@@ -563,7 +563,7 @@ export function SettingsScreen({
                       </div>
                     </div>
                     {clinicId ? (
-                      <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
+                      <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_CODI_PAYMENTS")} />
                     ) : (
                       <p className="alert error">Selecciona una clínica para configurar sus cobros con Pey.</p>
                     )}

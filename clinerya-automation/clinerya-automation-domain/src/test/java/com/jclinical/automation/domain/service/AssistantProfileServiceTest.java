@@ -46,7 +46,7 @@ class AssistantProfileServiceTest {
 
     @BeforeEach
     void setUp() {
-        permissions.put(admin, Set.of(StaffPermission.MANAGE_INTEGRATIONS, StaffPermission.VIEW_CLINIC_SETTINGS));
+        permissions.put(admin, Set.of(StaffPermission.MANAGE_CHATBOT, StaffPermission.VIEW_CLINIC_SETTINGS));
         permissions.put(viewer, Set.of(StaffPermission.VIEW_CLINIC_SETTINGS));
         permissions.put(receptionist, Set.of(StaffPermission.VIEW_PATIENTS));
         service = new AssistantProfileService(profiles, settings,

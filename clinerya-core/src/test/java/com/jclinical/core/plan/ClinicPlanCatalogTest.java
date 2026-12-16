@@ -32,9 +32,9 @@ class ClinicPlanCatalogTest {
 
     @Test
     void planSizesMatchTheApprovedMatrix() {
-        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PLUS).permissions()).hasSize(51);
-        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PRO).permissions()).hasSize(62);
-        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.MAX).permissions()).hasSize(68);
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PLUS).permissions()).hasSize(52);
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PRO).permissions()).hasSize(64);
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.MAX).permissions()).hasSize(70);
     }
 
     @Test
@@ -76,6 +76,16 @@ class ClinicPlanCatalogTest {
         assertThat(ClinicPlanCatalog.minimumPlanFor(StaffPermission.VIEW_ADVANCED_REPORTS)).isEqualTo(ClinicPlanCode.MAX);
         assertThat(ClinicPlanCatalog.minimumPlanFor(StaffPermission.MANAGE_PAYROLL)).isEqualTo(ClinicPlanCode.MAX);
         assertThat(ClinicPlanCatalog.minimumPlanFor(StaffPermission.MANAGE_CLINIC_BACKUPS)).isEqualTo(ClinicPlanCode.MAX);
+    }
+
+    @Test
+    void chatbotBelongsToAllPlansAndCodiPaymentsStartAtPro() {
+        assertThat(ClinicPlanCatalog.minimumPlanFor(StaffPermission.MANAGE_CHATBOT)).isEqualTo(ClinicPlanCode.PLUS);
+        assertThat(ClinicPlanCatalog.minimumPlanFor(StaffPermission.MANAGE_CODI_PAYMENTS)).isEqualTo(ClinicPlanCode.PRO);
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PLUS).includes(StaffPermission.MANAGE_CHATBOT)).isTrue();
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PLUS).includes(StaffPermission.MANAGE_CODI_PAYMENTS)).isFalse();
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.PRO).includes(StaffPermission.MANAGE_CODI_PAYMENTS)).isTrue();
+        assertThat(ClinicPlanCatalog.get(ClinicPlanCode.MAX).includes(StaffPermission.MANAGE_CODI_PAYMENTS)).isTrue();
     }
 
     @Test

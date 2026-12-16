@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/** Aplica el mismo permiso de gestión de integraciones que usa Automation. */
+/** Verifica permiso de pagos CoDi (incluido a partir del plan Pro). */
 @Component
 public class PeySettingsPermissionAdapter implements PeySettingsPermissionPort {
 
@@ -20,6 +20,6 @@ public class PeySettingsPermissionAdapter implements PeySettingsPermissionPort {
 
     @Override
     public boolean canManageIntegrations(UUID userId, UUID clinicId) {
-        return staff.hasPermission(clinicId, userId, StaffPermission.MANAGE_INTEGRATIONS);
+        return staff.hasPermission(clinicId, userId, StaffPermission.MANAGE_CODI_PAYMENTS);
     }
 }

@@ -174,7 +174,7 @@ class DoctorChannelServiceTest {
         return new DoctorChannelService(channels,
                 (clinic, user) -> Optional.ofNullable(staffOfUser.get(user)),
                 new FakeDoctors(),
-                (clinic, user, permission) -> permission == StaffPermission.MANAGE_INTEGRATIONS && integrationManagers.contains(user),
+                (clinic, user, permission) -> permission == StaffPermission.MANAGE_CHATBOT && integrationManagers.contains(user),
                 Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
     }
 

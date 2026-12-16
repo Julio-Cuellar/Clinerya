@@ -37,7 +37,7 @@ class TelegramSettingsServiceTest {
         public void deleteWebhook(String token) { if (deleteFails) throw new IllegalStateException("401"); calls.append("delete;"); }
         public boolean webhookIsActive(String token, String url) { return webhookActive; }
     };
-    private final StaffPermissionCheckerPort permissions = (c, u, p) -> allowed && p == StaffPermission.MANAGE_INTEGRATIONS;
+    private final StaffPermissionCheckerPort permissions = (c, u, p) -> allowed && p == StaffPermission.MANAGE_CHATBOT;
     private final TelegramSettingsService service = new TelegramSettingsService(repository, bot, permissions,
             () -> "tok" + counter.incrementAndGet(), Clock.fixed(Instant.parse("2026-12-15T10:00:00Z"), ZoneOffset.UTC),
             "https://clinerya.example/");
