@@ -7,7 +7,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/** Verifica permiso de pagos CoDi (incluido a partir del plan Pro). */
+/**
+ * Autoriza la configuración de Pey (API key, cuenta receptora y anticipos) con MANAGE_INTEGRATIONS.
+ * MANAGE_CODI_PAYMENTS solo permite operar cobros: recepción lo tiene por defecto y no debe poder
+ * cambiar la cuenta que recibe el dinero.
+ */
 @Component
 public class PeySettingsPermissionAdapter implements PeySettingsPermissionPort {
 
@@ -20,6 +24,6 @@ public class PeySettingsPermissionAdapter implements PeySettingsPermissionPort {
 
     @Override
     public boolean canManageIntegrations(UUID userId, UUID clinicId) {
-        return staff.hasPermission(clinicId, userId, StaffPermission.MANAGE_CODI_PAYMENTS);
+        return staff.hasPermission(clinicId, userId, StaffPermission.MANAGE_INTEGRATIONS);
     }
 }

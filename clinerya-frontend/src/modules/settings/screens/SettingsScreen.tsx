@@ -563,7 +563,7 @@ export function SettingsScreen({
                       </div>
                     </div>
                     {clinicId ? (
-                      <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_CODI_PAYMENTS")} />
+                      <PeyPaymentsCard clinicId={clinicId} canManage={can("MANAGE_INTEGRATIONS")} />
                     ) : (
                       <p className="alert error">Selecciona una clínica para configurar sus cobros con Pey.</p>
                     )}

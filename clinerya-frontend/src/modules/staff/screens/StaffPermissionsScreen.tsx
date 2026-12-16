@@ -95,8 +95,8 @@ const permissionCatalog: PermissionDefinition[] = [
   { permission: "MANAGE_CLINIC", label: "Gestionar clinica", description: "Administrar datos generales y propiedades.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
   { permission: "VIEW_CLINIC_SETTINGS", label: "Consultar configuracion", description: "Ver propiedades y preferencias de la clinica.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
   { permission: "MANAGE_CHATBOT", label: "Gestionar chatbot", description: "Configurar el asistente, WhatsApp y canales de atencion automatizada.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
-  { permission: "MANAGE_CODI_PAYMENTS", label: "Gestionar pagos con CoDi", description: "Configurar cuenta Pey y emitir cobros con CoDi.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
-  { permission: "MANAGE_INTEGRATIONS", label: "Gestionar integraciones", description: "Conectar y configurar plataformas externas.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
+  { permission: "MANAGE_CODI_PAYMENTS", label: "Gestionar pagos con CoDi", description: "Emitir y consultar cobros con CoDi.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
+  { permission: "MANAGE_INTEGRATIONS", label: "Gestionar integraciones", description: "Conectar y configurar plataformas externas, incluida la cuenta de cobro de Pey.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." },
   { permission: "MANAGE_CLINIC_BACKUPS", label: "Gestionar respaldos", description: "Crear y administrar respaldos del sistema.", module: "Configuracion", moduleDescription: "Datos generales, integraciones, respaldos y preferencias." }
 ];
 
